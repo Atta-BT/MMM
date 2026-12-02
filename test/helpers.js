@@ -89,16 +89,58 @@ export async function startServer(extraEnv = {}) {
   };
 }
 
-/** ส่งคำขอพร้อมล็อกอิน คืน { status, body } (body เป็น JSON ถ้าอ่านได้) */
+/**
+ * เข้าสู่ระบบ คืน { status, body, setCookie, cookie } (cookie = "sid=..." สำหรับใส่ header Cookie)
+ * headers ใช้จำลอง IP (X-Forwarded-For) หรือ HTTPS (X-Forwarded-Proto) ได้
+ */
+export async function login(base, auth, { remember = true, headers = {} } = {}) {
+  const res = await fetch(base + '/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ username: auth.username, password: auth.password, remember }),
+  });
+  const setCookie = res.headers.get('set-cookie');
+  const body = await res.json().catch(() => ({}));
+  return { status: res.status, body, setCookie, cookie: res.ok && setCookie ? setCookie.split(';')[0] : null };
+}
+
+// cookie ของแต่ละผู้ใช้ต่อ server (ล็อกอินครั้งเดียวแล้วใช้ซ้ำ)
+const cookies = new Map();
+const cookieKey = (base, auth) => `${base}|${auth.username}|${auth.password}`;
+
+export async function sessionCookie(base, auth) {
+  const key = cookieKey(base, auth);
+  if (!cookies.has(key)) {
+    const r = await login(base, auth);
+    if (!r.cookie) return null; // รหัสผิด → ส่งคำขอแบบไม่ล็อกอิน
+    cookies.set(key, r.cookie);
+  }
+  return cookies.get(key);
+}
+
+/** ส่งคำขอพร้อมล็อกอิน (auth = { username, password }) คืน { status, body } (body เป็น JSON ถ้าอ่านได้) */
 export async function api(base, method, p, { auth, body, headers = {} } = {}) {
-  const h = { ...headers };
-  if (auth) h.Authorization = 'Basic ' + Buffer.from(`${auth.username}:${auth.password}`).toString('base64');
-  if (body !== undefined) h['Content-Type'] = 'application/json';
-  const res = await fetch(base + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
-  const text = await res.text();
-  let data = text;
-  try { data = JSON.parse(text); } catch {}
-  return { status: res.status, body: data };
+  const send = async () => {
+    const h = { ...headers };
+    if (auth) {
+      const c = await sessionCookie(base, auth);
+      if (c) h.Cookie = c;
+    }
+    // หน้าเว็บส่ง JSON เสมอ (server ใช้กัน CSRF)
+    if ((body !== undefined || !['GET', 'HEAD'].includes(method)) && !h['Content-Type']) h['Content-Type'] = 'application/json';
+    const res = await fetch(base + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    let data = text;
+    try { data = JSON.parse(text); } catch {}
+    return { status: res.status, body: data };
+  };
+  let r = await send();
+  // session ถูกลบ (เช่น เปลี่ยนรหัส) → ล็อกอินใหม่แล้วลองอีกครั้ง
+  if (r.status === 401 && auth && cookies.has(cookieKey(base, auth))) {
+    cookies.delete(cookieKey(base, auth));
+    r = await send();
+  }
+  return r;
 }
 
 export function sign(raw, secret = LINE_SECRET) {

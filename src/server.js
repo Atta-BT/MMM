@@ -2,7 +2,6 @@ import './preflight.js'; // ตรวจ .env ก่อนส่วนอื่�
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as repo from './db.js';
 import { parseEntry } from './parser.js';
@@ -21,6 +20,7 @@ const REMIND_HOUR = parseRemindHour(process.env.REMIND_HOUR);
 const meView = (u) => ({
   ...repo.publicUser(u),
   remind_default_hour: REMIND_HOUR < 24 ? REMIND_HOUR : null, // null = ระบบปิดแจ้งเตือนทั้งหมด
+  sessions: repo.countSessions(u.id), // จำนวนเครื่องที่ล็อกอินอยู่
 });
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
@@ -56,49 +56,100 @@ async function readJson(req) {
   try { return JSON.parse(raw.toString('utf8') || '{}'); } catch { return {}; }
 }
 
-// กันเดารหัสผ่าน: ผิดเกิน 10 ครั้งใน 15 นาที → บล็อกชั่วคราว
-const failed = new Map();
+// ---------- ล็อกอินด้วย session cookie ----------
+const COOKIE = 'sid';
+
 function clientIp(req) {
+  // server รับเฉพาะ 127.0.0.1 (ผ่าน Caddy) และ Caddy ใส่ X-Forwarded-For เป็น IP จริงของผู้ใช้ให้
   return (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
 }
-function isBlocked(ip) {
-  const f = failed.get(ip);
-  if (!f) return false;
-  if (Date.now() - f.first > 15 * 60 * 1000) { failed.delete(ip); return false; }
-  return f.count >= 10;
-}
-function recordFail(ip) {
-  const f = failed.get(ip);
-  if (!f || Date.now() - f.first > 15 * 60 * 1000) failed.set(ip, { count: 1, first: Date.now() });
-  else f.count++;
-}
 
-// ล็อกอินแบบ Basic Auth ด้วยชื่อผู้ใช้/รหัสผ่านของแต่ละคน
-// จำผลตรวจไว้ 10 นาที จะได้ไม่ต้องคำนวณรหัสผ่านซ้ำทุกคำขอ
-// (ถ้าเปลี่ยนรหัสหรือลบผู้ใช้ ค่าที่จำไว้จะใช้ไม่ได้ทันที)
-const authCache = new Map();
-function authenticate(req) {
-  const h = req.headers.authorization || '';
-  if (!h.startsWith('Basic ')) return null;
-  const key = crypto.createHash('sha256').update(h).digest('hex');
-
-  const cached = authCache.get(key);
-  if (cached && cached.exp > Date.now()) {
-    const u = repo.getUser(cached.userId);
-    if (u && u.password_hash === cached.hash) return u;
+function readCookie(req, name) {
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
   }
-  authCache.delete(key);
+  return null;
+}
 
-  const decoded = Buffer.from(h.slice(6), 'base64').toString('utf8');
-  const i = decoded.indexOf(':');
-  if (i < 0) return null;
-  const user = repo.getUserByUsername(decoded.slice(0, i));
-  const ok = repo.verifyPassword(decoded.slice(i + 1), user?.password_hash);
-  if (!user || !ok) return null;
+/** มาทาง HTTPS (Caddy บอกใน X-Forwarded-Proto) → cookie ต้องมี Secure */
+const isHttps = (req) => String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
 
-  if (authCache.size > 1000) authCache.clear();
-  authCache.set(key, { userId: user.id, hash: user.password_hash, exp: Date.now() + 10 * 60 * 1000 });
-  return user;
+/** persistent = จำฉันไว้ (อยู่ 30 วัน) ไม่งั้นเป็น cookie ที่หายเมื่อปิดเบราว์เซอร์ */
+function sessionCookie(req, token, persistent) {
+  const parts = [`${COOKIE}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Lax'];
+  if (persistent) parts.push(`Max-Age=${repo.SESSION_DAYS * 86400}`);
+  if (isHttps(req)) parts.push('Secure');
+  return parts.join('; ');
+}
+
+const clearCookie = (req) =>
+  [`${COOKIE}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0', ...(isHttps(req) ? ['Secure'] : [])].join('; ');
+
+const PUBLIC_ORIGIN = (() => {
+  try { return new URL(process.env.PUBLIC_URL).origin; } catch { return null; }
+})();
+
+/**
+ * กัน CSRF สำหรับคำขอที่เปลี่ยนข้อมูล (cookie เป็น SameSite=Lax อยู่แล้ว เพิ่มอีกสองชั้น)
+ * - ต้องส่งเป็น JSON: ฟอร์มจากเว็บอื่นส่ง application/json มาเองไม่ได้
+ * - ถ้ามี Origin ต้องเป็นเว็บนี้ (ตรงกับ PUBLIC_URL หรือ Host ที่เรียกเข้ามา)
+ * คืนข้อความ error หรือ null ถ้าผ่าน
+ */
+function csrfError(req) {
+  const origin = req.headers.origin;
+  if (origin) {
+    let host = null;
+    try { host = new URL(origin).host; } catch {}
+    if (origin !== PUBLIC_ORIGIN && host !== req.headers.host) return 'คำขอนี้ไม่ได้มาจากหน้าเว็บของระบบ';
+  }
+  if (!String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json')) {
+    return 'ต้องส่งข้อมูลเป็น JSON';
+  }
+  return null;
+}
+
+/** POST /api/login { username, password, remember } */
+async function handleLogin(req, res) {
+  const ip = clientIp(req);
+  const b = await readJson(req);
+  const username = String(b?.username ?? '').trim().slice(0, 64);
+  const password = typeof b?.password === 'string' ? b.password.slice(0, 200) : '';
+  const keys = [`ip:${ip}`, `user:${username.toLowerCase()}`];
+  if (repo.loginLocked(keys)) {
+    return send(res, 429, { error: `ลองผิดหลายครั้งเกินไป รอ ${repo.LOGIN_WINDOW_MIN} นาทีแล้วลองใหม่ครับ` });
+  }
+
+  const user = username ? repo.getUserByUsername(username) : null;
+  const ok = repo.verifyPassword(password, user?.password_hash); // ไม่มีผู้ใช้ก็คำนวณเท่ากัน (เดาจากเวลาไม่ได้)
+  if (!user || !ok) {
+    repo.recordLoginFail(keys);
+    // ไม่ลงชื่อที่พิมพ์ถ้าไม่มีผู้ใช้นี้: เผื่อพิมพ์รหัสผ่านลงช่องชื่อผู้ใช้
+    log.warn(`[login] ล็อกอินไม่สำเร็จ: ${user ? user.username : '(ไม่มีชื่อผู้ใช้นี้)'} จาก ${ip}`);
+    return send(res, 401, { error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
+  }
+
+  repo.clearLoginFails(`user:${user.username.toLowerCase()}`);
+  const persistent = b.remember !== false;
+  const token = repo.createSession(user.id, { persistent, userAgent: req.headers['user-agent'] });
+  log.info(`[login] ${user.username} เข้าสู่ระบบ${persistent ? ' (จำไว้ 30 วัน)' : ''}`);
+  return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(req, token, persistent) });
+}
+
+function sendPage(res, file) {
+  const html = fs.readFileSync(path.join(PUBLIC_DIR, file));
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    'X-Frame-Options': 'DENY', // ห้ามเว็บอื่นเอาไปซ้อนใน iframe
+    'Referrer-Policy': 'same-origin',
+  });
+  res.end(html);
+}
+
+function redirect(res, location) {
+  res.writeHead(302, { Location: location, 'Cache-Control': 'no-store' });
+  res.end();
 }
 
 function validTx(b) {
@@ -244,24 +295,49 @@ async function route(req, res) {
   if (!repo.listUsers().length) {
     return send(res, 503, 'ยังไม่มีผู้ใช้ในระบบ: ตั้งค่า WEB_PASSWORD ในไฟล์ .env แล้วรีสตาร์ต');
   }
-  const ip = clientIp(req);
-  if (isBlocked(ip)) return send(res, 429, 'ลองผิดหลายครั้งเกินไป รอ 15 นาทีแล้วลองใหม่');
-  const user = authenticate(req);
-  if (!user) {
-    if (req.headers.authorization) recordFail(ip);
-    return send(res, 401, 'ต้องล็อกอิน', { 'WWW-Authenticate': 'Basic realm="money", charset="UTF-8"' });
+  const token = readCookie(req, COOKIE);
+  const auth = token ? repo.getSession(token) : null;
+  const isPage = method === 'GET' && (p === '/' || p === '/index.html');
+
+  // หน้าเข้าสู่ระบบ (ไม่ต้องล็อกอิน) ล็อกอินอยู่แล้วไปหน้าหลักเลย
+  if (method === 'GET' && p === '/login') return auth ? redirect(res, '/') : sendPage(res, 'login.html');
+  if (p === '/api/login' && method === 'POST') {
+    const err = csrfError(req);
+    if (err) return send(res, 403, { error: err });
+    return handleLogin(req, res);
   }
+
+  if (!auth) {
+    const headers = token ? { 'Set-Cookie': clearCookie(req) } : {}; // cookie เก่าที่หมดอายุแล้ว ลบทิ้ง
+    if (isPage) return redirect(res, '/login');
+    return send(res, 401, { error: 'ต้องเข้าสู่ระบบ' }, headers);
+  }
+  const { user, session } = auth;
   const uid = user.id;
 
-  if (method === 'GET' && (p === '/' || p === '/index.html')) {
-    const html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'));
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-    return res.end(html);
+  if (method !== 'GET' && method !== 'HEAD') {
+    const err = csrfError(req);
+    if (err) return send(res, 403, { error: err });
   }
+  // ต่ออายุเมื่อใช้งาน แบบจำฉันไว้ต้องส่ง cookie ใหม่ให้อายุนับจากวันนี้
+  if (repo.touchSession(session) && session.persistent) res.setHeader('Set-Cookie', sessionCookie(req, token, true));
+
+  if (isPage) return sendPage(res, 'index.html');
 
   if (!p.startsWith('/api/')) return send(res, 404, 'not found');
 
   // ---------- บัญชีของฉัน ----------
+  if (p === '/api/logout' && method === 'POST') {
+    repo.deleteSession(session.id_hash);
+    log.info(`[login] ${user.username} ออกจากระบบ`);
+    return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie(req) });
+  }
+  if (p === '/api/logout-all' && method === 'POST') {
+    const count = repo.deleteUserSessions(uid);
+    log.info(`[login] ${user.username} ออกจากระบบทุกเครื่อง (${count} เครื่อง)`);
+    return send(res, 200, { ok: true, count }, { 'Set-Cookie': clearCookie(req) });
+  }
+
   if (p === '/api/me' && method === 'GET') return send(res, 200, meView(user));
 
   if (p === '/api/me' && method === 'PATCH') {
@@ -276,7 +352,7 @@ async function route(req, res) {
     const b = await readJson(req);
     if (!repo.verifyPassword(b.current, user.password_hash)) return send(res, 400, { error: 'รหัสผ่านเดิมไม่ถูกต้อง' });
     if (!validPassword(b.password)) return send(res, 400, { error: 'รหัสผ่านใหม่ต้องยาวอย่างน้อย 8 ตัว' });
-    repo.setPassword(uid, b.password);
+    repo.setPassword(uid, b.password, { keepSession: session.id_hash }); // เครื่องอื่นหลุด เครื่องนี้อยู่ต่อ
     return send(res, 200, { ok: true });
   }
 
@@ -332,7 +408,8 @@ async function route(req, res) {
     if (action === 'password' && method === 'POST') {
       const b = await readJson(req);
       if (!validPassword(b.password)) return send(res, 400, { error: 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว' });
-      repo.setPassword(target.id, b.password);
+      // ทุกเครื่องของผู้ใช้นั้นหลุด (ถ้าตั้งรหัสให้ตัวเอง เครื่องนี้อยู่ต่อ)
+      repo.setPassword(target.id, b.password, { keepSession: target.id === uid ? session.id_hash : null });
       return send(res, 200, { ok: true });
     }
     if (action === 'link-code' && method === 'POST') {

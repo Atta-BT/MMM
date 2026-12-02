@@ -107,8 +107,13 @@ export function createUser({ name, username, password, is_admin = false, id }) {
   return getUser(Number(info.lastInsertRowid));
 }
 
-export function setPassword(id, password) {
+/**
+ * ตั้งรหัสผ่านใหม่ แล้วให้ทุกเครื่องที่ล็อกอินอยู่หลุด
+ * keepSession = id_hash ของ session ที่ไม่ต้องหลุด (ผู้ใช้เปลี่ยนรหัสเองจากเครื่องนี้)
+ */
+export function setPassword(id, password, { keepSession = null } = {}) {
   db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(password), id);
+  deleteUserSessions(id, { except: keepSession });
 }
 
 export function renameUser(id, name) {
@@ -162,6 +167,7 @@ export function deleteUser(id) {
     db.prepare('DELETE FROM transactions WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM bills WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM slips WHERE user_id = ?').run(id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM users WHERE id = ?').run(id);
     db.exec('COMMIT');
   } catch (e) {
@@ -209,6 +215,90 @@ function bootstrap() {
   }
 }
 bootstrap();
+
+// ---------- session ล็อกอินหน้าเว็บ ----------
+// ตัวรหัส session อยู่ใน cookie ของผู้ใช้เท่านั้น ฐานข้อมูลเก็บแค่ sha256 (ถ้าไฟล์ DB หลุดก็เอาไปล็อกอินไม่ได้)
+export const SESSION_DAYS = 30;        // ติ๊ก "จำฉันไว้"
+export const SESSION_IDLE_HOURS = 12;  // ไม่ติ๊ก: หมดเมื่อปิดเบราว์เซอร์ หรือไม่ได้ใช้ 12 ชั่วโมง
+const TOUCH_EVERY_MIN = 5;
+
+export const tokenHash = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
+const sessionDays = (persistent) => (persistent ? SESSION_DAYS : SESSION_IDLE_HOURS / 24);
+
+/** สร้าง session ใหม่ คืนรหัสสำหรับใส่ cookie (ไม่ได้เก็บตัวนี้ไว้ที่ไหนอีก) */
+export function createSession(userId, { persistent = false, userAgent = '' } = {}) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const n = now();
+  db.prepare(
+    `INSERT INTO sessions (id_hash, user_id, persistent, created_at, last_seen_at, expires_at, user_agent)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(tokenHash(token), userId, persistent ? 1 : 0, n.stamp, n.stamp, now(sessionDays(persistent)).stamp, String(userAgent || '').slice(0, 200));
+  return token;
+}
+
+/** หา session จากรหัสใน cookie คืน { user, session } หรือ null (หมดอายุแล้วจะลบทิ้ง) */
+export function getSession(token) {
+  if (typeof token !== 'string' || !token || token.length > 100) return null;
+  const session = db.prepare('SELECT * FROM sessions WHERE id_hash = ?').get(tokenHash(token));
+  if (!session) return null;
+  if (session.expires_at <= now().stamp) {
+    deleteSession(session.id_hash);
+    return null;
+  }
+  const user = getUser(session.user_id);
+  return user ? { user, session } : null;
+}
+
+/** ต่ออายุเมื่อมีการใช้งาน (ไม่บ่อยกว่าทุก 5 นาที) คืน true ถ้าต่อแล้ว */
+export function touchSession(session) {
+  if (session.last_seen_at > now(-TOUCH_EVERY_MIN / 1440).stamp) return false;
+  db.prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id_hash = ?')
+    .run(now().stamp, now(sessionDays(session.persistent)).stamp, session.id_hash);
+  return true;
+}
+
+export function deleteSession(idHash) {
+  db.prepare('DELETE FROM sessions WHERE id_hash = ?').run(idHash);
+}
+
+/** ให้ทุกเครื่องของผู้ใช้หลุด (ยกเว้น except) คืนจำนวนที่ลบ */
+export function deleteUserSessions(userId, { except = null } = {}) {
+  return Number(
+    db.prepare('DELETE FROM sessions WHERE user_id = ? AND id_hash IS NOT ?').run(userId, except).changes
+  );
+}
+
+export const countSessions = (userId) =>
+  db.prepare('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ? AND expires_at > ?').get(userId, now().stamp).c;
+
+export function pruneSessions() {
+  return Number(db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now().stamp).changes);
+}
+
+// ---------- กันเดารหัสผ่าน (เก็บในฐานข้อมูล ไม่หายตอนรีสตาร์ต) ----------
+export const LOGIN_MAX_FAILS = 10;
+export const LOGIN_WINDOW_MIN = 15;
+const windowStart = () => now(-LOGIN_WINDOW_MIN / 1440).stamp;
+
+/** key: ip:<ที่อยู่> หรือ user:<ชื่อผู้ใช้ตัวเล็ก> — ล็อกถ้า key ใดผิดครบจำนวนในช่วงเวลา */
+export function loginLocked(keys) {
+  const q = db.prepare('SELECT COUNT(*) AS c FROM login_attempts WHERE key = ? AND at > ?');
+  const since = windowStart();
+  return keys.some((k) => q.get(k, since).c >= LOGIN_MAX_FAILS);
+}
+
+export function recordLoginFail(keys) {
+  const n = now().stamp;
+  const ins = db.prepare('INSERT INTO login_attempts (key, at) VALUES (?, ?)');
+  for (const k of keys) ins.run(k, n);
+  db.prepare('DELETE FROM login_attempts WHERE at < ?').run(now(-1).stamp); // เก็บแค่ 1 วัน
+}
+
+export function clearLoginFails(key) {
+  db.prepare('DELETE FROM login_attempts WHERE key = ?').run(key);
+}
+
+pruneSessions();
 
 // ---------- transactions (ทุกฟังก์ชันจำกัดเฉพาะข้อมูลของผู้ใช้คนนั้น) ----------
 export function addTx(userId, { type, amount, category, note = '', date, source = 'web' }) {

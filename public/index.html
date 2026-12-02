@@ -138,6 +138,7 @@
   #fTotals .expense { color: var(--expense); } #fTotals .income { color: var(--income); }
   .filter-foot .ghost { padding: 2px 8px; }
   .more { width: 100%; margin-top: 10px; }
+  button.danger-outline { color: var(--expense); border-color: var(--expense); background: transparent; }
   .settings { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
   .settings .st-detail { display: flex; flex-direction: column; gap: 10px; padding-left: 4px; }
   .settings .st-detail.off { opacity: .5; }
@@ -339,6 +340,14 @@
       <div id="lineStatus"></div>
     </section>
     <section class="card">
+      <h2>การเข้าสู่ระบบ</h2>
+      <div class="muted small" id="sessionInfo"></div>
+      <div class="form-row" style="margin-top:10px">
+        <button type="button" id="logoutBtn">ออกจากระบบ</button>
+        <button type="button" class="danger-outline" id="logoutAllBtn">ออกจากระบบทุกเครื่อง</button>
+      </div>
+    </section>
+    <section class="card">
       <h2>เปลี่ยนรหัสผ่าน</h2>
       <form class="form-row" id="pwForm">
         <input type="password" id="pwCurrent" placeholder="รหัสผ่านเดิม" autocomplete="current-password" required>
@@ -420,6 +429,10 @@ let me = null;
 async function api(path, opts = {}) {
   const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    location.replace('/login');
+    throw new Error('ต้องเข้าสู่ระบบใหม่');
+  }
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
 }
@@ -789,7 +802,7 @@ document.addEventListener('click', async (ev) => {
       const pw = prompt('ตั้งรหัสผ่านใหม่ให้ผู้ใช้นี้ (8 ตัวขึ้นไป)', randomPassword());
       if (pw === null) return;
       await api(`/api/users/${t.dataset.resetpw}/password`, { method: 'POST', body: JSON.stringify({ password: pw }) });
-      alert('เปลี่ยนรหัสผ่านแล้ว: ' + pw);
+      alert('เปลี่ยนรหัสผ่านแล้ว: ' + pw + '\nทุกเครื่องที่ผู้ใช้นี้ล็อกอินไว้จะต้องเข้าสู่ระบบใหม่');
     } else if (t.dataset.newcode) {
       await api(`/api/users/${t.dataset.newcode}/link-code`, { method: 'POST' });
       loadUsers();
@@ -904,10 +917,28 @@ function renderAccount() {
   $('#who').textContent = `👤 ${me.name}`;
   $('#meName').value = me.name;
   renderSettings();
+  renderSessions();
   $('#lineStatus').innerHTML = me.line_linked
     ? `✅ เชื่อม LINE แล้ว <button class="ghost" data-unlinkme>ยกเลิกการเชื่อม</button>`
     : `ยังไม่ได้เชื่อม LINE: เพิ่มเพื่อนบอทใน LINE แล้วพิมพ์ <code>เชื่อม ${esc(me.link_code)}</code>`;
 }
+
+function renderSessions() {
+  const n = me.sessions || 1;
+  $('#sessionInfo').textContent = n > 1
+    ? `ตอนนี้เข้าสู่ระบบอยู่ ${n} เครื่อง (รวมเครื่องนี้)`
+    : 'ตอนนี้เข้าสู่ระบบอยู่เครื่องนี้เครื่องเดียว';
+}
+
+$('#logoutBtn').onclick = async () => {
+  try { await api('/api/logout', { method: 'POST' }); } catch {}
+  location.replace('/login');
+};
+$('#logoutAllBtn').onclick = async () => {
+  if (!confirm('ออกจากระบบทุกเครื่อง รวมเครื่องนี้ด้วย?\nทุกเครื่องต้องเข้าสู่ระบบใหม่')) return;
+  try { await api('/api/logout-all', { method: 'POST' }); } catch {}
+  location.replace('/login');
+};
 
 function renderSettings() {
   const st = me.settings;
@@ -1000,7 +1031,9 @@ $('#pwForm').onsubmit = async (ev) => {
     });
     ev.target.reset();
     msg.className = 'msg ok';
-    msg.textContent = 'เปลี่ยนรหัสผ่านแล้ว เบราว์เซอร์จะถามรหัสใหม่ในครั้งถัดไป';
+    msg.textContent = 'เปลี่ยนรหัสผ่านแล้ว เครื่องอื่นที่เคยเข้าไว้ต้องเข้าสู่ระบบใหม่';
+    me = await api('/api/me');
+    renderAccount();
   } catch (e) {
     msg.className = 'msg err';
     msg.textContent = e.message;

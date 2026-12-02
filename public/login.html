@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f6fde">
+<title>เข้าสู่ระบบ · เงินของฉัน</title>
+<style>
+  :root {
+    --bg: #f3f5f8; --card: #ffffff; --text: #1d232b; --muted: #6b7480; --line: #e5e8ec;
+    --accent: #2f6fde; --expense: #d0453f; --radius: 16px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12161b; --card: #1b2028; --text: #e8ebef; --muted: #96a0ac; --line: #2b323c; --accent: #6b9cff; --expense: #ff7a72; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: var(--bg); color: var(--text); padding: 16px;
+    font: 15px/1.5 -apple-system, "Segoe UI", "Noto Sans Thai", "Sarabun", Tahoma, sans-serif;
+  }
+  .card { width: 100%; max-width: 360px; background: var(--card); border-radius: var(--radius); padding: 28px 24px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  h1 { font-size: 22px; margin: 0 0 4px; text-align: center; }
+  .sub { color: var(--muted); text-align: center; margin: 0 0 22px; font-size: 14px; }
+  label { display: block; font-size: 14px; margin: 0 0 4px; color: var(--muted); }
+  input[type=text], input[type=password] {
+    width: 100%; font: inherit; font-size: 16px; /* 16px: iPhone ไม่ซูมเข้า */
+    color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px;
+  }
+  input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  .pw { position: relative; }
+  .pw input { padding-right: 64px; }
+  .pw button { position: absolute; right: 6px; top: 6px; border: none; background: transparent; color: var(--muted); font: inherit; font-size: 13px; padding: 6px 8px; cursor: pointer; }
+  .remember { display: flex; align-items: center; gap: 8px; margin: 2px 0 18px; font-size: 14px; color: var(--text); }
+  .remember input { width: 18px; height: 18px; margin: 0; }
+  button.primary { width: 100%; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: none; border-radius: 10px; padding: 12px; cursor: pointer; }
+  button.primary:disabled { opacity: .6; cursor: default; }
+  .msg { color: var(--expense); font-size: 14px; min-height: 1.4em; margin: 12px 0 0; text-align: center; }
+  .hint { color: var(--muted); font-size: 13px; text-align: center; margin: 16px 0 0; }
+</style>
+</head>
+<body>
+<main class="card">
+  <h1>💰 เงินของฉัน</h1>
+  <p class="sub">เข้าสู่ระบบเพื่อดูและจดรายการ</p>
+  <form id="loginForm" novalidate>
+    <label for="username">ชื่อผู้ใช้</label>
+    <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="64" required autofocus>
+    <label for="password">รหัสผ่าน</label>
+    <div class="pw">
+      <input type="password" id="password" name="password" autocomplete="current-password" maxlength="200" required>
+      <button type="button" id="togglePw" aria-label="แสดงรหัสผ่าน">แสดง</button>
+    </div>
+    <label class="remember"><input type="checkbox" id="remember" checked> จำฉันไว้ในเครื่องนี้ 30 วัน</label>
+    <button class="primary" type="submit" id="submit">เข้าสู่ระบบ</button>
+    <p class="msg" id="msg" role="alert"></p>
+  </form>
+  <p class="hint">ใช้เครื่องคนอื่นหรือเครื่องสาธารณะ ไม่ต้องติ๊ก "จำฉันไว้"<br>ลืมรหัสผ่าน ติดต่อผู้ดูแลระบบให้ตั้งรหัสใหม่</p>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+
+$('#togglePw').onclick = () => {
+  const pw = $('#password');
+  const show = pw.type === 'password';
+  pw.type = show ? 'text' : 'password';
+  $('#togglePw').textContent = show ? 'ซ่อน' : 'แสดง';
+  $('#togglePw').setAttribute('aria-label', show ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน');
+};
+
+$('#loginForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const msg = $('#msg');
+  const username = $('#username').value.trim();
+  const password = $('#password').value;
+  if (!username || !password) {
+    msg.textContent = 'กรอกชื่อผู้ใช้และรหัสผ่านก่อนครับ';
+    (username ? $('#password') : $('#username')).focus();
+    return;
+  }
+  $('#submit').disabled = true;
+  msg.textContent = '';
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password, remember: $('#remember').checked }),
+    });
+    if (res.ok) {
+      location.replace('/');
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    msg.textContent = data.error || 'เข้าสู่ระบบไม่สำเร็จ ลองใหม่อีกครั้งครับ';
+    $('#password').value = '';
+    $('#password').focus();
+  } catch {
+    msg.textContent = 'เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่ครับ';
+  } finally {
+    $('#submit').disabled = false;
+  }
+};
+</script>
+</body>
+</html>

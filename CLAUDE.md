@@ -32,7 +32,8 @@
 | `src/time.js` | วันเวลาตามโซน `Asia/Bangkok` (`now()`, `monthLabel()`, `fmt()`) |
 | `src/log.js` | `log.info/warn/error` มีเวลาไทยนำหน้า (ใช้แทน `console.*`) |
 | `test/` | เทสต์อัตโนมัติ (`node --test`) ตัวช่วยเปิด server ทดสอบอยู่ใน `test/helpers.js` |
-| `public/index.html` | หน้าเว็บไฟล์เดียว (HTML + CSS + vanilla JS) |
+| `public/index.html` | หน้าเว็บหลักไฟล์เดียว (HTML + CSS + vanilla JS) |
+| `public/login.html` | หน้าเข้าสู่ระบบ (session cookie `sid`, ตาราง `sessions` เก็บแค่ hash, `login_attempts` กันเดารหัส) |
 | `scripts/` | backup, reset-password |
 | `windows/` | สคริปต์ติดตั้งและรันบน Windows |
 

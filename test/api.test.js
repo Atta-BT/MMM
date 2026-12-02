@@ -1,7 +1,7 @@
 // เทสต์ REST API และ LINE webhook ผ่าน server จริง (พอร์ตสุ่ม + ฐานข้อมูลชั่วคราว)
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer, api, webhook, textEvent, sign, waitFor, settle, ADMIN } from './helpers.js';
+import { startServer, api, sessionCookie, webhook, textEvent, sign, waitFor, settle, ADMIN } from './helpers.js';
 
 let srv;
 const alice = { username: 'alice', password: 'alice-pass-123' };
@@ -24,10 +24,13 @@ after(async () => {
 });
 
 describe('ล็อกอิน', () => {
-  test('ไม่ล็อกอิน → 401 พร้อมให้เบราว์เซอร์ถามรหัส', async () => {
+  test('ไม่ล็อกอิน → API ได้ 401 (ไม่มีหน้าต่าง Basic Auth) หน้าเว็บพาไปหน้าเข้าสู่ระบบ', async () => {
     const res = await fetch(srv.base + '/api/me');
     assert.equal(res.status, 401);
-    assert.match(res.headers.get('www-authenticate') || '', /^Basic/);
+    assert.equal(res.headers.get('www-authenticate'), null);
+    const page = await fetch(srv.base + '/', { redirect: 'manual' });
+    assert.equal(page.status, 302);
+    assert.equal(page.headers.get('location'), '/login');
   });
 
   test('รหัสผ่านผิด → 401', async () => {
@@ -350,7 +353,7 @@ describe('ค้นหาและกรองรายการ', () => {
 
   test('CSV ใช้ตัวกรองเดียวกัน เรียงเก่าไปใหม่ ชื่อไฟล์บอกช่วง', async () => {
     const res = await fetch(`${srv.base}/api/export.csv?all=1&category=${encodeURIComponent('อาหาร')}`, {
-      headers: { Authorization: 'Basic ' + Buffer.from(`${carol.username}:${carol.password}`).toString('base64') },
+      headers: { Cookie: await sessionCookie(srv.base, carol) },
     });
     assert.equal(res.status, 200);
     assert.match(res.headers.get('content-disposition'), /money-all-filtered\.csv/);
@@ -359,7 +362,7 @@ describe('ค้นหาและกรองรายการ', () => {
     assert.deepEqual(lines.slice(1).map((l) => l.split(',')[0]), ['2025-12-30', '2026-01-05', '2026-01-10']);
 
     const ranged = await fetch(`${srv.base}/api/export.csv?from=2026-03-01&to=2026-03-31`, {
-      headers: { Authorization: 'Basic ' + Buffer.from(`${carol.username}:${carol.password}`).toString('base64') },
+      headers: { Cookie: await sessionCookie(srv.base, carol) },
     });
     assert.match(ranged.headers.get('content-disposition'), /money-2026-03-01_2026-03-31\.csv/);
   });

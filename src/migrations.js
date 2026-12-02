@@ -133,6 +133,31 @@ export const MIGRATIONS = [
       ensureColumn(db, 'users', 'weekly_summary', 'INTEGER NOT NULL DEFAULT 0');
     },
   },
+  {
+    version: 7,
+    name: 'ล็อกอินด้วย session (sessions) และจำการล็อกอินผิด (login_attempts)',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS sessions (
+          id_hash       TEXT PRIMARY KEY,          -- sha256 ของรหัส session (ตัวจริงอยู่ใน cookie เท่านั้น)
+          user_id       INTEGER NOT NULL,
+          persistent    INTEGER NOT NULL DEFAULT 0, -- 1 = จำฉันไว้ (30 วัน), 0 = จนปิดเบราว์เซอร์
+          created_at    TEXT NOT NULL,
+          last_seen_at  TEXT NOT NULL,
+          expires_at    TEXT NOT NULL,
+          user_agent    TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+        CREATE TABLE IF NOT EXISTS login_attempts (
+          id   INTEGER PRIMARY KEY AUTOINCREMENT,
+          key  TEXT NOT NULL,                       -- ip:<ที่อยู่> หรือ user:<ชื่อผู้ใช้>
+          at   TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_login_attempts_key ON login_attempts(key, at);
+      `);
+    },
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1).version;

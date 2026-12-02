@@ -73,7 +73,7 @@
 
 ## Phase 1 — ฟีเจอร์ที่ขาดไม่ได้ในการใช้งานจริง
 
-### [ ] 1.1 หน้า Login จริง + Session + ออกจากระบบ
+### [x] 1.1 หน้า Login จริง + Session + ออกจากระบบ
 - เลิกใช้ Basic Auth แล้วทำหน้า `/login` (ฟอร์มชื่อผู้ใช้/รหัสผ่าน ภาษาไทย ดีไซน์เข้ากับหน้าหลัก)
 - ตาราง `sessions(id TEXT PK, user_id, created_at, last_seen_at, expires_at, user_agent)` โดย id สุ่ม 32 bytes และ**เก็บเป็น hash** ในฐานข้อมูล
 - Cookie: `HttpOnly; Secure; SameSite=Lax; Path=/` อายุ 30 วัน มีช่อง "จำฉันไว้" (ถ้าไม่ติ๊ก ให้หมดอายุเมื่อปิดเบราว์เซอร์)
@@ -82,6 +82,12 @@
 - เปลี่ยนรหัสผ่านหรือผู้ดูแลรีเซ็ตรหัส → ลบ session ทั้งหมดของผู้ใช้คนนั้น
 - rate limit การ login: เก็บในตาราง `login_attempts` (ไม่หายตอนรีสตาร์ต) ผิด 10 ครั้งใน 15 นาทีต่อ IP หรือต่อ username → ล็อก 15 นาที
 - **เสร็จเมื่อ:** login/logout ได้บนมือถือ, cookie ถูกต้อง, รีเซ็ตรหัสแล้วเครื่องอื่นหลุด, มีเทสต์
+- **เสร็จ (2026-12-02):** migration 7 (`sessions` เก็บ sha256 ของรหัส, `login_attempts`), หน้า `/login`, `POST /api/login|logout|logout-all`, Basic Auth เลิกใช้แล้ว
+  - session: จำฉันไว้ = 30 วัน (ต่ออายุเมื่อใช้งาน ส่ง cookie ใหม่), ไม่ติ๊ก = cookie ชั่วคราว + หมดถ้าไม่ได้ใช้ 12 ชม.
+  - cookie `sid`: HttpOnly; SameSite=Lax; Path=/; Secure เมื่อมาทาง HTTPS (X-Forwarded-Proto จาก Caddy)
+  - CSRF: คำขอเปลี่ยนข้อมูลต้องเป็น JSON และ Origin (ถ้ามี) ต้องตรง Host หรือ PUBLIC_URL
+  - เปลี่ยนรหัสเอง → เครื่องอื่นหลุด เครื่องนี้อยู่ต่อ; ผู้ดูแลตั้งรหัสใหม่/`reset-password.js`/ลบผู้ใช้ → หลุดทุกเครื่อง
+  - หน้าเว็บมี X-Frame-Options: DENY; server ฟังเฉพาะ 127.0.0.1 (commit แยก) จึงเชื่อ X-Forwarded-For จาก Caddy ได้
 
 ### [x] 1.2 แก้ไขรายการได้
 - API `PATCH /api/transactions/:id` แก้ได้ทุกช่อง (ประเภท, จำนวน, หมวด, โน้ต, วันที่)
