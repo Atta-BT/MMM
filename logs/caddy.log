@@ -1,0 +1,45 @@
+{"level":"info","ts":1796181771.542453,"msg":"maxprocs: Leaving GOMAXPROCS=2: CPU quota undefined"}
+{"level":"info","ts":1796181771.542453,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":5797700812,"previous":9223372036854775807}
+{"level":"info","ts":1796181771.542453,"msg":"using config from file","file":"Caddyfile"}
+{"level":"info","ts":1796181771.542453,"msg":"adapted config to JSON","adapter":"caddyfile"}
+{"level":"info","ts":1796181771.5742412,"logger":"admin","msg":"admin endpoint started","address":"localhost:2019","enforce_origin":false,"origins":["//localhost:2019","//[::1]:2019","//127.0.0.1:2019"]}
+{"level":"info","ts":1796181771.5742412,"logger":"http.auto_https","msg":"server is listening only on the HTTPS port but has no TLS connection policies; adding one to enable TLS","server_name":"srv0","https_port":443}
+{"level":"info","ts":1796181771.5782282,"logger":"http.auto_https","msg":"enabling automatic HTTP->HTTPS redirects","server_name":"srv0"}
+{"level":"info","ts":1796181771.5782282,"logger":"http","msg":"enabling HTTP/3 listener","addr":":443"}
+{"level":"info","ts":1796181771.5782282,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1","h2","h3"]}
+{"level":"warn","ts":1796181771.5782282,"logger":"http","msg":"HTTP/2 skipped because it requires TLS","network":"tcp","addr":":80"}
+{"level":"warn","ts":1796181771.5782282,"logger":"http","msg":"HTTP/3 skipped because it requires TLS","network":"tcp","addr":":80"}
+{"level":"info","ts":1796181771.5782282,"logger":"http.log","msg":"server running","name":"remaining_auto_https_redirects","protocols":["h1","h2","h3"]}
+{"level":"info","ts":1796181771.5782282,"logger":"http","msg":"enabling automatic TLS certificate management","domains":["168-222-28-132.sslip.io"]}
+{"level":"info","ts":1796181771.577697,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x1222b31d4100"}
+{"level":"info","ts":1796181771.598932,"msg":"autosaved config (load with --resume flag)","file":"C:\\Windows\\system32\\config\\systemprofile\\AppData\\Roaming\\Caddy\\autosave.json"}
+{"level":"info","ts":1796181771.598932,"msg":"serving initial configuration"}
+{"level":"info","ts":1796181771.6330059,"logger":"tls.obtain","msg":"acquiring lock","identifier":"168-222-28-132.sslip.io"}
+{"level":"info","ts":1796181771.6347325,"logger":"tls","msg":"cleaning storage unit","storage":"FileStorage:C:\\Windows\\system32\\config\\systemprofile\\AppData\\Roaming\\Caddy"}
+{"level":"info","ts":1796181771.6400785,"logger":"tls.obtain","msg":"lock acquired","identifier":"168-222-28-132.sslip.io"}
+{"level":"info","ts":1796181771.6401024,"logger":"tls.obtain","msg":"obtaining certificate","identifier":"168-222-28-132.sslip.io"}
+{"level":"info","ts":1796181771.6401024,"logger":"http","msg":"creating new account because no account for configured email is known to us","email":"","ca":"https://acme-v02.api.letsencrypt.org/directory","error":"open C:\\Windows\\system32\\config\\systemprofile\\AppData\\Roaming\\Caddy\\acme\\acme-v02.api.letsencrypt.org-directory\\users\\default\\default.json: The system cannot find the path specified."}
+{"level":"info","ts":1796181771.6401024,"logger":"http","msg":"ACME account has empty status; registering account with ACME server","contact":[],"location":""}
+{"level":"info","ts":1796181771.652114,"logger":"tls","msg":"finished cleaning storage units"}
+{"level":"info","ts":1796181771.6656692,"logger":"http","msg":"creating new account because no account for configured email is known to us","email":"","ca":"https://acme-v02.api.letsencrypt.org/directory","error":"open C:\\Windows\\system32\\config\\systemprofile\\AppData\\Roaming\\Caddy\\acme\\acme-v02.api.letsencrypt.org-directory\\users\\default\\default.json: The system cannot find the path specified."}
+{"level":"info","ts":1796181772.8676496,"logger":"http","msg":"new ACME account registered","contact":[],"status":"valid"}
+{"level":"info","ts":1796181772.88223,"logger":"http","msg":"waiting on internal rate limiter","identifiers":["168-222-28-132.sslip.io"],"ca":"https://acme-v02.api.letsencrypt.org/directory","account":""}
+{"level":"info","ts":1796181772.88223,"logger":"http","msg":"done waiting on internal rate limiter","identifiers":["168-222-28-132.sslip.io"],"ca":"https://acme-v02.api.letsencrypt.org/directory","account":""}
+{"level":"info","ts":1796181772.88223,"logger":"http","msg":"using ACME account","account_id":"https://acme-v02.api.letsencrypt.org/acme/acct/4069222591","account_contact":[]}
+{"level":"info","ts":1796181773.3699553,"logger":"http.acme_client","msg":"trying to solve challenge","identifier":"168-222-28-132.sslip.io","challenge_type":"tls-alpn-01","ca":"https://acme-v02.api.letsencrypt.org/directory"}
+{"level":"info","ts":1796181773.8604014,"logger":"tls","msg":"served key authentication certificate","server_name":"168-222-28-132.sslip.io","challenge":"tls-alpn-01","remote":"23.178.112.210:47721","distributed":false}
+{"level":"info","ts":1796181774.1151946,"logger":"tls","msg":"served key authentication certificate","server_name":"168-222-28-132.sslip.io","challenge":"tls-alpn-01","remote":"122.248.231.212:23992","distributed":false}
+{"level":"info","ts":1796181774.3176215,"logger":"tls","msg":"served key authentication certificate","server_name":"168-222-28-132.sslip.io","challenge":"tls-alpn-01","remote":"16.148.51.186:53534","distributed":false}
+{"level":"info","ts":1796181774.3993185,"logger":"tls","msg":"served key authentication certificate","server_name":"168-222-28-132.sslip.io","challenge":"tls-alpn-01","remote":"13.51.163.76:11306","distributed":false}
+{"level":"info","ts":1796181774.4113991,"logger":"tls","msg":"served key authentication certificate","server_name":"168-222-28-132.sslip.io","challenge":"tls-alpn-01","remote":"3.144.237.208:26858","distributed":false}
+{"level":"info","ts":1796181774.774821,"logger":"tls","msg":"served key authentication certificate","server_name":"168-222-28-132.sslip.io","challenge":"tls-alpn-01","remote":"56.125.179.177:24956","distributed":false}
+{"level":"info","ts":1796181775.7664347,"logger":"tls","msg":"served key authentication certificate","server_name":"168-222-28-132.sslip.io","challenge":"tls-alpn-01","remote":"13.245.35.251:33558","distributed":false}
+{"level":"info","ts":1796181776.9200773,"logger":"http.acme_client","msg":"authorization finalized","identifier":"168-222-28-132.sslip.io","authz_status":"valid"}
+{"level":"info","ts":1796181776.9206982,"logger":"http.acme_client","msg":"validations succeeded; finalizing order","order":"https://acme-v02.api.letsencrypt.org/acme/order/4069222591/589502724531"}
+{"level":"info","ts":1796181778.4171362,"logger":"http.acme_client","msg":"got renewal info","names":["168-222-28-132.sslip.io"],"window_start":1801285711,"window_end":1801441160,"selected_time":1801288351,"recheck_after":1796206536.4171362,"explanation_url":""}
+{"level":"info","ts":1796181778.871602,"logger":"http.acme_client","msg":"got renewal info","names":["168-222-28-132.sslip.io"],"window_start":1801285711,"window_end":1801441160,"selected_time":1801414610,"recheck_after":1796201762.871602,"explanation_url":""}
+{"level":"info","ts":1796181779.3143215,"logger":"http.acme_client","msg":"got renewal info","names":["168-222-28-132.sslip.io"],"window_start":1801285711,"window_end":1801441160,"selected_time":1801326450,"recheck_after":1796207292.3143215,"explanation_url":""}
+{"level":"info","ts":1796181779.3143215,"logger":"http.acme_client","msg":"successfully downloaded available certificate chains","count":3,"first_url":"https://acme-v02.api.letsencrypt.org/acme/cert/06995b5c8ac919143128b9cdf20cbe16cff4"}
+{"level":"info","ts":1796181779.3385203,"logger":"tls.obtain","msg":"certificate obtained successfully","identifier":"168-222-28-132.sslip.io","issuer":"acme-v02.api.letsencrypt.org-directory"}
+{"level":"info","ts":1796181779.3385203,"logger":"tls.obtain","msg":"releasing lock","identifier":"168-222-28-132.sslip.io"}
+^C

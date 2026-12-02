@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เงินของฉัน</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1d232b; --muted: #6b7480; --line: #e5e8ec;
+    --accent: #2f6fde; --income: #1f8a5b; --expense: #d0453f; --warn: #c98a00;
+    --bar: #2f6fde; --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161b; --card: #1b2028; --text: #e8ebef; --muted: #96a0ac; --line: #2b323c;
+      --accent: #6b9cff; --income: #4cc38a; --expense: #ff7a72; --warn: #f0b43c; --bar: #6b9cff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, "Segoe UI", "Noto Sans Thai", "Sarabun", Tahoma, sans-serif;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 16px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 16px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 16px; margin: 0 0 12px; }
+  .month { display: flex; align-items: center; gap: 6px; }
+  .month span { min-width: 130px; text-align: center; font-weight: 600; }
+  button, input, select {
+    font: inherit; color: inherit; border: 1px solid var(--line); background: var(--card);
+    border-radius: 10px; padding: 8px 12px;
+  }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.ghost { border: none; background: transparent; color: var(--muted); padding: 4px 8px; }
+  button.ghost:hover { color: var(--expense); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
+  .quick { display: flex; gap: 8px; flex-wrap: wrap; }
+  .quick input[type=text] { flex: 1 1 240px; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  .msg { font-size: 13px; margin-top: 8px; min-height: 1.2em; }
+  .msg.err { color: var(--expense); } .msg.ok { color: var(--income); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+  .stat .label { color: var(--muted); font-size: 13px; }
+  .stat .value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .income { color: var(--income); } .expense { color: var(--expense); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .cat-row { display: grid; grid-template-columns: 110px 1fr 90px; gap: 8px; align-items: center; margin: 6px 0; font-size: 14px; }
+  .cat-row .track { background: var(--line); border-radius: 6px; height: 10px; overflow: hidden; }
+  .cat-row .fill { background: var(--bar); height: 100%; border-radius: 6px; }
+  .cat-row .amt { text-align: right; font-variant-numeric: tabular-nums; }
+  .daily { display: flex; align-items: flex-end; gap: 2px; height: 120px; }
+  .daily div { flex: 1; background: var(--bar); border-radius: 3px 3px 0 0; min-height: 1px; opacity: .85; }
+  .daily div.zero { background: var(--line); }
+  .daily div.today { opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
+  .daily-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .day-group { margin-top: 12px; }
+  .day-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+  .tx { display: grid; grid-template-columns: 28px 1fr auto auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+  .tx:last-child { border-bottom: none; }
+  .tx .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tx .cat { color: var(--muted); font-size: 12px; }
+  .tx .amt { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .bill { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); white-space: nowrap; }
+  .badge.paid { color: var(--income); border-color: var(--income); }
+  .badge.soon { color: var(--warn); border-color: var(--warn); }
+  .badge.late { color: var(--expense); border-color: var(--expense); }
+  .bill-form { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .bill-form input { flex: 1 1 100px; min-width: 0; }
+  .empty { color: var(--muted); text-align: center; padding: 16px 0; }
+  .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  a { color: var(--accent); }
+  @media (max-width: 640px) {
+    .stats { grid-template-columns: 1fr; }
+    .grid2 { grid-template-columns: 1fr; }
+    .stat .value { font-size: 20px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>💰 เงินของฉัน</h1>
+    <div class="month">
+      <button id="prev" aria-label="เดือนก่อน">‹</button>
+      <span id="monthLabel"></span>
+      <button id="next" aria-label="เดือนถัดไป">›</button>
+    </div>
+  </header>
+
+  <section class="card">
+    <form class="quick" id="quickForm">
+      <input type="text" id="quickText" placeholder="เช่น ข้าว 60  ·  +เงินเดือน 30000  ·  ของขวัญ 500 #ครอบครัว" autocomplete="off" required>
+      <input type="date" id="quickDate" title="วันที่">
+      <button class="primary" type="submit">บันทึก</button>
+    </form>
+    <div class="msg" id="quickMsg"></div>
+    <div class="hint">พิมพ์เหมือนใน LINE ได้เลย: ใส่ <b>+</b> ข้างหน้าถ้าเป็นรายรับ ใส่ <b>#หมวด</b> ถ้าอยากกำหนดหมวดเอง</div>
+  </section>
+
+  <div class="stats">
+    <div class="stat"><div class="label">รายรับ</div><div class="value income" id="sIncome">0</div></div>
+    <div class="stat"><div class="label">รายจ่าย</div><div class="value expense" id="sExpense">0</div></div>
+    <div class="stat"><div class="label">คงเหลือ</div><div class="value" id="sBalance">0</div></div>
+  </div>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>รายจ่ายแยกตามหมวด</h2>
+      <div id="cats"></div>
+    </section>
+    <section class="card">
+      <h2>รายจ่ายรายวัน</h2>
+      <div class="daily" id="daily"></div>
+      <div class="daily-axis"><span>1</span><span id="dailyMid"></span><span id="dailyEnd"></span></div>
+      <div class="hint" id="dailyAvg"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="row-between">
+      <h2>🧾 บิลรายเดือน</h2>
+    </div>
+    <div id="bills"></div>
+    <form class="bill-form" id="billForm">
+      <input id="billName" placeholder="ชื่อบิล เช่น ค่าเน็ต" required>
+      <input id="billAmount" type="number" step="0.01" min="0.01" placeholder="จำนวนเงิน" required>
+      <input id="billDay" type="number" min="1" max="31" placeholder="วันที่ครบกำหนด" required>
+      <button type="submit">+ เพิ่มบิล</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="row-between">
+      <h2>รายการ</h2>
+      <a id="exportLink" href="#">ดาวน์โหลด CSV</a>
+    </div>
+    <div id="txList"></div>
+  </section>
+</div>
+
+<script>
+const TZ = 'Asia/Bangkok';
+const ICON = { 'อาหาร':'🍜','เดินทาง':'🚗','ช้อปปิ้ง':'🛍️','บิลและที่พัก':'🏠','สุขภาพ':'💊','บันเทิง':'🎬','ครอบครัว':'👨‍👩‍👧','รายรับ':'💰','อื่นๆ':'📌' };
+const $ = (s) => document.querySelector(s);
+const fmt = (n) => Number(n).toLocaleString('th-TH', { maximumFractionDigits: 2 });
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const todayStr = () => new Date().toLocaleDateString('sv-SE', { timeZone: TZ });
+
+let month = todayStr().slice(0, 7);
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+function shiftMonth(delta) {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  month = d.toISOString().slice(0, 7);
+  load();
+}
+
+function monthName(mo) {
+  const [y, m] = mo.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('th-TH', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+function dayName(date) {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+function renderSummary(s) {
+  $('#sIncome').textContent = fmt(s.income);
+  $('#sExpense').textContent = fmt(s.expense);
+  const b = $('#sBalance');
+  b.textContent = fmt(s.balance);
+  b.className = 'value ' + (s.balance >= 0 ? 'income' : 'expense');
+
+  const cats = $('#cats');
+  if (!s.byCategory.length) { cats.innerHTML = '<div class="empty">ยังไม่มีรายจ่าย</div>'; }
+  else {
+    const max = s.byCategory[0].total;
+    cats.innerHTML = s.byCategory.map((c) => `
+      <div class="cat-row">
+        <div>${ICON[c.category] || '📌'} ${esc(c.category)}</div>
+        <div class="track"><div class="fill" style="width:${(c.total / max * 100).toFixed(1)}%"></div></div>
+        <div class="amt">${fmt(c.total)}</div>
+      </div>`).join('');
+  }
+
+  // กราฟรายวัน
+  const [y, m] = month.split('-').map(Number);
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const byDay = Object.fromEntries(s.daily.map((d) => [Number(d.date.slice(8)), d.total]));
+  const max = Math.max(1, ...Object.values(byDay));
+  const today = todayStr();
+  let html = '';
+  for (let d = 1; d <= days; d++) {
+    const v = byDay[d] || 0;
+    const dateStr = `${month}-${String(d).padStart(2, '0')}`;
+    const cls = [v ? '' : 'zero', dateStr === today ? 'today' : ''].join(' ');
+    html += `<div class="${cls}" style="height:${v ? Math.max(3, v / max * 100) : 1}%" title="${d}: ${fmt(v)} บาท"></div>`;
+  }
+  $('#daily').innerHTML = html;
+  $('#dailyMid').textContent = Math.ceil(days / 2);
+  $('#dailyEnd').textContent = days;
+
+  const isCurrent = month === today.slice(0, 7);
+  const passed = isCurrent ? Number(today.slice(8)) : days;
+  $('#dailyAvg').textContent = s.expense ? `เฉลี่ยวันละ ${fmt(s.expense / passed)} บาท` : '';
+}
+
+function renderTx(list) {
+  const el = $('#txList');
+  if (!list.length) { el.innerHTML = '<div class="empty">ยังไม่มีรายการในเดือนนี้</div>'; return; }
+  const groups = {};
+  for (const t of list) (groups[t.date] ||= []).push(t);
+  el.innerHTML = Object.entries(groups).map(([date, txs]) => {
+    const exp = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+    return `<div class="day-group">
+      <div class="day-head"><span>${dayName(date)}</span><span>${exp ? 'จ่าย ' + fmt(exp) : ''}</span></div>
+      ${txs.map((t) => `
+        <div class="tx">
+          <div>${ICON[t.category] || '📌'}</div>
+          <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : ''}</div></div>
+          <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
+          <button class="ghost" data-del="${t.id}" title="ลบ">✕</button>
+        </div>`).join('')}
+    </div>`;
+  }).join('');
+}
+
+function renderBills(bills) {
+  const el = $('#bills');
+  if (!bills.length) { el.innerHTML = '<div class="empty">ยังไม่มีบิล เพิ่มด้านล่างได้เลย</div>'; return; }
+  el.innerHTML = bills.map((b) => {
+    let badge;
+    if (b.paid) badge = '<span class="badge paid">จ่ายแล้ว</span>';
+    else if (b.daysLeft < 0) badge = `<span class="badge late">เลยกำหนด ${-b.daysLeft} วัน</span>`;
+    else if (b.daysLeft === 0) badge = '<span class="badge late">วันนี้</span>';
+    else if (b.daysLeft <= 3) badge = `<span class="badge soon">อีก ${b.daysLeft} วัน</span>`;
+    else badge = `<span class="badge">วันที่ ${b.dueDay}</span>`;
+    return `<div class="bill">
+      <div><b>${esc(b.name)}</b> <span class="cat" style="color:var(--muted)">· ${fmt(b.amount)} บาท</span></div>
+      ${badge}
+      ${b.paid ? '<span></span>' : `<button data-pay="${b.id}" data-amount="${b.amount}">จ่ายแล้ว</button>`}
+      <button class="ghost" data-delbill="${b.id}" title="ลบบิล">✕</button>
+    </div>`;
+  }).join('');
+}
+
+async function load() {
+  $('#monthLabel').textContent = monthName(month);
+  $('#exportLink').href = `/api/export.csv?month=${month}`;
+  try {
+    const [s, txs, bills] = await Promise.all([
+      api(`/api/summary?month=${month}`),
+      api(`/api/transactions?month=${month}`),
+      api('/api/bills'),
+    ]);
+    renderSummary(s); renderTx(txs); renderBills(bills);
+  } catch (e) {
+    $('#quickMsg').className = 'msg err';
+    $('#quickMsg').textContent = 'โหลดข้อมูลไม่สำเร็จ: ' + e.message;
+  }
+}
+
+$('#prev').onclick = () => shiftMonth(-1);
+$('#next').onclick = () => shiftMonth(1);
+$('#quickDate').value = todayStr();
+
+$('#quickForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const msg = $('#quickMsg');
+  const date = $('#quickDate').value;
+  try {
+    const tx = await api('/api/quick', {
+      method: 'POST',
+      body: JSON.stringify({ text: $('#quickText').value, date: date !== todayStr() ? date : undefined }),
+    });
+    msg.className = 'msg ok';
+    msg.textContent = `บันทึกแล้ว: ${tx.note || tx.category} ${fmt(tx.amount)} บาท (${tx.category})`;
+    $('#quickText').value = '';
+    month = tx.date.slice(0, 7);
+    load();
+  } catch (e) {
+    msg.className = 'msg err';
+    msg.textContent = e.message;
+  }
+};
+
+$('#billForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  try {
+    await api('/api/bills', {
+      method: 'POST',
+      body: JSON.stringify({ name: $('#billName').value, amount: Number($('#billAmount').value), due_day: Number($('#billDay').value) }),
+    });
+    ev.target.reset();
+    load();
+  } catch (e) { alert(e.message); }
+};
+
+document.addEventListener('click', async (ev) => {
+  const t = ev.target;
+  try {
+    if (t.dataset.del) {
+      if (!confirm('ลบรายการนี้?')) return;
+      await api(`/api/transactions/${t.dataset.del}`, { method: 'DELETE' });
+      load();
+    } else if (t.dataset.pay) {
+      const amt = prompt('ยอดที่จ่ายจริง (บาท)', t.dataset.amount);
+      if (amt === null) return;
+      await api(`/api/bills/${t.dataset.pay}/pay`, { method: 'POST', body: JSON.stringify({ amount: Number(amt) }) });
+      load();
+    } else if (t.dataset.delbill) {
+      if (!confirm('ลบบิลนี้? (รายการที่จ่ายไปแล้วจะยังอยู่)')) return;
+      await api(`/api/bills/${t.dataset.delbill}`, { method: 'DELETE' });
+      load();
+    }
+  } catch (e) { alert(e.message); }
+});
+
+load();
+</script>
+</body>
+</html>
