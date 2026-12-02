@@ -12,8 +12,21 @@ export function now(offsetDays = 0) {
     month: date.slice(0, 7),    // YYYY-MM
     day: Number(date.slice(8, 10)),
     hour: Number(time.slice(0, 2)),
+    weekday: weekday(date),     // 0 = อาทิตย์ … 1 = จันทร์ … 6 = เสาร์
     stamp: s,
   };
+}
+
+/** วันในสัปดาห์ของวันที่ YYYY-MM-DD (0 = อาทิตย์) คิดจากปฏิทิน ไม่ขึ้นกับโซนเวลาเครื่อง */
+export function weekday(date) {
+  return new Date(`${date}T00:00:00Z`).getUTCDay();
+}
+
+/** บวก/ลบวันจากวันที่ YYYY-MM-DD */
+export function addDays(date, n) {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
 }
 
 export function daysInMonth(month) {

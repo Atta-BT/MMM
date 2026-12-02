@@ -129,6 +129,11 @@
   .user .actions button { padding: 4px 10px; font-size: 13px; }
   .form-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .form-row input[type=text], .form-row input[type=password] { flex: 1 1 140px; min-width: 0; }
+  .settings { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+  .settings .st-detail { display: flex; flex-direction: column; gap: 10px; padding-left: 4px; }
+  .settings .st-detail.off { opacity: .5; }
+  .settings label { display: flex; align-items: center; gap: 8px; }
+  .settings .check input { width: 18px; height: 18px; }
   .notice { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 14px; white-space: pre-line; }
   dialog { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--text); padding: 20px; width: min(420px, 92vw); }
   dialog::backdrop { background: rgba(0, 0, 0, .4); }
@@ -265,12 +270,35 @@
         <input id="billDay" type="number" min="1" max="31" placeholder="ครบกำหนดวันที่" required>
         <button class="primary" type="submit">เพิ่มบิล</button>
       </form>
-      <div class="hint">ระบบจะเตือนใน LINE ล่วงหน้า 3 วันก่อนครบกำหนด</div>
+      <div class="hint">ระบบจะเตือนใน LINE ก่อนครบกำหนด (ตั้งจำนวนวันได้ที่หน้า "บัญชี")</div>
     </section>
   </section>
 
   <!-- ================= บัญชี ================= -->
   <section class="view" id="view-account" hidden>
+    <section class="card">
+      <h2>ชื่อที่แสดง</h2>
+      <form class="form-row" id="nameForm">
+        <input type="text" id="meName" maxlength="50" required>
+        <button type="submit">บันทึกชื่อ</button>
+      </form>
+      <div class="msg" id="nameMsg"></div>
+    </section>
+    <section class="card">
+      <h2>การแจ้งเตือนใน LINE</h2>
+      <form id="remindForm" class="settings">
+        <label class="check"><input type="checkbox" id="stEnabled"> เปิดแจ้งเตือนรายวัน</label>
+        <div class="st-detail">
+          <label>เวลา <select id="stHour"></select></label>
+          <label>เตือนบิล <select id="stBillDays"></select></label>
+          <label class="check"><input type="checkbox" id="stMonthly"> สรุปเดือนที่แล้ว (ทุกวันที่ 1)</label>
+          <label class="check"><input type="checkbox" id="stWeekly"> สรุปสัปดาห์ที่แล้ว (ทุกวันจันทร์)</label>
+        </div>
+        <button type="submit">บันทึกการตั้งค่า</button>
+      </form>
+      <div class="hint" id="stHint"></div>
+      <div class="msg" id="stMsg"></div>
+    </section>
     <section class="card">
       <h2>LINE</h2>
       <div id="lineStatus"></div>
@@ -632,6 +660,12 @@ document.addEventListener('click', async (ev) => {
       if (!confirm('ยกเลิกการเชื่อม LINE? (จดผ่าน LINE ไม่ได้จนกว่าจะเชื่อมใหม่)')) return;
       me = await api('/api/me/line', { method: 'DELETE' });
       renderAccount();
+    } else if (t.dataset.renameuser) {
+      const name = prompt('ชื่อที่แสดงใหม่', t.dataset.name);
+      if (name === null || !name.trim()) return;
+      await api(`/api/users/${t.dataset.renameuser}`, { method: 'PATCH', body: JSON.stringify({ name }) });
+      if (Number(t.dataset.renameuser) === me.id) { me = await api('/api/me'); renderAccount(); }
+      loadUsers();
     } else if (t.dataset.resetpw) {
       const pw = prompt('ตั้งรหัสผ่านใหม่ให้ผู้ใช้นี้ (8 ตัวขึ้นไป)', randomPassword());
       if (pw === null) return;
@@ -740,12 +774,80 @@ function randomPassword() {
   return Array.from(buf, (n) => chars[n % chars.length]).join('');
 }
 
+const hh = (h) => `${String(h).padStart(2, '0')}:00 น.`;
+
 function renderAccount() {
   $('#who').textContent = `👤 ${me.name}`;
+  $('#meName').value = me.name;
+  renderSettings();
   $('#lineStatus').innerHTML = me.line_linked
     ? `✅ เชื่อม LINE แล้ว <button class="ghost" data-unlinkme>ยกเลิกการเชื่อม</button>`
     : `ยังไม่ได้เชื่อม LINE: เพิ่มเพื่อนบอทใน LINE แล้วพิมพ์ <code>เชื่อม ${esc(me.link_code)}</code>`;
 }
+
+function renderSettings() {
+  const st = me.settings;
+  const def = me.remind_default_hour;
+  $('#stHour').innerHTML =
+    `<option value="">ค่าเริ่มต้น (${def === null ? 'ไม่ได้ตั้ง' : hh(def)})</option>` +
+    Array.from({ length: 24 }, (_, h) => `<option value="${h}">${hh(h)}</option>`).join('');
+  $('#stHour').value = st.remind_hour === null ? '' : String(st.remind_hour);
+  $('#stBillDays').innerHTML = Array.from({ length: 8 }, (_, d) =>
+    `<option value="${d}">${d === 0 ? 'วันครบกำหนด' : `ล่วงหน้า ${d} วัน`}</option>`).join('');
+  $('#stBillDays').value = String(st.bill_days_before);
+  $('#stEnabled').checked = st.remind_enabled;
+  $('#stMonthly').checked = st.monthly_summary;
+  $('#stWeekly').checked = st.weekly_summary;
+  syncSettingsForm();
+}
+
+function syncSettingsForm() {
+  $('#remindForm .st-detail').classList.toggle('off', !$('#stEnabled').checked);
+  const hints = [];
+  if (me.remind_default_hour === null) hints.push('⚠️ ตอนนี้ระบบปิดแจ้งเตือนทั้งหมดอยู่ ค่าที่ตั้งจะใช้เมื่อผู้ดูแลเปิดอีกครั้ง');
+  if (!me.line_linked) hints.push('ต้องเชื่อม LINE ก่อนถึงจะได้รับแจ้งเตือน');
+  hints.push('แจ้งเตือนวันละไม่เกิน 1 ข้อความ ส่งเฉพาะวันที่มีบิลใกล้ครบกำหนดหรือมีสรุป');
+  $('#stHint').textContent = hints.join(' · ');
+}
+$('#stEnabled').onchange = syncSettingsForm;
+
+$('#remindForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const msg = $('#stMsg');
+  const hour = $('#stHour').value;
+  try {
+    me = await api('/api/me', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        remind_enabled: $('#stEnabled').checked,
+        remind_hour: hour === '' ? null : Number(hour),
+        bill_days_before: Number($('#stBillDays').value),
+        monthly_summary: $('#stMonthly').checked,
+        weekly_summary: $('#stWeekly').checked,
+      }),
+    });
+    renderSettings();
+    msg.className = 'msg ok';
+    msg.textContent = 'บันทึกการตั้งค่าแล้ว';
+  } catch (e) {
+    msg.className = 'msg err';
+    msg.textContent = e.message;
+  }
+};
+
+$('#nameForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const msg = $('#nameMsg');
+  try {
+    me = await api('/api/me', { method: 'PATCH', body: JSON.stringify({ name: $('#meName').value }) });
+    renderAccount();
+    msg.className = 'msg ok';
+    msg.textContent = 'เปลี่ยนชื่อแล้ว';
+  } catch (e) {
+    msg.className = 'msg err';
+    msg.textContent = e.message;
+  }
+};
 
 async function loadUsers() {
   const users = await api('/api/users');
@@ -756,6 +858,7 @@ async function loadUsers() {
         <div class="muted small">${u.line_linked ? '✅ เชื่อม LINE แล้ว' : `ยังไม่เชื่อม LINE · รหัสเชื่อม <code>${esc(u.link_code)}</code>`}</div>
       </div>
       <div class="actions">
+        <button data-renameuser="${u.id}" data-name="${esc(u.name)}">เปลี่ยนชื่อ</button>
         <button data-resetpw="${u.id}">ตั้งรหัสใหม่</button>
         ${u.line_linked ? `<button data-unlink="${u.id}">ยกเลิก LINE</button>` : `<button data-newcode="${u.id}">เปลี่ยนรหัสเชื่อม</button>`}
         ${u.id !== me.id ? `<button class="ghost" data-deluser="${u.id}" data-name="${esc(u.name)}" title="ลบผู้ใช้">✕</button>` : ''}

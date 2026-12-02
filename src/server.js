@@ -10,8 +10,16 @@ import { ALL_CATEGORIES, DEFAULT_ICON, publicCategories } from './categories.js'
 import { verifySignature, handleWebhook, startReminders } from './bot.js';
 import { now } from './time.js';
 import { log } from './log.js';
+import { parseRemindHour } from './config.js';
 
 const PORT = Number(process.env.PORT || 3000);
+const REMIND_HOUR = parseRemindHour(process.env.REMIND_HOUR);
+
+/** ข้อมูลของตัวเองที่หน้าเว็บใช้: ข้อมูลผู้ใช้ + ค่าเริ่มต้นของระบบสำหรับหน้าตั้งค่า */
+const meView = (u) => ({
+  ...repo.publicUser(u),
+  remind_default_hour: REMIND_HOUR < 24 ? REMIND_HOUR : null, // null = ระบบปิดแจ้งเตือนทั้งหมด
+});
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
 // ---------- helpers ----------
@@ -104,6 +112,40 @@ function validPassword(p) {
   return typeof p === 'string' && p.length >= 8 && p.length <= 200;
 }
 
+/**
+ * ตรวจข้อมูลโปรไฟล์ที่ส่งมาแก้ (ทุกช่องไม่บังคับ ส่งเฉพาะที่จะแก้)
+ * คืน { name?, settings } หรือ { error }
+ */
+function parseProfile(b, { allowSettings = true } = {}) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return { error: 'ข้อมูลไม่ถูกต้อง' };
+  const out = { settings: {} };
+  if (b.name !== undefined) {
+    out.name = repo.cleanDisplayName(b.name);
+    if (!out.name) return { error: `ชื่อต้องไม่ว่างและยาวไม่เกิน ${repo.NAME_MAX} ตัวอักษร` };
+  }
+  if (!allowSettings) return out;
+
+  for (const k of ['remind_enabled', 'monthly_summary', 'weekly_summary']) {
+    if (b[k] === undefined) continue;
+    if (typeof b[k] !== 'boolean') return { error: `${k} ต้องเป็น true หรือ false` };
+    out.settings[k] = b[k];
+  }
+  if (b.remind_hour !== undefined) {
+    if (b.remind_hour !== null && !(Number.isInteger(b.remind_hour) && b.remind_hour >= 0 && b.remind_hour <= 23)) {
+      return { error: 'เวลาแจ้งเตือนต้องเป็นชั่วโมง 0–23 (หรือ null = ค่าเริ่มต้นของระบบ)' };
+    }
+    out.settings.remind_hour = b.remind_hour;
+  }
+  if (b.bill_days_before !== undefined) {
+    const d = b.bill_days_before;
+    if (!(Number.isInteger(d) && d >= 0 && d <= repo.MAX_BILL_DAYS)) {
+      return { error: `เตือนบิลล่วงหน้าได้ 0–${repo.MAX_BILL_DAYS} วัน` };
+    }
+    out.settings.bill_days_before = d;
+  }
+  return out;
+}
+
 function csvEscape(v) {
   const s = String(v ?? '');
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -150,7 +192,15 @@ async function route(req, res) {
   if (!p.startsWith('/api/')) return send(res, 404, 'not found');
 
   // ---------- บัญชีของฉัน ----------
-  if (p === '/api/me' && method === 'GET') return send(res, 200, repo.publicUser(user));
+  if (p === '/api/me' && method === 'GET') return send(res, 200, meView(user));
+
+  if (p === '/api/me' && method === 'PATCH') {
+    const r = parseProfile(await readJson(req));
+    if (r.error) return send(res, 400, { error: r.error });
+    if (r.name) repo.renameUser(uid, r.name);
+    repo.updateRemindSettings(uid, r.settings);
+    return send(res, 200, meView(repo.getUser(uid)));
+  }
 
   if (p === '/api/me/password' && method === 'POST') {
     const b = await readJson(req);
@@ -179,11 +229,11 @@ async function route(req, res) {
     if (p === '/api/users' && method === 'POST') {
       const b = await readJson(req);
       const username = String(b.username || '').trim();
-      const name = String(b.name || '').trim() || username;
+      const name = String(b.name ?? '').trim() ? repo.cleanDisplayName(b.name) : username;
       if (!repo.USERNAME_RE.test(username)) {
         return send(res, 400, { error: 'ชื่อผู้ใช้ต้องเป็น a-z, 0-9, _ . - ยาว 3–32 ตัว' });
       }
-      if (name.length > 50) return send(res, 400, { error: 'ชื่อยาวเกินไป' });
+      if (!name) return send(res, 400, { error: `ชื่อยาวเกิน ${repo.NAME_MAX} ตัวอักษร` });
       if (!validPassword(b.password)) return send(res, 400, { error: 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว' });
       if (repo.getUserByUsername(username)) return send(res, 400, { error: 'ชื่อผู้ใช้นี้มีแล้ว' });
       const u = repo.createUser({ name, username, password: b.password, is_admin: !!b.is_admin });
@@ -196,6 +246,13 @@ async function route(req, res) {
     if (!target) return send(res, 404, { error: 'ไม่พบผู้ใช้' });
     const action = m[2];
 
+    if (!action && method === 'PATCH') {
+      // ผู้ดูแลแก้ได้แค่ชื่อ ค่าแจ้งเตือนเป็นเรื่องของเจ้าของบัญชี
+      const r = parseProfile(await readJson(req), { allowSettings: false });
+      if (r.error) return send(res, 400, { error: r.error });
+      if (r.name) repo.renameUser(target.id, r.name);
+      return send(res, 200, repo.publicUser(repo.getUser(target.id)));
+    }
     if (!action && method === 'DELETE') {
       if (target.id === uid) return send(res, 400, { error: 'ลบบัญชีตัวเองไม่ได้' });
       if (target.is_admin && repo.countAdmins() <= 1) return send(res, 400, { error: 'ต้องมีผู้ดูแลอย่างน้อย 1 คน' });

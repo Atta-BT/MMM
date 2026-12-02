@@ -79,6 +79,15 @@ function genLinkCode() {
 }
 
 export const USERNAME_RE = /^[a-zA-Z0-9_.-]{3,32}$/;
+export const NAME_MAX = 50;
+export const MAX_BILL_DAYS = 7;
+
+/** ชื่อที่แสดง: ตัดช่องว่าง/อักขระควบคุม คืน null ถ้าว่างหรือยาวเกิน NAME_MAX */
+export function cleanDisplayName(value) {
+  // eslint-disable-next-line no-control-regex
+  const name = String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return name && [...name].length <= NAME_MAX ? name : null;
+}
 
 export const listUsers = () => db.prepare('SELECT * FROM users ORDER BY id').all();
 export const getUser = (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id);
@@ -119,6 +128,29 @@ export function unlinkLine(id) {
   db.prepare('UPDATE users SET line_user_id = NULL, link_code = ? WHERE id = ?').run(genLinkCode(), id);
 }
 
+// ---------- ตั้งค่าแจ้งเตือนรายคน (ตรวจค่าก่อนเรียก: server.js / bot.js) ----------
+export const REMIND_FIELDS = ['remind_enabled', 'remind_hour', 'bill_days_before', 'monthly_summary', 'weekly_summary'];
+
+/** ค่าตั้งแจ้งเตือนของผู้ใช้ในรูปที่อ่านง่าย (remind_hour = null คือใช้ค่าของระบบ) */
+export function remindSettings(u) {
+  return {
+    remind_enabled: !!u.remind_enabled,
+    remind_hour: u.remind_hour ?? null,
+    bill_days_before: u.bill_days_before,
+    monthly_summary: !!u.monthly_summary,
+    weekly_summary: !!u.weekly_summary,
+  };
+}
+
+/** แก้เฉพาะช่องที่ส่งมา ช่องที่ไม่รู้จักถูกข้าม */
+export function updateRemindSettings(id, changes) {
+  const keys = REMIND_FIELDS.filter((k) => changes[k] !== undefined);
+  if (!keys.length) return;
+  const toDb = (v) => (typeof v === 'boolean' ? Number(v) : v);
+  db.prepare(`UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
+    .run(...keys.map((k) => toDb(changes[k])), id);
+}
+
 export function setLastRemind(id, date) {
   db.prepare('UPDATE users SET last_remind_date = ? WHERE id = ?').run(date, id);
 }
@@ -148,6 +180,7 @@ export function publicUser(u) {
     line_linked: !!u.line_user_id,
     link_code: u.line_user_id ? null : u.link_code,
     created_at: u.created_at,
+    settings: remindSettings(u),
   };
 }
 
@@ -259,6 +292,27 @@ export function summary(userId, month) {
     .all(userId, month);
 
   return { month, income, expense, balance: income - expense, byCategory, daily };
+}
+
+/** สรุปช่วงวันที่ from–to (รวมทั้งสองวัน) ใช้กับสรุปรายสัปดาห์ */
+export function rangeSummary(userId, from, to) {
+  const totals = db
+    .prepare(
+      `SELECT type, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count FROM transactions
+       WHERE user_id = ? AND date BETWEEN ? AND ? GROUP BY type`
+    )
+    .all(userId, from, to);
+  const pick = (type) => totals.find((t) => t.type === type) ?? { total: 0, count: 0 };
+  const byCategory = db
+    .prepare(
+      `SELECT category, SUM(amount) AS total, COUNT(*) AS count FROM transactions
+       WHERE user_id = ? AND date BETWEEN ? AND ? AND type = 'expense'
+       GROUP BY category ORDER BY total DESC`
+    )
+    .all(userId, from, to);
+  const income = pick('income').total;
+  const expense = pick('expense').total;
+  return { from, to, income, expense, balance: income - expense, count: pick('income').count + pick('expense').count, byCategory };
 }
 
 export function categoriesUsed(userId) {

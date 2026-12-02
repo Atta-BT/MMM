@@ -121,6 +121,18 @@ export const MIGRATIONS = [
       ensureColumn(db, 'transactions', 'updated_at', 'TEXT'); // null = ยังไม่เคยแก้
     },
   },
+  {
+    version: 6,
+    name: 'ตั้งค่าแจ้งเตือนรายคน (users.remind_*)',
+    up(db) {
+      // ค่าเริ่มต้น = แบบที่ระบบทำอยู่ก่อนมีการตั้งค่า ผู้ใช้เดิมจึงได้แจ้งเตือนเหมือนเดิม
+      ensureColumn(db, 'users', 'remind_enabled', 'INTEGER NOT NULL DEFAULT 1');
+      ensureColumn(db, 'users', 'remind_hour', 'INTEGER'); // null = ใช้ REMIND_HOUR ของระบบ
+      ensureColumn(db, 'users', 'bill_days_before', 'INTEGER NOT NULL DEFAULT 3');
+      ensureColumn(db, 'users', 'monthly_summary', 'INTEGER NOT NULL DEFAULT 1');
+      ensureColumn(db, 'users', 'weekly_summary', 'INTEGER NOT NULL DEFAULT 0');
+    },
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1).version;

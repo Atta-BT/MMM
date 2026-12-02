@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import * as repo from './db.js';
 import { parseEntry, guessCategory } from './parser.js';
 import { ALL_CATEGORIES, EXPENSE_CATEGORIES, INCOME_CATEGORY, DEFAULT_CATEGORY, icon } from './categories.js';
-import { now, prevMonth, monthLabel, fmt } from './time.js';
+import { now, prevMonth, monthLabel, fmt, addDays } from './time.js';
 import { todayBubble, summaryBubble, billsBubble } from './flex.js';
 import { readSlip, parseSlip } from './slip.js';
 import { log } from './log.js';
@@ -11,7 +11,8 @@ import { parseRemindHour } from './config.js';
 const SECRET = process.env.LINE_CHANNEL_SECRET || '';
 const TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN || '';
 const PUBLIC_URL = process.env.PUBLIC_URL || '';
-const REMIND_HOUR = parseRemindHour(process.env.REMIND_HOUR); // 24 ขึ้นไป = ปิดแจ้งเตือน
+const REMIND_HOUR = parseRemindHour(process.env.REMIND_HOUR); // ค่าเริ่มต้นของทุกคน (ตั้งเองรายคนได้)
+const REMIND_OFF = REMIND_HOUR >= 24; // 24 ขึ้นไป = ปิดแจ้งเตือนทั้งระบบ
 
 // ---------------- LINE API ----------------
 export function verifySignature(rawBody, signature) {
@@ -204,6 +205,8 @@ const HELP = `📝 วิธีจด
 
 👤 อื่นๆ
 • บัญชี → ดูชื่อบัญชีที่เชื่อมอยู่
+• เปลี่ยนชื่อ สมชาย → เปลี่ยนชื่อที่แสดง
+• แจ้งเตือน → ดู/ตั้งเวลาแจ้งเตือน
 • เว็บ → ลิงก์หน้าเว็บ`;
 
 function todayMessage(uid) {
@@ -798,6 +801,9 @@ export function handleText(user, input) {
   if (['บัญชี', 'ฉัน', 'me'].includes(lower)) {
     return `👤 ${user.name}\nชื่อผู้ใช้เว็บ: ${user.username}${user.is_admin ? '\n(ผู้ดูแลระบบ)' : ''}`;
   }
+  const setting = settingsCommand(user, t);
+  if (setting) return setting;
+
   if (/^(เชื่อม|link)\s*[A-Za-z0-9]{6}$/i.test(t)) return 'บัญชี LINE นี้เชื่อมอยู่แล้วครับ';
   if (t === 'วันนี้') return todayMessage(uid);
   if (/^สรุป\s*(เดือน)?ที่แล้ว$/.test(t)) return summaryMessage(uid, prevMonth(n.month));
@@ -810,7 +816,7 @@ export function handleText(user, input) {
     const day = Number(m[3]);
     if (day < 1 || day > 31) return 'วันที่ต้องอยู่ระหว่าง 1–31 ครับ';
     const bill = repo.addBill(uid, { name: m[1], amount: Number(m[2].replace(/,/g, '')), due_day: day });
-    return `🧾 เพิ่มบิล "${bill.name}" ${fmt(bill.amount)} บาท ทุกวันที่ ${bill.due_day}\nจะเตือนล่วงหน้า 3 วันครับ`;
+    return `🧾 เพิ่มบิล "${bill.name}" ${fmt(bill.amount)} บาท ทุกวันที่ ${bill.due_day}\n${billRemindNote(user)}`;
   }
   if (/^เพิ่มบิล/.test(t)) return 'รูปแบบ: เพิ่มบิล ค่าเน็ต 599 วันที่ 5';
 
@@ -855,19 +861,136 @@ export function handleText(user, input) {
   };
 }
 
+// ---------------- ตั้งค่าส่วนตัว (ชื่อ / แจ้งเตือน) ----------------
+/** ชั่วโมงที่ผู้ใช้คนนี้จะได้แจ้งเตือน */
+export const remindHourOf = (user) => user.remind_hour ?? REMIND_HOUR;
+
+const hourText = (h) => `${String(h).padStart(2, '0')}:00 น.`;
+const onOff = (v) => (v ? 'เปิด' : 'ปิด');
+
+function billRemindNote(user) {
+  if (REMIND_OFF || !user.remind_enabled) return 'การแจ้งเตือนปิดอยู่ ดูบิลได้โดยพิมพ์ "บิล" ครับ';
+  const d = user.bill_days_before;
+  return d === 0 ? 'จะเตือนในวันครบกำหนดครับ' : `จะเตือนล่วงหน้า ${d} วันครับ`;
+}
+
+/** บรรทัดสรุปค่าตั้งปัจจุบัน */
+function settingsLines(user) {
+  const st = repo.remindSettings(user);
+  const lines = [];
+  if (REMIND_OFF) lines.push('(ตอนนี้ระบบปิดแจ้งเตือนทั้งหมดไว้ ค่าด้านล่างจะใช้เมื่อเปิดอีกครั้ง)');
+  lines.push(
+    `• แจ้งเตือน: ${onOff(st.remind_enabled)}`,
+    `• เวลา: ${hourText(remindHourOf(user))}${st.remind_hour === null ? ' (ค่าเริ่มต้น)' : ''}`,
+    `• เตือนบิล: ${st.bill_days_before === 0 ? 'วันครบกำหนด' : `ก่อนครบกำหนด ${st.bill_days_before} วัน`}`,
+    `• สรุปรายเดือน (วันที่ 1): ${onOff(st.monthly_summary)}`,
+    `• สรุปรายสัปดาห์ (วันจันทร์): ${onOff(st.weekly_summary)}`,
+  );
+  return lines;
+}
+
+export function settingsText(user) {
+  const st = repo.remindSettings(user);
+  return {
+    text: [
+      `🔔 การแจ้งเตือนของ ${user.name}`,
+      ...settingsLines(user),
+      '',
+      'เปลี่ยนได้โดยพิมพ์ เช่น',
+      '• แจ้งเตือน 8 → เตือนตอน 8 โมง',
+      '• เตือนบิล 5 → เตือนบิลก่อน 5 วัน',
+      '• เปิดสรุปรายสัปดาห์ / ปิดสรุปรายเดือน',
+      '• ปิดแจ้งเตือน / เปิดแจ้งเตือน',
+      PUBLIC_URL ? `\nหรือตั้งค่าในหน้าเว็บ เมนู "บัญชี"` : '',
+    ].join('\n').trimEnd(),
+    quick: [
+      st.remind_enabled ? qText('🔕 ปิดแจ้งเตือน', 'ปิดแจ้งเตือน') : qText('🔔 เปิดแจ้งเตือน', 'เปิดแจ้งเตือน'),
+      qText(st.weekly_summary ? 'ปิดสรุปรายสัปดาห์' : 'เปิดสรุปรายสัปดาห์'),
+      ...MENU,
+    ],
+  };
+}
+
+/** คำสั่งตั้งค่าใน LINE: คืน null ถ้าไม่ใช่คำสั่งตั้งค่า */
+function settingsCommand(user, t) {
+  const uid = user.id;
+  const save = (changes, done) => {
+    repo.updateRemindSettings(uid, changes);
+    return `${done}\n\n${settingsLines(repo.getUser(uid)).join('\n')}`;
+  };
+
+  if (/^(แจ้งเตือน|ตั้งค่า|ตั้งค่าแจ้งเตือน|การแจ้งเตือน)$/.test(t)) return settingsText(user);
+  if (/^ปิด\s*(การ)?แจ้งเตือน$/.test(t)) return save({ remind_enabled: false }, '🔕 ปิดแจ้งเตือนแล้วครับ');
+  if (/^เปิด\s*(การ)?แจ้งเตือน$/.test(t)) return save({ remind_enabled: true }, '🔔 เปิดแจ้งเตือนแล้วครับ');
+
+  let m = t.match(/^(?:แจ้งเตือน|เตือน)\s*(?:ตอน|เวลา)?\s*(\d{1,2})(?:[:.]00)?\s*(?:โมง|นาฬิกา|น\.?)?$/);
+  if (m) {
+    const hour = Number(m[1]);
+    if (hour > 23) return 'เวลาต้องเป็น 0–23 ครับ เช่น แจ้งเตือน 8 หรือ แจ้งเตือน 20';
+    return save({ remind_hour: hour, remind_enabled: true }, `⏰ จะแจ้งเตือนตอน ${hourText(hour)} ครับ`);
+  }
+  if (/^(?:แจ้งเตือน|เตือน)\s*(?:ตอน|เวลา)?\s*\d/.test(t)) return 'ตั้งเวลาได้ทีละชั่วโมงครับ เช่น แจ้งเตือน 8 หรือ แจ้งเตือน 20';
+
+  m = t.match(/^เตือนบิล\s*(?:ล่วงหน้า|ก่อน)?\s*(\d{1,2})\s*(?:วัน)?$/);
+  if (m) {
+    const days = Number(m[1]);
+    if (days > repo.MAX_BILL_DAYS) return `เตือนล่วงหน้าได้ 0–${repo.MAX_BILL_DAYS} วันครับ (0 = เตือนวันครบกำหนด)`;
+    return save({ bill_days_before: days }, days ? `🧾 จะเตือนบิลก่อนครบกำหนด ${days} วันครับ` : '🧾 จะเตือนบิลในวันครบกำหนดครับ');
+  }
+
+  m = t.match(/^(เปิด|ปิด)\s*(?:การ)?สรุป\s*ราย\s*(สัปดาห์|อาทิตย์|เดือน)$/);
+  if (m) {
+    const on = m[1] === 'เปิด';
+    const monthly = m[2] === 'เดือน';
+    const what = monthly ? 'สรุปรายเดือน (ทุกวันที่ 1)' : 'สรุปรายสัปดาห์ (ทุกวันจันทร์)';
+    return save({ [monthly ? 'monthly_summary' : 'weekly_summary']: on }, `${on ? '✅ เปิด' : '🚫 ปิด'}${what}แล้วครับ`);
+  }
+
+  m = t.match(/^เปลี่ยนชื่อ(?:เป็น)?(?:\s+(.*))?$/);
+  if (m) {
+    const name = repo.cleanDisplayName(m[1]);
+    if (!name) return `พิมพ์ "เปลี่ยนชื่อ" ตามด้วยชื่อใหม่ (ไม่เกิน ${repo.NAME_MAX} ตัวอักษร) เช่น เปลี่ยนชื่อ สมชาย`;
+    repo.renameUser(uid, name);
+    return `👤 เปลี่ยนชื่อเป็น "${name}" แล้วครับ`;
+  }
+  return null;
+}
+
 // ---------------- แจ้งเตือนอัตโนมัติ (แยกรายคน) ----------------
-export function buildDailyReminder(uid, n = now()) {
+/** สรุปสัปดาห์ที่แล้ว (จันทร์–อาทิตย์) ส่งวันจันทร์ คืน null ถ้าสัปดาห์นั้นไม่มีรายการ */
+export function weeklyText(uid, n = now()) {
+  const from = addDays(n.date, -7);
+  const to = addDays(n.date, -1);
+  const s = repo.rangeSummary(uid, from, to);
+  if (!s.count) return null;
+  const top = s.byCategory.slice(0, 3).map((c) => `${icon(c.category)} ${c.category} ${fmt(c.total)}`).join('\n');
+  return [
+    `📅 สรุปสัปดาห์ที่แล้ว (${shortDate(from)} – ${shortDate(to)})`,
+    s.income ? `รายรับ   ${fmt(s.income)}` : '',
+    `รายจ่าย  ${fmt(s.expense)} (เฉลี่ยวันละ ${fmt(Math.round(s.expense / 7))})`,
+    top ? `\nใช้มากที่สุด\n${top}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+/** ข้อความแจ้งเตือนประจำวันของผู้ใช้ (รวมเป็นข้อความเดียว = push ครั้งเดียว) คืน null ถ้าไม่มีอะไรต้องบอก */
+export function buildDailyReminder(user, n = now()) {
+  const uid = user.id;
   const parts = [];
 
   const due = repo
     .listBills(uid)
     .map((b) => repo.billStatus(b, n))
-    .filter((b) => !b.paid && b.daysLeft <= 3);
+    .filter((b) => !b.paid && b.daysLeft <= user.bill_days_before);
   if (due.length) {
     parts.push(`⏰ บิลที่ต้องจ่าย\n${due.map(billLine).join('\n')}\n\nจ่ายแล้วพิมพ์: จ่าย ${due[0].name}`);
   }
 
-  if (n.day === 1) {
+  if (user.weekly_summary && n.weekday === 1) {
+    const week = weeklyText(uid, n);
+    if (week) parts.push(week);
+  }
+
+  if (user.monthly_summary && n.day === 1) {
     const last = repo.summary(uid, prevMonth(n.month));
     if (last.income || last.expense) parts.push(summaryText(uid, prevMonth(n.month)));
   }
@@ -876,14 +999,19 @@ export function buildDailyReminder(uid, n = now()) {
   return { text: parts.join('\n\n────────\n\n'), quick: [...payButtons(due), ...MENU].slice(0, 13) };
 }
 
-async function checkReminders() {
-  const n = now();
-  if (n.hour < REMIND_HOUR) return;
+/** ถึงเวลาส่งแจ้งเตือนของผู้ใช้คนนี้วันนี้หรือยัง */
+export function remindDue(user, n = now()) {
+  return !REMIND_OFF && !!user.line_user_id && !!user.remind_enabled &&
+    user.last_remind_date !== n.date && n.hour >= remindHourOf(user);
+}
 
+async function checkReminders() {
+  if (REMIND_OFF) return;
+  const n = now();
   for (const user of repo.listUsers()) {
-    if (!user.line_user_id || user.last_remind_date === n.date) continue;
+    if (!remindDue(user, n)) continue;
     repo.setLastRemind(user.id, n.date);
-    const msg = buildDailyReminder(user.id, n);
+    const msg = buildDailyReminder(user, n);
     if (msg) {
       await push(user.line_user_id, msg);
       log.info(`[remind] ส่งแจ้งเตือนให้ ${user.username}`);

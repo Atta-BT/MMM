@@ -257,6 +257,64 @@ describe('จัดการผู้ใช้ (เฉพาะผู้ดู�
   });
 });
 
+describe('โปรไฟล์และการตั้งค่าแจ้งเตือน', () => {
+  test('ผู้ใช้ใหม่ได้ค่าเริ่มต้นแบบเดิม และเห็นเวลาเริ่มต้นของระบบ', async () => {
+    const r = await call('GET', '/api/me', { auth: bob });
+    assert.deepEqual(r.body.settings, {
+      remind_enabled: true, remind_hour: null, bill_days_before: 3, monthly_summary: true, weekly_summary: false,
+    });
+    assert.equal(r.body.remind_default_hour, null); // เทสต์ตั้ง REMIND_HOUR=99 = ระบบปิดแจ้งเตือน
+  });
+
+  test('PATCH /api/me แก้ชื่อและค่าตั้งเฉพาะช่องที่ส่งมา', async () => {
+    let r = await call('PATCH', '/api/me', { auth: bob, body: { name: '  บ๊อบ   ทดสอบ ', remind_hour: 20, weekly_summary: true } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.name, 'บ๊อบ ทดสอบ');
+    assert.equal(r.body.settings.remind_hour, 20);
+    assert.equal(r.body.settings.weekly_summary, true);
+    assert.equal(r.body.settings.bill_days_before, 3); // ไม่ได้ส่ง → คงเดิม
+
+    r = await call('PATCH', '/api/me', { auth: bob, body: { remind_hour: null, remind_enabled: false, bill_days_before: 0 } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.name, 'บ๊อบ ทดสอบ');
+    assert.deepEqual(r.body.settings, {
+      remind_enabled: false, remind_hour: null, bill_days_before: 0, monthly_summary: true, weekly_summary: true,
+    });
+  });
+
+  test('ค่าผิด → 400 และไม่มีอะไรเปลี่ยน', async () => {
+    const before = (await call('GET', '/api/me', { auth: bob })).body;
+    for (const body of [
+      { name: '' }, { name: '   ' }, { name: 'ก'.repeat(51) },
+      { remind_hour: 24 }, { remind_hour: -1 }, { remind_hour: 7.5 }, { remind_hour: '8' },
+      { bill_days_before: 8 }, { bill_days_before: -1 }, { bill_days_before: '3' },
+      { remind_enabled: 'yes' }, { weekly_summary: 1 },
+      { name: 'ชื่อดี', remind_hour: 99 }, // ช่องหนึ่งผิด → ไม่แก้ช่องอื่นด้วย
+    ]) {
+      const r = await call('PATCH', '/api/me', { auth: bob, body });
+      assert.equal(r.status, 400, JSON.stringify(body));
+    }
+    assert.deepEqual((await call('GET', '/api/me', { auth: bob })).body, before);
+  });
+
+  test('ผู้ดูแลเปลี่ยนชื่อผู้ใช้อื่นได้ แต่แก้ค่าแจ้งเตือนของเขาไม่ได้', async () => {
+    const r = await call('PATCH', `/api/users/${bob.id}`, { auth: ADMIN, body: { name: 'bob', weekly_summary: false } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.name, 'bob');
+    assert.equal(r.body.settings.weekly_summary, true); // ไม่ถูกแก้
+    const bad = await call('PATCH', `/api/users/${bob.id}`, { auth: ADMIN, body: { name: '' } });
+    assert.equal(bad.status, 400);
+    const missing = await call('PATCH', '/api/users/99999', { auth: ADMIN, body: { name: 'x' } });
+    assert.equal(missing.status, 404);
+  });
+
+  test('ผู้ใช้ทั่วไปเปลี่ยนชื่อคนอื่นไม่ได้ (403)', async () => {
+    const r = await call('PATCH', `/api/users/${bob.id}`, { auth: alice, body: { name: 'โดนแก้' } });
+    assert.equal(r.status, 403);
+    assert.equal((await call('GET', '/api/me', { auth: bob })).body.name, 'bob');
+  });
+});
+
 describe('LINE webhook', () => {
   test('ไม่มีลายเซ็น → 401', async () => {
     const r = await webhook(srv.base, [], { signature: false });
