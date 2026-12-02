@@ -255,8 +255,8 @@ async function route(req, res) {
     return repo.deleteTx(uid, Number(m[1])) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'ไม่พบรายการ' });
   }
 
-  // แก้รายการ: ส่งมาเฉพาะช่องที่จะเปลี่ยนก็ได้
-  if (m && method === 'PUT') {
+  // แก้รายการ: ส่งมาเฉพาะช่องที่จะเปลี่ยนก็ได้ (PATCH และ PUT ทำงานเหมือนกัน)
+  if (m && (method === 'PATCH' || method === 'PUT')) {
     const old = repo.getTx(uid, Number(m[1]));
     if (!old) return send(res, 404, { error: 'ไม่พบรายการ' });
     const b = await readJson(req);

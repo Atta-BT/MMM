@@ -102,10 +102,12 @@
   .day-group { margin-top: 12px; }
   .day-group:first-child { margin-top: 0; }
   .day-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
-  .tx { display: grid; grid-template-columns: 28px 1fr auto auto auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+  .tx { display: grid; grid-template-columns: 28px 1fr auto auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
   .tx:last-child { border-bottom: none; }
   .tx .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tx .cat { color: var(--muted); font-size: 12px; }
+  .tx[data-edit] { cursor: pointer; border-radius: 8px; }
+  .tx[data-edit]:hover, .tx[data-edit]:focus-visible { background: var(--bg); outline: none; }
   .tx .amt { font-variant-numeric: tabular-nums; font-weight: 600; }
   .bill { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px dashed var(--line); }
   .bill:last-child { border-bottom: none; }
@@ -134,6 +136,8 @@
   .edit-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
   .edit-form label input, .edit-form label select { color: var(--text); }
   .edit-form .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+  .edit-form .buttons .danger { margin-right: auto; color: var(--expense); border-color: var(--expense); background: transparent; }
+  .edit-form .info { color: var(--muted); font-size: 12px; margin: -4px 0 0; }
   @media (max-width: 640px) {
     .stats { gap: 8px; }
     .stat { padding: 10px 12px; }
@@ -306,6 +310,7 @@
 <dialog id="editDlg">
   <form class="edit-form" id="editForm">
     <h2 style="margin:0">✏️ แก้ไขรายการ</h2>
+    <p class="info" id="editInfo"></p>
     <label>ประเภท
       <select id="eType">
         <option value="expense">รายจ่าย</option>
@@ -326,6 +331,7 @@
     </label>
     <div class="msg err" id="editMsg"></div>
     <div class="buttons">
+      <button type="button" class="danger" id="editDelete">🗑️ ลบ</button>
       <button type="button" id="editCancel">ยกเลิก</button>
       <button class="primary" type="submit">บันทึก</button>
     </div>
@@ -470,12 +476,11 @@ let txById = new Map();
 
 function txRow(t) {
   txById.set(String(t.id), t);
-  return `<div class="tx">
+  return `<div class="tx" data-edit="${t.id}" role="button" tabindex="0" title="แตะเพื่อแก้ไขหรือลบ">
     <div>${icon(t.category)}</div>
     <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : t.source === 'slip' ? ' · สลิป' : ''}</div></div>
     <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
     <button class="ghost edit" data-edit="${t.id}" title="แก้ไข" aria-label="แก้ไข">✎</button>
-    <button class="ghost" data-del="${t.id}" title="ลบ" aria-label="ลบ">✕</button>
   </div>`;
 }
 
@@ -609,15 +614,11 @@ $('#billForm').onsubmit = async (ev) => {
 
 // ================= ปุ่มในรายการ =================
 document.addEventListener('click', async (ev) => {
-  const t = ev.target.closest('button');
-  if (!t) return;
+  const t = ev.target.closest('button, .tx[data-edit]');
+  if (!t || t.closest('dialog')) return; // ปุ่มใน modal มีตัวจัดการของตัวเอง
   try {
     if (t.dataset.edit) {
       openEdit(txById.get(t.dataset.edit));
-    } else if (t.dataset.del) {
-      if (!confirm('ลบรายการนี้?')) return;
-      await api(`/api/transactions/${t.dataset.del}`, { method: 'DELETE' });
-      refresh();
     } else if (t.dataset.pay) {
       const amt = prompt('ยอดที่จ่ายจริง (บาท)', t.dataset.amount);
       if (amt === null) return;
@@ -669,6 +670,7 @@ function openEdit(tx) {
   $('#eNote').value = tx.note;
   $('#eCategory').value = tx.category;
   $('#eDate').value = tx.date;
+  $('#editInfo').textContent = editInfo(tx);
   $('#editMsg').textContent = '';
   $('#editDlg').showModal();
   $('#eAmount').focus();
@@ -676,11 +678,44 @@ function openEdit(tx) {
 
 $('#editCancel').onclick = () => $('#editDlg').close();
 
+const SOURCE_NAME = { web: 'หน้าเว็บ', line: 'LINE', bill: 'จ่ายบิล', slip: 'สลิป' };
+/** "จดจาก LINE · 2 ธ.ค. 15:01 · แก้ไขล่าสุด 2 ธ.ค. 15:30" (เวลาในฐานข้อมูลเป็นเวลาไทยอยู่แล้ว) */
+function editInfo(tx) {
+  const when = (stamp) => `${dayName(stamp.slice(0, 10)).replace(/^S+s/, '')} ${stamp.slice(11, 16)}`;
+  return [
+    `จดจาก${SOURCE_NAME[tx.source] || tx.source}`,
+    tx.created_at && when(tx.created_at),
+    tx.updated_at && `แก้ไขล่าสุด ${when(tx.updated_at)}`,
+  ].filter(Boolean).join(' · ');
+}
+
+$('#editDelete').onclick = async () => {
+  const name = editing.note || editing.category;
+  if (!confirm(`ลบ "${name}" ${fmt(editing.amount)} บาท?
+
+ลบแล้วกู้คืนไม่ได้`)) return;
+  try {
+    await api(`/api/transactions/${editing.id}`, { method: 'DELETE' });
+    $('#editDlg').close();
+    refresh();
+  } catch (e) {
+    $('#editMsg').textContent = e.message;
+  }
+};
+
+// แป้นพิมพ์: Enter / Space บนแถวรายการ = เปิดแก้ไข
+document.addEventListener('keydown', (ev) => {
+  const row = ev.target.closest?.('.tx[data-edit]');
+  if (!row || ev.target !== row || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+  ev.preventDefault();
+  openEdit(txById.get(row.dataset.edit));
+});
+
 $('#editForm').onsubmit = async (ev) => {
   ev.preventDefault();
   try {
     const tx = await api(`/api/transactions/${editing.id}`, {
-      method: 'PUT',
+      method: 'PATCH',
       body: JSON.stringify({
         type: $('#eType').value,
         amount: Number($('#eAmount').value),

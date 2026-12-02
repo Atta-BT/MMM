@@ -208,14 +208,14 @@ export function listTxByDate(userId, date) {
   return db.prepare('SELECT * FROM transactions WHERE user_id = ? AND date = ? ORDER BY id').all(userId, date);
 }
 
-/** แก้รายการ: ส่งค่าครบทุกช่อง (ผู้เรียกรวมค่าเดิมกับค่าใหม่เอง) */
+/** แก้รายการ: ส่งค่าครบทุกช่อง (ผู้เรียกรวมค่าเดิมกับค่าใหม่เอง) และจดเวลาแก้ไขล่าสุด */
 export function updateTx(userId, id, { type, amount, category, note, date }) {
   const changed = db
     .prepare(
-      `UPDATE transactions SET type = ?, amount = ?, category = ?, note = ?, date = ?
+      `UPDATE transactions SET type = ?, amount = ?, category = ?, note = ?, date = ?, updated_at = ?
        WHERE id = ? AND user_id = ?`
     )
-    .run(type, amount, category, note ?? '', date, id, userId).changes;
+    .run(type, amount, category, note ?? '', date, now().stamp, id, userId).changes;
   return changed ? getTx(userId, id) : null;
 }
 

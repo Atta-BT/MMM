@@ -114,6 +114,13 @@ export const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 5,
+    name: 'เวลาแก้ไขล่าสุดของรายการ (transactions.updated_at)',
+    up(db) {
+      ensureColumn(db, 'transactions', 'updated_at', 'TEXT'); // null = ยังไม่เคยแก้
+    },
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1).version;

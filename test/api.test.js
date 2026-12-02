@@ -87,10 +87,39 @@ describe('ข้อมูลแยกรายผู้ใช้: รายก�
   });
 
   test('คนอื่นแก้ไม่ได้ (404) และข้อมูลไม่เปลี่ยน', async () => {
-    const r = await call('PUT', `/api/transactions/${tx.id}`, { auth: bob, body: { amount: 1 } });
-    assert.equal(r.status, 404);
+    for (const method of ['PUT', 'PATCH']) {
+      const r = await call(method, `/api/transactions/${tx.id}`, { auth: bob, body: { amount: 1 } });
+      assert.equal(r.status, 404, method);
+    }
     const mine = await call('GET', `/api/transactions?month=${MONTH}`, { auth: alice });
     assert.equal(mine.body[0].amount, 123);
+    assert.equal(mine.body[0].updated_at, null); // ยังไม่เคยแก้
+  });
+
+  test('PATCH แก้เฉพาะช่องที่ส่งมาได้ทุกช่อง และจดเวลาแก้ไขล่าสุด', async () => {
+    const r = await call('PATCH', `/api/transactions/${tx.id}`, {
+      auth: alice,
+      body: { type: 'income', category: 'รายรับ', date: `${MONTH}-20` },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.type, 'income');
+    assert.equal(r.body.category, 'รายรับ');
+    assert.equal(r.body.date, `${MONTH}-20`);
+    assert.equal(r.body.amount, 123); // ช่องที่ไม่ได้ส่งคงค่าเดิม
+    assert.equal(r.body.note, 'ของอลิซ');
+    assert.match(r.body.updated_at, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    assert.ok(r.body.updated_at >= r.body.created_at);
+
+    // ค่าผิด → 400 และไม่เปลี่ยน
+    const bad = await call('PATCH', `/api/transactions/${tx.id}`, { auth: alice, body: { amount: -1 } });
+    assert.equal(bad.status, 400);
+
+    // คืนค่าเดิมให้เทสต์ข้อถัดไป
+    const back = await call('PATCH', `/api/transactions/${tx.id}`, {
+      auth: alice,
+      body: { type: 'expense', category: 'อาหาร', date: `${MONTH}-15` },
+    });
+    assert.equal(back.body.amount, 123);
   });
 
   test('คนอื่นลบไม่ได้ (404) และรายการยังอยู่', async () => {
