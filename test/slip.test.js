@@ -304,6 +304,59 @@ describe('ขั้นตอนสลิปใน LINE', () => {
     assert.ok(bot.slipFromText(bob, KTB, 'hash-ktb').quick);
   });
 
+  describe('จำหมวดของผู้รับ', () => {
+    let seq = 0;
+    // สลิปโอนให้ receiver ด้วยเลขอ้างอิงใหม่ทุกครั้ง (ไม่ชนกับสลิปที่บันทึกแล้ว)
+    const send = (user, receiver) =>
+      bot.slipFromText(
+        user,
+        `โอนเงินสำเร็จ\n02 ธ.ค. 2569 - 09:41\nรหัสอ้างอิง: MEMO${String(++seq).padStart(8, '0')}\nไปยัง ${receiver}\nจำนวนเงิน 100.00`,
+        `hash-memo-${seq}`
+      );
+    const save = (user, msg, cat) => {
+      bot.handlePostback(user, catBtn(msg, cat).data);
+      return repo.lastTx(user.id);
+    };
+
+    test('เคยเลือกหมวดให้ผู้รับนี้ → ครั้งต่อไปแนะนำหมวดเดิม (ไม่สนช่องว่างที่ OCR อ่านต่างกัน)', () => {
+      const first = send(alice, 'นาย จำ หมวด');
+      assert.match(first.text, /เลือกหมวด/);
+      save(alice, first, 'ครอบครัว');
+
+      const again = send(alice, 'นาย จำหมวด');
+      assert.equal(again.quick[0].label, '✅ ครอบครัว');
+      assert.match(again.text, /ครั้งก่อนโอนให้ผู้รับนี้ลงหมวด 👨‍👩‍👧 ครอบครัว/);
+      bot.handlePostback(alice, cancelBtn(again).data);
+    });
+
+    test('หมวดที่เคยเลือกมาก่อนคำเดาจากชื่อ และแก้หมวดทีหลังก็จำหมวดที่แก้', () => {
+      const tx = save(alice, send(alice, 'ร้านกาแฟป้าแดง'), 'บันเทิง');
+      assert.equal(send(alice, 'ร้านกาแฟป้าแดง').quick[0].label, '✅ บันเทิง');
+
+      repo.updateTx(alice.id, tx.id, { ...tx, category: 'สุขภาพ' });
+      assert.equal(send(alice, 'ร้านกาแฟป้าแดง').quick[0].label, '✅ สุขภาพ');
+    });
+
+    test('ลบรายการแล้ว หรือบันทึกเป็นรายรับ → ไม่นับเป็นหมวดที่จำไว้', () => {
+      const tx = save(alice, send(alice, 'นาย ลบ แล้ว'), 'สุขภาพ');
+      repo.deleteTx(alice.id, tx.id);
+      assert.match(send(alice, 'นาย ลบ แล้ว').text, /เลือกหมวด/);
+
+      bot.handlePostback(alice, incomeBtn(send(alice, 'นาย รับ เงิน')).data);
+      assert.match(send(alice, 'นาย รับ เงิน').text, /เลือกหมวด/);
+    });
+
+    test('ปุ่มรุ่นเก่าที่ไม่มีหมวด → ใช้หมวดที่จำไว้', () => {
+      const msg = send(alice, 'นาย จำ หมวด');
+      bot.handlePostback(alice, `slip:${slipIdOf(msg)}:expense`);
+      assert.equal(repo.lastTx(alice.id).category, 'ครอบครัว');
+    });
+
+    test('หมวดที่จำไว้แยกรายผู้ใช้', () => {
+      assert.match(send(bob, 'นาย จำ หมวด').text, /เลือกหมวด/);
+    });
+  });
+
   test('ลบผู้ใช้ → ลบสลิปของเขาด้วย', () => {
     repo.deleteUser(bob.id);
     assert.equal(repo.db.prepare('SELECT COUNT(*) AS c FROM slips WHERE user_id = ?').get(bob.id).c, 0);

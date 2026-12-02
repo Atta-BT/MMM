@@ -602,23 +602,36 @@ function slipFromParsed(user, s, imageHash) {
     slip.trans_ref && `🔖 เลขอ้างอิง: ${slip.trans_ref}`,
   ].filter(Boolean);
 
-  // ปุ่มหมวดรายจ่าย: กดหมวดไหน = บันทึกเป็นรายจ่ายหมวดนั้นเลย (หมวดที่เดาได้จากชื่อผู้รับขึ้นก่อน)
-  const guess = guessCategory(slip.receiver || '');
-  const cats = guess === DEFAULT_CATEGORY ? EXPENSE_CATEGORIES : [guess, ...EXPENSE_CATEGORIES.filter((c) => c !== guess)];
-  const pick =
-    guess === DEFAULT_CATEGORY
-      ? 'เลือกหมวดเพื่อบันทึกเป็นรายจ่ายครับ'
-      : `น่าจะเป็นหมวด ${icon(guess)} ${guess} หรือเลือกหมวดอื่นได้ครับ`;
+  // ปุ่มหมวดรายจ่าย: กดหมวดไหน = บันทึกเป็นรายจ่ายหมวดนั้นเลย (หมวดที่แนะนำขึ้นก่อน มี ✅)
+  const { category: suggested, remembered } = suggestSlipCategory(uid, slip.receiver);
+  const cats = suggested ? [suggested, ...EXPENSE_CATEGORIES.filter((c) => c !== suggested)] : EXPENSE_CATEGORIES;
+  const pick = !suggested
+    ? 'เลือกหมวดเพื่อบันทึกเป็นรายจ่ายครับ'
+    : remembered
+      ? `ครั้งก่อนโอนให้ผู้รับนี้ลงหมวด ${icon(suggested)} ${suggested} หรือเลือกหมวดอื่นได้ครับ`
+      : `น่าจะเป็นหมวด ${icon(suggested)} ${suggested} หรือเลือกหมวดอื่นได้ครับ`;
   return {
     text: `🧾 อ่านสลิปได้แบบนี้ครับ\n${info.join('\n')}\n\n${pick}\nถ้าเป็นเงินเข้า กด 💰 เป็นรายรับ\n(ตัวเลขผิด บันทึกแล้วกดแก้ไขได้)`,
     quick: [
-      ...cats.map((c, i) =>
-        qPost(`${i === 0 && c === guess && guess !== DEFAULT_CATEGORY ? '✅' : icon(c)} ${c}`, `slip:${slip.id}:expense:${c}`, `บันทึกรายจ่าย หมวด${c}`)
+      ...cats.map((c) =>
+        qPost(`${c === suggested ? '✅' : icon(c)} ${c}`, `slip:${slip.id}:expense:${c}`, `บันทึกรายจ่าย หมวด${c}`)
       ),
       qPost('💰 เป็นรายรับ', `slip:${slip.id}:income`, 'บันทึกเป็นรายรับ'),
       qPost('ยกเลิก', `slipno:${slip.id}`, 'ไม่บันทึกสลิปนี้'),
     ].slice(0, 13),
   };
+}
+
+/**
+ * หมวดที่แนะนำสำหรับสลิปที่โอนให้ผู้รับนี้: หมวดที่ผู้ใช้เคยใช้กับผู้รับเดิมก่อน แล้วค่อยเดาจากคำในชื่อ
+ * คืน { category: null } ถ้าไม่มีคำแนะนำ (ให้ผู้ใช้เลือกเอง)
+ */
+function suggestSlipCategory(uid, receiver) {
+  if (!receiver) return { category: null, remembered: false };
+  const last = repo.lastSlipCategory(uid, receiver);
+  if (EXPENSE_CATEGORIES.includes(last)) return { category: last, remembered: true };
+  const guess = guessCategory(receiver);
+  return { category: guess === DEFAULT_CATEGORY ? null : guess, remembered: false };
 }
 
 /** บอกว่าดูรายการเดือนก่อนๆ ได้ที่ไหน (ในแชตมีแค่ "สรุป" กับ "สรุปเดือนที่แล้ว") */
@@ -648,10 +661,12 @@ function slipPostback(uid, action, id, arg) {
   const income = kind === 'income';
   const name = income ? slip.sender : slip.receiver;
   const note = name ? `${income ? 'รับโอนจาก' : 'โอนให้'} ${name}` : income ? 'รับโอน' : 'โอนเงิน';
-  // หมวดที่ผู้ใช้กดเลือก (ตรวจว่าเป็นหมวดรายจ่ายจริง) ถ้าไม่มี (ปุ่มรุ่นเก่า) ให้เดาจากชื่อผู้รับ
+  // หมวดที่ผู้ใช้กดเลือก (ตรวจว่าเป็นหมวดรายจ่ายจริง) ถ้าไม่มี (ปุ่มรุ่นเก่า) ใช้หมวดที่แนะนำ
   const category = income
     ? INCOME_CATEGORY
-    : EXPENSE_CATEGORIES.includes(chosen) ? chosen : guessCategory(name || '');
+    : EXPENSE_CATEGORIES.includes(chosen)
+      ? chosen
+      : suggestSlipCategory(uid, slip.receiver).category || DEFAULT_CATEGORY;
   const today = now().date;
   const tx = repo.confirmSlip(uid, id, {
     type: income ? 'income' : 'expense',

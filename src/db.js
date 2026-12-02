@@ -450,3 +450,24 @@ export function cancelSlip(userId, id) {
       .run(id, userId).changes > 0
   );
 }
+
+/**
+ * หมวดของรายการล่าสุดที่บันทึกจากสลิปซึ่งโอนให้ผู้รับคนนี้ (เฉพาะรายจ่ายที่ยังไม่ถูกลบ)
+ * ใช้หมวดปัจจุบันของรายการ ถ้าผู้ใช้แก้หมวดทีหลังจะจำหมวดที่แก้แล้ว
+ * เทียบชื่อแบบไม่สนช่องว่างและตัวพิมพ์เล็กใหญ่ (OCR เว้นวรรคไม่เท่ากันทุกครั้ง)
+ */
+export function lastSlipCategory(userId, receiver) {
+  const key = String(receiver || '').toLowerCase().replace(/\s+/g, '');
+  if (!key) return null;
+  return (
+    db
+      .prepare(
+        `SELECT t.category FROM slips s
+         JOIN transactions t ON t.id = s.tx_id AND t.user_id = s.user_id
+         WHERE s.user_id = ? AND s.status = 'saved' AND t.type = 'expense'
+           AND lower(replace(s.receiver, ' ', '')) = ?
+         ORDER BY s.id DESC LIMIT 1`
+      )
+      .get(userId, key)?.category ?? null
+  );
+}
