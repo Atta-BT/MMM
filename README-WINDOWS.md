@@ -202,6 +202,7 @@ node scripts\reset-password.js admin รหัสใหม่อย่างน�
 | ดู log Caddy | `Get-Content C:\money-bot\logs\caddy.log -Tail 30` |
 | รีสตาร์ต (หลังแก้ .env หรือโค้ด) | `powershell -ExecutionPolicy Bypass -File C:\money-bot\windows\restart.ps1` |
 | หยุดระบบ | `powershell -ExecutionPolicy Bypass -File C:\money-bot\windows\restart.ps1 -StopOnly` |
+| ดูว่าสคริปต์จะหยุดโปรเซสไหน (ไม่หยุดจริง) | `powershell -ExecutionPolicy Bypass -File C:\money-bot\windows\restart.ps1 -DryRun` |
 | สำรองข้อมูลทันที | `C:\money-bot\windows\backup.bat` |
 | ดูไฟล์สำรอง | `dir C:\money-bot\backups` |
 
