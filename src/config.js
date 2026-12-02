@@ -59,7 +59,10 @@ export function checkConfig(env = process.env, { exists = fs.existsSync } = {}) 
   if (!secret) {
     warn('LINE_CHANNEL_SECRET', 'ยังไม่ได้ตั้ง LINE_CHANNEL_SECRET — LINE bot จะยังใช้ไม่ได้ (คัดลอกจาก LINE Developers > channel > Basic settings > Channel secret)');
   } else if (!/^[0-9a-f]{32}$/i.test(secret)) {
-    warn('LINE_CHANNEL_SECRET', `LINE_CHANNEL_SECRET ควรเป็นตัวอักษร 0-9 a-f ยาว 32 ตัว แต่ที่ตั้งไว้ยาว ${secret.length} ตัว — ตรวจลายเซ็น webhook จะไม่ผ่าน คัดลอกใหม่จาก Basic settings > Channel secret`);
+    const problem = secret.length !== 32
+      ? `ควรยาว 32 ตัว แต่ที่ตั้งไว้ยาว ${secret.length} ตัว`
+      : 'ยาวครบ 32 ตัว แต่มีตัวอักษรที่ไม่ใช่ 0-9 a-f ปนอยู่';
+    warn('LINE_CHANNEL_SECRET', `LINE_CHANNEL_SECRET ${problem} — ตรวจลายเซ็น webhook จะไม่ผ่าน คัดลอกใหม่จาก Basic settings > Channel secret`);
   }
   const token = get('LINE_CHANNEL_ACCESS_TOKEN').trim();
   if (!token) {

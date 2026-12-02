@@ -42,6 +42,15 @@ describe('checkConfig', () => {
     }
   });
 
+  test('LINE secret: ข้อความบอกตรงจุดว่าผิดที่ความยาวหรือตัวอักษร', () => {
+    const msg = (v) => check({ ...GOOD, LINE_CHANNEL_SECRET: v })[0].message;
+    assert.match(msg('abc123'), /ยาว 6 ตัว/);
+    const wrongChars = 'test-secret-0123456789abcdef0123'; // 32 ตัวพอดี
+    assert.equal(wrongChars.length, 32);
+    assert.match(msg(wrongChars), /ไม่ใช่ 0-9 a-f/);
+    assert.doesNotMatch(msg(wrongChars), /ยาว 32 ตัว แต่ที่ตั้งไว้/);
+  });
+
   test('ช่องว่างหัวท้ายค่า → เตือน', () => {
     assert.deepEqual(keys(check({ ...GOOD, LINE_CHANNEL_SECRET: ` ${SECRET} ` })), ['LINE_CHANNEL_SECRET']);
   });
