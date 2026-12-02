@@ -24,7 +24,7 @@ export function removeDir(dir) {
 export function testEnv(extra = {}) {
   const env = { ...process.env };
   for (const k of Object.keys(env)) {
-    if (/^(LINE_\w+|WEB_\w+|PUBLIC_URL|DOMAIN|PORT|DATA_DIR|REMIND_HOUR|LOG_FILE|APP_TZ)$/i.test(k)) delete env[k];
+    if (/^(LINE_\w+|WEB_\w+|PUBLIC_URL|DOMAIN|PORT|DATA_DIR|BACKUP_DIR|REMIND_HOUR|LOG_FILE|APP_TZ)$/i.test(k)) delete env[k];
   }
   return {
     ...env,
@@ -57,7 +57,8 @@ export async function startServer(extraEnv = {}) {
   const dataDir = extraEnv.DATA_DIR || tempDir();
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], {
     cwd: ROOT,
-    env: testEnv({ PORT: String(port), DATA_DIR: dataDir, ...extraEnv }),
+    // ไฟล์สำรองก่อน migration ไปอยู่ในโฟลเดอร์ทดสอบ ไม่ปนกับ backups ของจริง
+    env: testEnv({ PORT: String(port), DATA_DIR: dataDir, BACKUP_DIR: path.join(dataDir, 'backups'), ...extraEnv }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 

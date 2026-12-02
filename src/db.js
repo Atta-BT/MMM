@@ -4,93 +4,17 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { now, daysInMonth } from './time.js';
 import { log } from './log.js';
+import { migrate } from './migrations.js';
 
 const DATA_DIR = process.env.DATA_DIR || path.resolve('data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 export const db = new DatabaseSync(path.join(DATA_DIR, 'money.db'));
 
-db.exec(`
-PRAGMA journal_mode = WAL;
+db.exec('PRAGMA journal_mode = WAL;');
 
-CREATE TABLE IF NOT EXISTS users (
-  id                INTEGER PRIMARY KEY AUTOINCREMENT,
-  name              TEXT NOT NULL,
-  username          TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  password_hash     TEXT NOT NULL,
-  is_admin          INTEGER NOT NULL DEFAULT 0,
-  line_user_id      TEXT UNIQUE,
-  link_code         TEXT UNIQUE,
-  last_remind_date  TEXT,
-  created_at        TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS transactions (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id     INTEGER NOT NULL DEFAULT 1,
-  type        TEXT NOT NULL CHECK (type IN ('expense', 'income')),
-  amount      REAL NOT NULL CHECK (amount > 0),
-  category    TEXT NOT NULL,
-  note        TEXT NOT NULL DEFAULT '',
-  date        TEXT NOT NULL,              -- YYYY-MM-DD (เวลาท้องถิ่น)
-  created_at  TEXT NOT NULL,
-  source      TEXT NOT NULL DEFAULT 'web' -- web | line | bill | slip
-);
-
-CREATE TABLE IF NOT EXISTS bills (
-  id               INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id          INTEGER NOT NULL DEFAULT 1,
-  name             TEXT NOT NULL,
-  amount           REAL NOT NULL CHECK (amount > 0),
-  due_day          INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
-  category         TEXT NOT NULL DEFAULT 'บิลและที่พัก',
-  last_paid_month  TEXT
-);
-
-CREATE TABLE IF NOT EXISTS settings (
-  key   TEXT PRIMARY KEY,
-  value TEXT
-);
-
--- event จาก LINE ที่ทำไปแล้ว (กัน LINE ส่งซ้ำแล้วบันทึกซ้ำ) เก็บไว้ 7 วัน
-CREATE TABLE IF NOT EXISTS processed_events (
-  event_id     TEXT PRIMARY KEY,
-  received_at  TEXT NOT NULL
-);
-
--- สลิปโอนเงินที่อ่านจากรูป (ไม่เก็บตัวรูป เก็บแค่ค่า hash ไว้กันส่งรูปเดิมซ้ำ)
-CREATE TABLE IF NOT EXISTS slips (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id     INTEGER NOT NULL,
-  image_hash  TEXT,                       -- sha256 ของไฟล์รูป
-  trans_ref   TEXT,                       -- เลขอ้างอิงในสลิป
-  amount      REAL NOT NULL CHECK (amount > 0),
-  slip_date   TEXT,                       -- YYYY-MM-DD ตามสลิป (null = อ่านไม่ได้)
-  receiver    TEXT,
-  sender      TEXT,
-  status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'saved', 'cancelled')),
-  tx_id       INTEGER,                    -- รายการที่บันทึกจากสลิปนี้
-  created_at  TEXT NOT NULL
-);
-`);
-
-// ---------- ย้ายข้อมูลจากเวอร์ชันผู้ใช้คนเดียว ----------
-// ข้อมูลเดิมทั้งหมดจะเป็นของผู้ใช้ id 1 (ผู้ดูแลคนแรก)
-function ensureColumn(table, column, definition) {
-  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
-  if (!cols.some((c) => c.name === column)) {
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-    log.info(`[db] เพิ่มคอลัมน์ ${table}.${column}`);
-  }
-}
-ensureColumn('transactions', 'user_id', 'INTEGER NOT NULL DEFAULT 1');
-ensureColumn('bills', 'user_id', 'INTEGER NOT NULL DEFAULT 1');
-db.exec(`
-CREATE INDEX IF NOT EXISTS idx_tx_user_date ON transactions(user_id, date);
-CREATE INDEX IF NOT EXISTS idx_bills_user ON bills(user_id);
-CREATE INDEX IF NOT EXISTS idx_slips_user_ref ON slips(user_id, trans_ref);
-CREATE INDEX IF NOT EXISTS idx_slips_user_hash ON slips(user_id, image_hash);
-`);
+// สร้าง/อัปเดตโครงสร้างตาราง (ดู src/migrations.js) สำรองไว้ก่อนถ้ามีข้อมูลอยู่แล้ว
+migrate(db, { backupDir: process.env.BACKUP_DIR || path.resolve('backups') });
 
 // ---------- settings ----------
 export function getSetting(key) {

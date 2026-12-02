@@ -33,11 +33,12 @@
 - **เสร็จเมื่อ:** `node --test` ผ่านทั้งหมด และเทสต์ทำงานได้ทั้ง Windows และ Linux
 - **หมายเหตุ (2026-12-02):** 44 เทสต์ผ่านบน Windows (Node 26) ใช้เวลาราว 5 วินาที ตัวช่วยอยู่ใน `test/helpers.js` (เปิด server บนพอร์ตว่าง + DATA_DIR ชั่วคราว, ตัด env ของระบบจริงทิ้ง ไม่ใส่ LINE access token จึงไม่ส่งข้อความจริง, REMIND_HOUR=99) ใช้แค่ path/os.tmpdir จึงควรรันบน Linux ได้ แต่ยังไม่ได้ลองบน Linux จริง
 
-### [ ] 0.2 ระบบ migration แบบมีเลขเวอร์ชัน
+### [x] 0.2 ระบบ migration แบบมีเลขเวอร์ชัน
 - ตาราง `schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT)`
 - ย้ายโค้ด `ensureColumn` เดิมเป็น migration 1, 2 … ใน `src/migrations.js` (array ของฟังก์ชัน) รันใน transaction ทีละตัว
 - ก่อนรัน migration ใหม่ ให้สำรอง DB อัตโนมัติไปที่ `backups/pre-migrate-<version>-<timestamp>.db`
 - **เสร็จเมื่อ:** DB ใหม่ และ DB เวอร์ชันเก่าทุกรุ่น เปิดแล้วได้ schema เดียวกัน (มีเทสต์ใน 0.1)
+- **หมายเหตุ (2026-12-02):** `src/migrations.js` มี migration 1–4 (ตารางเริ่มต้น, user_id, processed_events, slips) ทุกตัวรันซ้ำได้ DB ที่สร้างก่อนมีระบบนี้จึงรันทุกตัวหนึ่งรอบ (ไม่เปลี่ยนอะไร) แล้วจดเวอร์ชัน สำรองก่อนรันเฉพาะ DB ที่มีข้อมูลแล้ว ไปที่ `BACKUP_DIR` (ค่าเริ่มต้น `backups`) เทสต์ใน `test/migrations.test.js` (DB ใหม่, รุ่นแรก, รุ่นก่อนมีเลขเวอร์ชัน, รันบางส่วน, migration พัง) ลองกับสำเนาฐานข้อมูลจริงแล้ว
 
 ### [ ] 0.3 รวมหมวดหมู่และไอคอนไว้ที่เดียว
 - ตอนนี้ `ICON` ซ้ำใน `src/bot.js` และ `public/index.html` และ keyword อยู่ใน `src/parser.js`

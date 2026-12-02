@@ -25,7 +25,8 @@
 | `src/bot.js` | LINE webhook, คำสั่งในแชต (`handleText(user, text)`), แจ้งเตือนรายวัน |
 | `src/parser.js` | แปลง "ข้าว 60" → `{type, amount, note, category, dateOffset}` และเดาหมวด (เลือก keyword ที่ยาวที่สุด) |
 | `src/slip.js` | อ่านสลิปโอนเงิน: เรียก Tesseract (`TESSERACT_PATH`, ค่าเริ่มต้น `C:\Program Files\Tesseract-OCR\tesseract.exe`) และ `parseSlip(text)` แยกยอด/วันที่/ชื่อ/เลขอ้างอิง |
-| `src/db.js` | schema, migration, ฟังก์ชันเข้าถึงข้อมูลทั้งหมด, hash รหัสผ่าน (scrypt) |
+| `src/migrations.js` | โครงสร้างตารางแบบมีเลขเวอร์ชัน (`schema_migrations`) เพิ่มของใหม่ต่อท้ายเท่านั้น สำรอง DB อัตโนมัติก่อนรัน |
+| `src/db.js` | เปิด DB + เรียก `migrate()`, ฟังก์ชันเข้าถึงข้อมูลทั้งหมด, hash รหัสผ่าน (scrypt) |
 | `src/time.js` | วันเวลาตามโซน `Asia/Bangkok` (`now()`, `monthLabel()`, `fmt()`) |
 | `src/log.js` | `log.info/warn/error` มีเวลาไทยนำหน้า (ใช้แทน `console.*`) |
 | `test/` | เทสต์อัตโนมัติ (`node --test`) ตัวช่วยเปิด server ทดสอบอยู่ใน `test/helpers.js` |
@@ -36,7 +37,7 @@
 ## กฎที่ต้องทำตาม
 1. **ไม่เพิ่ม npm dependency** ใช้แค่ built-in ของ Node (`node:sqlite`, `node:http`, `node:crypto`, `node:test`) ถ้าจำเป็นจริงต้องถามเจ้าของก่อน
 2. **ข้อมูลแยกรายผู้ใช้เสมอ** ทุกฟังก์ชันใน `db.js` ที่แตะ transactions/bills ต้องรับ `userId` เป็นพารามิเตอร์แรก และทุก query ต้องมี `WHERE user_id = ?` ห้ามคืนข้อมูลของคนอื่น แม้จะเป็นผู้ดูแล
-3. **Migration ต้องปลอดภัยกับข้อมูลเดิม** ห้าม DROP หรือสร้างตารางใหม่ทับ ใช้ ALTER/CREATE IF NOT EXISTS และทดสอบกับสำเนาฐานข้อมูลจริงก่อนเสมอ
+3. **Migration ต้องปลอดภัยกับข้อมูลเดิม** เพิ่มเป็นเวอร์ชันใหม่ต่อท้ายใน `src/migrations.js` ห้ามแก้ตัวเดิม ห้าม DROP หรือสร้างตารางใหม่ทับ ใช้ ALTER/CREATE IF NOT EXISTS และทดสอบกับสำเนาฐานข้อมูลจริงก่อนเสมอ
 4. **วันเวลาใช้ `now()` จาก `src/time.js`** ห้ามใช้ `new Date()` ตรงๆ สำหรับวันที่ที่บันทึก (เซิร์ฟเวอร์อาจไม่ใช่เวลาไทย)
 5. **ข้อความที่ผู้ใช้เห็นเป็นภาษาไทย** สุภาพ สั้น ลงท้าย "ครับ" ได้ ใช้อีโมจิพอประมาณเหมือนของเดิม
 6. **LINE:** reply ฟรี แต่ push นับโควตารายเดือน (นับรวมทุกผู้ใช้) อย่าเพิ่ม push โดยไม่จำเป็น

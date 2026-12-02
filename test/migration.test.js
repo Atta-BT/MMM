@@ -2,8 +2,10 @@
 // เปิดด้วยโค้ดปัจจุบันแล้วข้อมูลเดิมต้องเป็นของผู้ใช้ id 1 ครบทุกรายการ
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { LATEST_VERSION } from '../src/migrations.js';
 import { startServer, api, tempDir, removeDir, ADMIN } from './helpers.js';
 
 // schema รุ่นแรก (ตามไฟล์ src-backup/db.js)
@@ -115,6 +117,9 @@ test('DB รุ่นแรกเปิดด้วยโค้ดปัจจ�
       const { c } = db.prepare(`SELECT COUNT(*) AS c FROM ${table} WHERE user_id IS NOT 1`).get();
       assert.equal(c, 0, table);
     }
+    // จดเลขเวอร์ชันครบ และสำรองไฟล์ก่อนอัปเดต (ครั้งเดียว)
+    assert.equal(db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get().v, LATEST_VERSION);
+    assert.equal(fs.readdirSync(path.join(dataDir, 'backups')).filter((f) => f.startsWith('pre-migrate-')).length, 1);
   } finally {
     db.close();
   }
@@ -122,4 +127,6 @@ test('DB รุ่นแรกเปิดด้วยโค้ดปัจจ�
 
 test('เปิดซ้ำอีกรอบ → ข้อมูลเหมือนเดิม ไม่สร้างผู้ใช้หรือรายการซ้ำ', async () => {
   checkMigrated(await openAndRead());
+  // ไม่มี migration ใหม่ → ไม่สำรองเพิ่ม
+  assert.equal(fs.readdirSync(path.join(dataDir, 'backups')).length, 1);
 });
