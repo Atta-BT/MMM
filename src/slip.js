@@ -6,10 +6,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { now } from './time.js';
+import { DEFAULT_TESSERACT } from './config.js';
 
-const TESSERACT =
-  process.env.TESSERACT_PATH ||
-  (process.platform === 'win32' ? 'C:\\Program Files\\Tesseract-OCR\\tesseract.exe' : 'tesseract');
+const TESSERACT = process.env.TESSERACT_PATH || DEFAULT_TESSERACT;
 const OCR_TIMEOUT = 60_000;
 
 // อ่านทีละรูป กันเครื่องทำงานหนักเมื่อส่งมาหลายรูปพร้อมกัน

@@ -28,6 +28,7 @@
 | `src/slip.js` | อ่านสลิปโอนเงิน: เรียก Tesseract (`TESSERACT_PATH`, ค่าเริ่มต้น `C:\Program Files\Tesseract-OCR\tesseract.exe`) และ `parseSlip(text)` แยกยอด/วันที่/ชื่อ/เลขอ้างอิง |
 | `src/migrations.js` | โครงสร้างตารางแบบมีเลขเวอร์ชัน (`schema_migrations`) เพิ่มของใหม่ต่อท้ายเท่านั้น สำรอง DB อัตโนมัติก่อนรัน |
 | `src/db.js` | เปิด DB + เรียก `migrate()`, ฟังก์ชันเข้าถึงข้อมูลทั้งหมด, hash รหัสผ่าน (scrypt) |
+| `src/config.js` | ตรวจค่า `.env` ตอนเปิดระบบ (`src/preflight.js` เรียกเป็นอันแรกใน server.js) เพิ่ม env ใหม่ต้องเพิ่มการตรวจที่นี่ |
 | `src/time.js` | วันเวลาตามโซน `Asia/Bangkok` (`now()`, `monthLabel()`, `fmt()`) |
 | `src/log.js` | `log.info/warn/error` มีเวลาไทยนำหน้า (ใช้แทน `console.*`) |
 | `test/` | เทสต์อัตโนมัติ (`node --test`) ตัวช่วยเปิด server ทดสอบอยู่ใน `test/helpers.js` |

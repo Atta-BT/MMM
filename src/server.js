@@ -1,3 +1,4 @@
+import './preflight.js'; // ตรวจ .env ก่อนส่วนอื่นเริ่มทำงาน (ต้องอยู่บรรทัดแรก)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -351,7 +352,6 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, () => {
   log.info(`💰 money-bot พร้อมแล้วที่พอร์ต ${PORT} (ผู้ใช้ ${repo.listUsers().length} คน)`);
-  if (!process.env.LINE_CHANNEL_SECRET) log.warn('⚠️  ยังไม่ได้ตั้ง LINE_CHANNEL_SECRET — LINE bot จะยังใช้ไม่ได้');
   startReminders();
 });
 

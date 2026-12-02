@@ -43,7 +43,13 @@ export function createLogger({ file = '', maxBytes = 5 * MB, keep = 5 } = {}) {
   }
 
   function write(level, args) {
-    const line = `[${now().stamp}] ${level} ${util.format(...args)}\n`;
+    let stamp;
+    try {
+      stamp = now().stamp;
+    } catch {
+      stamp = `${new Date().toISOString()} UTC`; // APP_TZ ผิด: ยังต้องเขียน log บอกวิธีแก้ได้
+    }
+    const line = `[${stamp}] ${level} ${util.format(...args)}\n`;
     if (file) {
       try { return toFile(line); } catch (err) {
         process.stderr.write(`[log] เขียนไฟล์ log ไม่ได้: ${err.message}\n`);

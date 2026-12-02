@@ -6,11 +6,12 @@ import { now, prevMonth, monthLabel, fmt } from './time.js';
 import { todayBubble, summaryBubble, billsBubble } from './flex.js';
 import { readSlip, parseSlip } from './slip.js';
 import { log } from './log.js';
+import { parseRemindHour } from './config.js';
 
 const SECRET = process.env.LINE_CHANNEL_SECRET || '';
 const TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN || '';
 const PUBLIC_URL = process.env.PUBLIC_URL || '';
-const REMIND_HOUR = Number(process.env.REMIND_HOUR ?? 9);
+const REMIND_HOUR = parseRemindHour(process.env.REMIND_HOUR); // 24 ขึ้นไป = ปิดแจ้งเตือน
 
 // ---------------- LINE API ----------------
 export function verifySignature(rawBody, signature) {
