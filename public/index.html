@@ -58,7 +58,7 @@
   .daily-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 4px; }
   .day-group { margin-top: 12px; }
   .day-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
-  .tx { display: grid; grid-template-columns: 28px 1fr auto auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+  .tx { display: grid; grid-template-columns: 28px 1fr auto auto auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
   .tx:last-child { border-bottom: none; }
   .tx .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tx .cat { color: var(--muted); font-size: 12px; }
@@ -83,6 +83,13 @@
   .form-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
   .form-row input[type=text], .form-row input[type=password] { flex: 1 1 140px; min-width: 0; }
   .notice { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 14px; white-space: pre-line; }
+  button.ghost.edit:hover { color: var(--accent); }
+  dialog { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--text); padding: 20px; width: min(420px, 92vw); }
+  dialog::backdrop { background: rgba(0, 0, 0, .4); }
+  .edit-form { display: grid; gap: 10px; }
+  .edit-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+  .edit-form label input, .edit-form label select { color: var(--text); }
+  .edit-form .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
   [hidden] { display: none !important; }
   @media (max-width: 640px) {
     .stats { grid-template-columns: 1fr; }
@@ -179,6 +186,36 @@
   </section>
 </div>
 
+<dialog id="editDlg">
+  <form class="edit-form" id="editForm">
+    <h2 style="margin:0">✏️ แก้ไขรายการ</h2>
+    <label>ประเภท
+      <select id="eType">
+        <option value="expense">รายจ่าย</option>
+        <option value="income">รายรับ</option>
+      </select>
+    </label>
+    <label>จำนวนเงิน (บาท)
+      <input id="eAmount" type="number" step="0.01" min="0.01" required>
+    </label>
+    <label>รายละเอียด
+      <input id="eNote" type="text" maxlength="200" autocomplete="off">
+    </label>
+    <label>หมวด
+      <input id="eCategory" type="text" list="catList" maxlength="50" required autocomplete="off">
+    </label>
+    <label>วันที่
+      <input id="eDate" type="date" required>
+    </label>
+    <div class="msg err" id="editMsg"></div>
+    <div class="buttons">
+      <button type="button" id="editCancel">ยกเลิก</button>
+      <button class="primary" type="submit">บันทึก</button>
+    </div>
+  </form>
+</dialog>
+<datalist id="catList"></datalist>
+
 <script>
 const TZ = 'Asia/Bangkok';
 const ICON = { 'อาหาร':'🍜','เดินทาง':'🚗','ช้อปปิ้ง':'🛍️','บิลและที่พัก':'🏠','สุขภาพ':'💊','บันเทิง':'🎬','ครอบครัว':'👨‍👩‍👧','รายรับ':'💰','อื่นๆ':'📌' };
@@ -254,7 +291,10 @@ function renderSummary(s) {
   $('#dailyAvg').textContent = s.expense ? `เฉลี่ยวันละ ${fmt(s.expense / passed)} บาท` : '';
 }
 
+let txById = new Map();
+
 function renderTx(list) {
+  txById = new Map(list.map((t) => [String(t.id), t]));
   const el = $('#txList');
   if (!list.length) { el.innerHTML = '<div class="empty">ยังไม่มีรายการในเดือนนี้</div>'; return; }
   const groups = {};
@@ -268,6 +308,7 @@ function renderTx(list) {
           <div>${ICON[t.category] || '📌'}</div>
           <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : ''}</div></div>
           <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
+          <button class="ghost edit" data-edit="${t.id}" title="แก้ไข">✎</button>
           <button class="ghost" data-del="${t.id}" title="ลบ">✕</button>
         </div>`).join('')}
     </div>`;
@@ -348,7 +389,9 @@ $('#billForm').onsubmit = async (ev) => {
 document.addEventListener('click', async (ev) => {
   const t = ev.target;
   try {
-    if (t.dataset.del) {
+    if (t.dataset.edit) {
+      openEdit(txById.get(t.dataset.edit));
+    } else if (t.dataset.del) {
       if (!confirm('ลบรายการนี้?')) return;
       await api(`/api/transactions/${t.dataset.del}`, { method: 'DELETE' });
       load();
@@ -385,6 +428,51 @@ document.addEventListener('click', async (ev) => {
     }
   } catch (e) { alert(e.message); }
 });
+
+// ---------- แก้ไขรายการ ----------
+let editing = null;
+
+async function loadCategories() {
+  const cats = await api('/api/categories');
+  $('#catList').innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join('');
+}
+
+function openEdit(tx) {
+  if (!tx) return;
+  editing = tx;
+  $('#eType').value = tx.type;
+  $('#eAmount').value = tx.amount;
+  $('#eNote').value = tx.note;
+  $('#eCategory').value = tx.category;
+  $('#eDate').value = tx.date;
+  $('#editMsg').textContent = '';
+  $('#editDlg').showModal();
+  $('#eAmount').focus();
+}
+
+$('#editCancel').onclick = () => $('#editDlg').close();
+
+$('#editForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  try {
+    const tx = await api(`/api/transactions/${editing.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        type: $('#eType').value,
+        amount: Number($('#eAmount').value),
+        note: $('#eNote').value,
+        category: $('#eCategory').value,
+        date: $('#eDate').value,
+      }),
+    });
+    $('#editDlg').close();
+    month = tx.date.slice(0, 7);
+    load();
+    loadCategories().catch(() => {});
+  } catch (e) {
+    $('#editMsg').textContent = e.message;
+  }
+};
 
 // ---------- บัญชีและผู้ใช้ ----------
 let me = null;
@@ -473,6 +561,7 @@ $('#userForm').onsubmit = async (ev) => {
 };
 
 loadMe().catch((e) => console.error(e));
+loadCategories().catch((e) => console.error(e));
 load();
 </script>
 </body>

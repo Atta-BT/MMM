@@ -252,6 +252,30 @@ async function route(req, res) {
     return repo.deleteTx(uid, Number(m[1])) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'ไม่พบรายการ' });
   }
 
+  // แก้รายการ: ส่งมาเฉพาะช่องที่จะเปลี่ยนก็ได้
+  if (m && method === 'PUT') {
+    const old = repo.getTx(uid, Number(m[1]));
+    if (!old) return send(res, 404, { error: 'ไม่พบรายการ' });
+    const b = await readJson(req);
+    const merged = {
+      type: b.type ?? old.type,
+      amount: b.amount ?? old.amount,
+      category: b.category ?? old.category,
+      note: b.note ?? old.note,
+      date: b.date || old.date,
+    };
+    const err = validTx(merged);
+    if (err) return send(res, 400, { error: err });
+    const tx = repo.updateTx(uid, old.id, {
+      type: merged.type,
+      amount: Math.round(Number(merged.amount) * 100) / 100,
+      category: String(merged.category).trim(),
+      note: String(merged.note || '').trim().slice(0, 200),
+      date: merged.date,
+    });
+    return send(res, 200, tx);
+  }
+
   if (p === '/api/categories' && method === 'GET') {
     const set = new Set([...ALL_CATEGORIES, ...repo.categoriesUsed(uid)]);
     return send(res, 200, [...set]);

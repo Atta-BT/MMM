@@ -234,6 +234,17 @@ export function listTxByDate(userId, date) {
   return db.prepare('SELECT * FROM transactions WHERE user_id = ? AND date = ? ORDER BY id').all(userId, date);
 }
 
+/** แก้รายการ: ส่งค่าครบทุกช่อง (ผู้เรียกรวมค่าเดิมกับค่าใหม่เอง) */
+export function updateTx(userId, id, { type, amount, category, note, date }) {
+  const changed = db
+    .prepare(
+      `UPDATE transactions SET type = ?, amount = ?, category = ?, note = ?, date = ?
+       WHERE id = ? AND user_id = ?`
+    )
+    .run(type, amount, category, note ?? '', date, id, userId).changes;
+  return changed ? getTx(userId, id) : null;
+}
+
 export function deleteTx(userId, id) {
   return db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
 }
