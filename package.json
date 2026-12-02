@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
+    "test": "node --test",
     "richmenu": "node --env-file=.env scripts/setup-richmenu.js"
   },
   "engines": {

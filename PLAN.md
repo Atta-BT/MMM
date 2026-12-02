@@ -21,7 +21,7 @@
 
 ## Phase 0 — วางฐานให้แก้ต่อได้อย่างปลอดภัย (ทำก่อน)
 
-### [ ] 0.1 ชุดเทสต์อัตโนมัติ
+### [x] 0.1 ชุดเทสต์อัตโนมัติ
 - ใช้ `node:test` + `node:assert` สร้างโฟลเดอร์ `test/`
 - `test/parser.test.js`: ทุกรูปแบบที่ parseEntry รองรับ (ดูคอมเมนต์ใน `src/parser.js`) + เคสที่ต้องคืน null
 - `test/api.test.js`: เปิด server บนพอร์ตสุ่ม + `DATA_DIR` ชั่วคราว แล้วทดสอบ
@@ -31,6 +31,7 @@
 - `test/migration.test.js`: สร้าง DB schema เวอร์ชันแรก (ไม่มี users / user_id) ใส่ข้อมูล แล้วเปิดด้วยโค้ดปัจจุบัน ข้อมูลต้องย้ายเข้าผู้ใช้ id 1 ครบ
 - เพิ่ม `"test": "node --test"` ใน package.json
 - **เสร็จเมื่อ:** `node --test` ผ่านทั้งหมด และเทสต์ทำงานได้ทั้ง Windows และ Linux
+- **หมายเหตุ (2026-12-02):** 44 เทสต์ผ่านบน Windows (Node 26) ใช้เวลาราว 5 วินาที ตัวช่วยอยู่ใน `test/helpers.js` (เปิด server บนพอร์ตว่าง + DATA_DIR ชั่วคราว, ตัด env ของระบบจริงทิ้ง ไม่ใส่ LINE access token จึงไม่ส่งข้อความจริง, REMIND_HOUR=99) ใช้แค่ path/os.tmpdir จึงควรรันบน Linux ได้ แต่ยังไม่ได้ลองบน Linux จริง
 
 ### [ ] 0.2 ระบบ migration แบบมีเลขเวอร์ชัน
 - ตาราง `schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT)`

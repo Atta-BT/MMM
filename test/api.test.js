@@ -1,0 +1,280 @@
+// เทสต์ REST API และ LINE webhook ผ่าน server จริง (พอร์ตสุ่ม + ฐานข้อมูลชั่วคราว)
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startServer, api, webhook, textEvent, sign, waitFor, settle, ADMIN } from './helpers.js';
+
+let srv;
+const alice = { username: 'alice', password: 'alice-pass-123' };
+const bob = { username: 'bob', password: 'bob-pass-1234' };
+const MONTH = '2026-01';
+
+const call = (method, p, opts) => api(srv.base, method, p, opts);
+
+before(async () => {
+  srv = await startServer();
+  for (const u of [alice, bob]) {
+    const r = await call('POST', '/api/users', { auth: ADMIN, body: { ...u, name: u.username } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    u.id = r.body.id;
+  }
+});
+
+after(async () => {
+  await srv?.stop();
+});
+
+describe('ล็อกอิน', () => {
+  test('ไม่ล็อกอิน → 401 พร้อมให้เบราว์เซอร์ถามรหัส', async () => {
+    const res = await fetch(srv.base + '/api/me');
+    assert.equal(res.status, 401);
+    assert.match(res.headers.get('www-authenticate') || '', /^Basic/);
+  });
+
+  test('รหัสผ่านผิด → 401', async () => {
+    const r = await call('GET', '/api/me', { auth: { username: 'alice', password: 'wrong-password' } });
+    assert.equal(r.status, 401);
+  });
+
+  test('รหัสผ่านถูก → ได้ข้อมูลตัวเอง ไม่มีรหัสผ่านหลุดออกมา', async () => {
+    const r = await call('GET', '/api/me', { auth: alice });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.username, 'alice');
+    assert.equal(r.body.is_admin, false);
+    assert.equal(r.body.password_hash, undefined);
+  });
+
+  test('/health ไม่ต้องล็อกอิน', async () => {
+    const r = await call('GET', '/health');
+    assert.equal(r.status, 200);
+  });
+});
+
+describe('ข้อมูลแยกรายผู้ใช้: รายการรับจ่าย', () => {
+  let tx;
+  before(async () => {
+    const r = await call('POST', '/api/transactions', {
+      auth: alice,
+      body: { type: 'expense', amount: 123, category: 'อาหาร', note: 'ของอลิซ', date: `${MONTH}-15` },
+    });
+    assert.equal(r.status, 201);
+    tx = r.body;
+    assert.equal(tx.user_id, alice.id);
+  });
+
+  test('เจ้าของเห็นรายการของตัวเอง', async () => {
+    const r = await call('GET', `/api/transactions?month=${MONTH}`, { auth: alice });
+    assert.deepEqual(r.body.map((t) => t.id), [tx.id]);
+  });
+
+  test('คนอื่นไม่เห็นในรายการ สรุป และ CSV', async () => {
+    const list = await call('GET', `/api/transactions?month=${MONTH}`, { auth: bob });
+    assert.deepEqual(list.body, []);
+
+    const sum = await call('GET', `/api/summary?month=${MONTH}`, { auth: bob });
+    assert.equal(sum.body.expense, 0);
+    assert.deepEqual(sum.body.byCategory, []);
+
+    for (const q of [`?month=${MONTH}`, '']) {
+      const csv = await call('GET', `/api/export.csv${q}`, { auth: bob });
+      assert.equal(csv.status, 200);
+      assert.ok(!String(csv.body).includes('ของอลิซ'), `CSV${q} มีข้อมูลของคนอื่น`);
+    }
+  });
+
+  test('ผู้ดูแลก็ไม่เห็นรายการของคนอื่น', async () => {
+    const r = await call('GET', `/api/transactions?month=${MONTH}`, { auth: ADMIN });
+    assert.deepEqual(r.body, []);
+  });
+
+  test('คนอื่นแก้ไม่ได้ (404) และข้อมูลไม่เปลี่ยน', async () => {
+    const r = await call('PUT', `/api/transactions/${tx.id}`, { auth: bob, body: { amount: 1 } });
+    assert.equal(r.status, 404);
+    const mine = await call('GET', `/api/transactions?month=${MONTH}`, { auth: alice });
+    assert.equal(mine.body[0].amount, 123);
+  });
+
+  test('คนอื่นลบไม่ได้ (404) และรายการยังอยู่', async () => {
+    const r = await call('DELETE', `/api/transactions/${tx.id}`, { auth: bob });
+    assert.equal(r.status, 404);
+    const mine = await call('GET', `/api/transactions?month=${MONTH}`, { auth: alice });
+    assert.equal(mine.body.length, 1);
+  });
+
+  test('เจ้าของแก้และลบได้', async () => {
+    const put = await call('PUT', `/api/transactions/${tx.id}`, { auth: alice, body: { amount: 99, note: 'แก้แล้ว' } });
+    assert.equal(put.status, 200);
+    assert.equal(put.body.amount, 99);
+    assert.equal(put.body.note, 'แก้แล้ว');
+    assert.equal(put.body.category, 'อาหาร'); // ช่องที่ไม่ได้ส่งต้องคงค่าเดิม
+
+    const del = await call('DELETE', `/api/transactions/${tx.id}`, { auth: alice });
+    assert.equal(del.status, 200);
+    const mine = await call('GET', `/api/transactions?month=${MONTH}`, { auth: alice });
+    assert.deepEqual(mine.body, []);
+  });
+
+  test('ตรวจค่าที่ส่งมาฝั่งเซิร์ฟเวอร์', async () => {
+    for (const body of [
+      { type: 'gift', amount: 10, category: 'อาหาร' },
+      { type: 'expense', amount: -5, category: 'อาหาร' },
+      { type: 'expense', amount: 'abc', category: 'อาหาร' },
+      { type: 'expense', amount: 10, category: '' },
+      { type: 'expense', amount: 10, category: 'อาหาร', date: '2026/01/01' },
+    ]) {
+      const r = await call('POST', '/api/transactions', { auth: alice, body });
+      assert.equal(r.status, 400, JSON.stringify(body));
+    }
+  });
+});
+
+describe('ข้อมูลแยกรายผู้ใช้: บิล', () => {
+  let bill;
+  before(async () => {
+    const r = await call('POST', '/api/bills', { auth: alice, body: { name: 'ค่าเน็ตอลิซ', amount: 599, due_day: 5 } });
+    assert.equal(r.status, 201);
+    bill = r.body;
+  });
+
+  test('คนอื่นไม่เห็นบิล', async () => {
+    const r = await call('GET', '/api/bills', { auth: bob });
+    assert.deepEqual(r.body, []);
+  });
+
+  test('คนอื่นจ่ายบิลไม่ได้ และไม่มีรายการเกิดขึ้น', async () => {
+    const r = await call('POST', `/api/bills/${bill.id}/pay`, { auth: bob, body: {} });
+    assert.equal(r.status, 404);
+    const mine = await call('GET', '/api/bills', { auth: alice });
+    assert.equal(mine.body[0].paid, false);
+    const bobTx = await call('GET', '/api/transactions', { auth: bob });
+    assert.deepEqual(bobTx.body, []);
+  });
+
+  test('คนอื่นลบบิลไม่ได้', async () => {
+    const r = await call('DELETE', `/api/bills/${bill.id}`, { auth: bob });
+    assert.equal(r.status, 404);
+    const mine = await call('GET', '/api/bills', { auth: alice });
+    assert.equal(mine.body.length, 1);
+  });
+
+  test('เจ้าของจ่ายบิลได้ → บิลขึ้นว่าจ่ายแล้ว และมีรายจ่าย', async () => {
+    const pay = await call('POST', `/api/bills/${bill.id}/pay`, { auth: alice, body: {} });
+    assert.equal(pay.status, 201);
+    assert.equal(pay.body.amount, 599);
+    assert.equal(pay.body.source, 'bill');
+    const mine = await call('GET', '/api/bills', { auth: alice });
+    assert.equal(mine.body[0].paid, true);
+  });
+});
+
+describe('จัดการผู้ใช้ (เฉพาะผู้ดูแล)', () => {
+  test('ผู้ใช้ทั่วไปเรียก /api/users ไม่ได้ (403)', async () => {
+    const cases = [
+      ['GET', '/api/users'],
+      ['POST', '/api/users', { username: 'hacker', password: 'hacker-pass', is_admin: true }],
+      ['DELETE', `/api/users/${alice.id}`],
+      ['POST', `/api/users/${alice.id}/password`, { password: 'new-password-1' }],
+      ['POST', `/api/users/${alice.id}/link-code`],
+      ['DELETE', `/api/users/${alice.id}/line`],
+    ];
+    for (const [method, p, body] of cases) {
+      const r = await call(method, p, { auth: bob, body });
+      assert.equal(r.status, 403, `${method} ${p}`);
+    }
+    // ไม่มีผู้ใช้ใหม่เกิดขึ้น และอลิซยังล็อกอินด้วยรหัสเดิมได้
+    const users = await call('GET', '/api/users', { auth: ADMIN });
+    assert.deepEqual(users.body.map((u) => u.username).sort(), ['admin', 'alice', 'bob']);
+    assert.equal((await call('GET', '/api/me', { auth: alice })).status, 200);
+  });
+
+  test('ผู้ดูแลเห็นรายชื่อผู้ใช้ แต่ไม่มีรหัสผ่าน', async () => {
+    const r = await call('GET', '/api/users', { auth: ADMIN });
+    assert.equal(r.status, 200);
+    for (const u of r.body) assert.equal(u.password_hash, undefined);
+  });
+
+  test('ผู้ดูแลลบบัญชีตัวเองไม่ได้', async () => {
+    const me = await call('GET', '/api/me', { auth: ADMIN });
+    const r = await call('DELETE', `/api/users/${me.body.id}`, { auth: ADMIN });
+    assert.equal(r.status, 400);
+  });
+});
+
+describe('LINE webhook', () => {
+  test('ไม่มีลายเซ็น → 401', async () => {
+    const r = await webhook(srv.base, [], { signature: false });
+    assert.equal(r.status, 401);
+  });
+
+  test('ลายเซ็นผิด → 401', async () => {
+    for (const signature of ['abc', sign('{"other":"body"}'), sign('x', 'another-secret-another-secret-00')]) {
+      const r = await webhook(srv.base, [textEvent('Uattacker', 'ข้าว 60')], { signature });
+      assert.equal(r.status, 401);
+    }
+  });
+
+  test('ลายเซ็นถูก → 200', async () => {
+    const r = await webhook(srv.base, []);
+    assert.equal(r.status, 200);
+  });
+
+  test('เชื่อมด้วยรหัสผิด → ไม่เชื่อม', async () => {
+    const code = (await call('GET', '/api/me', { auth: bob })).body.link_code;
+    const wrong = code === 'ZZZZZZ' ? 'YYYYYY' : 'ZZZZZZ';
+    await webhook(srv.base, [textEvent('Uwrong-code', `เชื่อม ${wrong}`)]);
+    await settle();
+    const me = await call('GET', '/api/me', { auth: bob });
+    assert.equal(me.body.line_linked, false);
+    assert.equal(me.body.link_code, code); // รหัสเดิมยังใช้ได้
+  });
+
+  test('คนที่ยังไม่เชื่อม พิมพ์รายการ → ไม่บันทึก', async () => {
+    await webhook(srv.base, [textEvent('Ustranger', 'ข้าว 60')]);
+    await settle();
+    for (const u of [alice, bob, ADMIN]) {
+      const r = await call('GET', '/api/transactions', { auth: u });
+      assert.ok(!r.body.some((t) => t.source === 'line'), u.username);
+    }
+  });
+
+  test('เชื่อมด้วยรหัสถูก → เชื่อมแล้ว และรายการจาก LINE เข้าบัญชีนั้นเท่านั้น', async () => {
+    const code = (await call('GET', '/api/me', { auth: bob })).body.link_code;
+    assert.match(code, /^[A-Z0-9]{6}$/);
+    await webhook(srv.base, [textEvent('Ubob', `เชื่อม ${code.toLowerCase()}`)]); // พิมพ์ตัวเล็กก็ได้
+
+    const linked = await waitFor(async () => (await call('GET', '/api/me', { auth: bob })).body.line_linked);
+    assert.equal(linked, true);
+    const me = await call('GET', '/api/me', { auth: bob });
+    assert.equal(me.body.link_code, null);
+
+    await webhook(srv.base, [textEvent('Ubob', 'กาแฟ 65')]);
+    const got = await waitFor(async () => (await call('GET', '/api/transactions', { auth: bob })).body.length === 1);
+    assert.ok(got, 'รายการจาก LINE ไม่เข้าบัญชี bob');
+    const [t] = (await call('GET', '/api/transactions', { auth: bob })).body;
+    assert.equal(t.amount, 65);
+    assert.equal(t.source, 'line');
+    assert.equal(t.user_id, bob.id);
+
+    const aliceTx = await call('GET', '/api/transactions', { auth: alice });
+    assert.ok(!aliceTx.body.some((x) => x.source === 'line'));
+  });
+
+  test('รหัสที่ใช้ไปแล้ว เอาไปเชื่อม LINE อื่นไม่ได้', async () => {
+    const aliceCode = (await call('GET', '/api/me', { auth: alice })).body.link_code;
+    await webhook(srv.base, [textEvent('Ualice', `เชื่อม ${aliceCode}`)]);
+    await waitFor(async () => (await call('GET', '/api/me', { auth: alice })).body.line_linked);
+
+    await webhook(srv.base, [textEvent('Uintruder', `เชื่อม ${aliceCode}`)]);
+    await webhook(srv.base, [textEvent('Uintruder', 'ข้าว 999')]);
+    await settle();
+    const r = await call('GET', '/api/transactions', { auth: alice });
+    assert.ok(!r.body.some((t) => t.amount === 999));
+  });
+
+  test('event จากกลุ่ม (ไม่ใช่แชตส่วนตัว) → ไม่บันทึก', async () => {
+    const before = (await call('GET', '/api/transactions', { auth: bob })).body.length;
+    await webhook(srv.base, [textEvent('Ubob', 'ข้าว 50', { source: { type: 'group', groupId: 'Cgroup', userId: 'Ubob' } })]);
+    await settle();
+    const after = (await call('GET', '/api/transactions', { auth: bob })).body.length;
+    assert.equal(after, before);
+  });
+});
