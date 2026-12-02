@@ -190,13 +190,21 @@ describe('ขั้นตอนสลิปใน LINE', () => {
   });
 
   const slipIdOf = (msg) => Number(msg.quick[0].data.split(':')[1]);
+  // หาปุ่มจากข้อมูลของปุ่ม (ลำดับปุ่มหมวดเปลี่ยนตามหมวดที่เดาได้)
+  const catBtn = (msg, cat) => msg.quick.find((q) => q.data.endsWith(`:expense:${cat}`));
+  const incomeBtn = (msg) => msg.quick.find((q) => q.data.endsWith(':income'));
+  const cancelBtn = (msg) => msg.quick.find((q) => q.data.startsWith('slipno:'));
+  const EXPENSE_CATS = ['อาหาร', 'เดินทาง', 'ช้อปปิ้ง', 'บิลและที่พัก', 'สุขภาพ', 'บันเทิง', 'ครอบครัว', 'อื่นๆ'];
 
-  test('อ่านได้ → ยังไม่บันทึกจนกว่าจะกดยืนยัน', () => {
+  test('อ่านได้ → ยังไม่บันทึกจนกว่าจะกดยืนยัน; เดาหมวดได้ → หมวดนั้นขึ้นเป็นปุ่มแรก', () => {
     const before = repo.recentTx(alice.id, 100).length;
     const msg = bot.slipFromText(alice, SCB, 'hash-scb');
     assert.match(msg.text, /85/);
     assert.match(msg.text, /ร้านกาแฟดอยช้าง/);
-    assert.deepEqual(msg.quick.map((q) => q.data.split(':')[0]), ['slip', 'slip', 'slipno']);
+    assert.match(msg.text, /น่าจะเป็นหมวด 🍜 อาหาร/);
+    assert.equal(msg.quick[0].label, '✅ อาหาร');
+    assert.equal(msg.quick.length, EXPENSE_CATS.length + 2); // หมวดรายจ่ายทั้งหมด + รายรับ + ยกเลิก
+    assert.ok(msg.quick.every((q) => Array.from(q.label).length <= 20));
     assert.equal(repo.recentTx(alice.id, 100).length, before);
 
     const res = bot.handlePostback(alice, msg.quick[0].data);
@@ -204,10 +212,42 @@ describe('ขั้นตอนสลิปใน LINE', () => {
     const tx = repo.lastTx(alice.id);
     assert.equal(tx.amount, 85);
     assert.equal(tx.type, 'expense');
+    assert.equal(tx.category, 'อาหาร');
     assert.equal(tx.source, 'slip');
     assert.equal(tx.date, repo.getSlip(alice.id, slipIdOf(msg)).slip_date ?? tx.date);
     assert.equal(tx.note, 'โอนให้ ร้านกาแฟดอยช้าง');
     assert.equal(repo.getSlip(alice.id, slipIdOf(msg)).status, 'saved');
+  });
+
+  test('เดาหมวดไม่ได้ → ให้เลือกหมวดเอง แล้วบันทึกตามหมวดที่กด', () => {
+    const msg = bot.slipFromText(alice, KBANK, 'hash-kbank-pick');
+    assert.match(msg.text, /เลือกหมวด/);
+    assert.deepEqual(
+      msg.quick.filter((q) => q.data.includes(':expense:')).map((q) => q.data.split(':')[3]),
+      EXPENSE_CATS
+    );
+    assert.ok(!msg.quick.some((q) => q.label.startsWith('✅')));
+
+    bot.handlePostback(alice, catBtn(msg, 'ครอบครัว').data);
+    const tx = repo.lastTx(alice.id);
+    assert.equal(tx.category, 'ครอบครัว');
+    assert.equal(tx.type, 'expense');
+    assert.equal(tx.amount, 1500);
+    // ใช้สลิปนี้ทดสอบซ้ำในข้ออื่น → ลบรายการทิ้ง
+    repo.deleteTx(alice.id, tx.id);
+  });
+
+  test('หมวดในปุ่มที่ไม่มีจริง หรือปุ่มรุ่นเก่าที่ไม่มีหมวด → เดาหมวดจากชื่อผู้รับ', () => {
+    const msg = bot.slipFromText(alice, KTB.replace('2026120118201234567', '2026120118207777777'), 'hash-old');
+    const id = slipIdOf(msg);
+    bot.handlePostback(alice, `slip:${id}:expense:หมวดปลอม`);
+    assert.equal(repo.lastTx(alice.id).category, 'อื่นๆ');
+    repo.deleteTx(alice.id, repo.lastTx(alice.id).id);
+
+    const msg2 = bot.slipFromText(alice, SCB.replace('202612020941A1B2C3D4E5', '202612020941ZZZZZZZZZZ'), 'hash-old2');
+    bot.handlePostback(alice, `slip:${slipIdOf(msg2)}:expense`);
+    assert.equal(repo.lastTx(alice.id).category, 'อาหาร');
+    repo.deleteTx(alice.id, repo.lastTx(alice.id).id);
   });
 
   test('ส่งสลิปเดิมซ้ำ (เลขอ้างอิงเดิม หรือรูปเดิม) → บอกว่าบันทึกแล้ว', () => {
@@ -225,7 +265,7 @@ describe('ขั้นตอนสลิปใน LINE', () => {
 
   test('เป็นรายรับ → หมวดรายรับ ใช้ชื่อผู้โอน', () => {
     const msg = bot.slipFromText(alice, ENGLISH, 'hash-en');
-    bot.handlePostback(alice, msg.quick[1].data);
+    bot.handlePostback(alice, incomeBtn(msg).data);
     const tx = repo.lastTx(alice.id);
     assert.equal(tx.type, 'income');
     assert.equal(tx.category, 'รายรับ');
@@ -236,7 +276,7 @@ describe('ขั้นตอนสลิปใน LINE', () => {
   test('ยกเลิก → ไม่บันทึก', () => {
     const msg = bot.slipFromText(alice, KBANK, 'hash-kbank');
     const count = repo.recentTx(alice.id, 100).length;
-    assert.match(bot.handlePostback(alice, msg.quick[2].data), /ไม่บันทึก/);
+    assert.match(bot.handlePostback(alice, cancelBtn(msg).data), /ไม่บันทึก/);
     assert.equal(repo.getSlip(alice.id, slipIdOf(msg)).status, 'cancelled');
     assert.equal(repo.recentTx(alice.id, 100).length, count);
   });

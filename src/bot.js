@@ -588,25 +588,49 @@ function slipFromParsed(user, s, imageHash) {
     image_hash: imageHash, trans_ref: s.ref, amount: s.amount,
     slip_date: s.date, receiver: s.receiver, sender: s.sender,
   });
+  const today = now().date;
+  const when = !slip.slip_date
+    ? `อ่านวันที่ไม่ได้ (จะลงวันนี้ ${shortDate(today)})`
+    : slip.slip_date === today
+      ? `${shortDate(slip.slip_date)} (วันนี้)`
+      : `${shortDate(slip.slip_date)} (จะลงวันที่นี้ตามสลิป)`;
   const info = [
     `💰 ${fmt(slip.amount)} บาท`,
-    `📅 ${slip.slip_date ? shortDate(slip.slip_date) : `อ่านวันที่ไม่ได้ (จะลงวันนี้ ${shortDate(now().date)})`}`,
+    `📅 ${when}`,
     slip.receiver && `👤 ผู้รับ: ${slip.receiver}`,
     slip.sender && `👤 ผู้โอน: ${slip.sender}`,
     slip.trans_ref && `🔖 เลขอ้างอิง: ${slip.trans_ref}`,
   ].filter(Boolean);
+
+  // ปุ่มหมวดรายจ่าย: กดหมวดไหน = บันทึกเป็นรายจ่ายหมวดนั้นเลย (หมวดที่เดาได้จากชื่อผู้รับขึ้นก่อน)
+  const guess = guessCategory(slip.receiver || '');
+  const cats = guess === DEFAULT_CATEGORY ? EXPENSE_CATEGORIES : [guess, ...EXPENSE_CATEGORIES.filter((c) => c !== guess)];
+  const pick =
+    guess === DEFAULT_CATEGORY
+      ? 'เลือกหมวดเพื่อบันทึกเป็นรายจ่ายครับ'
+      : `น่าจะเป็นหมวด ${icon(guess)} ${guess} หรือเลือกหมวดอื่นได้ครับ`;
   return {
-    text: `🧾 อ่านสลิปได้แบบนี้ครับ\n${info.join('\n')}\n\nบันทึกเลยไหมครับ? (ถ้าตัวเลขผิด บันทึกแล้วกดแก้ไขได้)`,
+    text: `🧾 อ่านสลิปได้แบบนี้ครับ\n${info.join('\n')}\n\n${pick}\nถ้าเป็นเงินเข้า กด 💰 เป็นรายรับ\n(ตัวเลขผิด บันทึกแล้วกดแก้ไขได้)`,
     quick: [
-      qPost('✅ บันทึกรายจ่าย', `slip:${slip.id}:expense`, 'บันทึกเป็นรายจ่าย'),
+      ...cats.map((c, i) =>
+        qPost(`${i === 0 && c === guess && guess !== DEFAULT_CATEGORY ? '✅' : icon(c)} ${c}`, `slip:${slip.id}:expense:${c}`, `บันทึกรายจ่าย หมวด${c}`)
+      ),
       qPost('💰 เป็นรายรับ', `slip:${slip.id}:income`, 'บันทึกเป็นรายรับ'),
       qPost('ยกเลิก', `slipno:${slip.id}`, 'ไม่บันทึกสลิปนี้'),
-    ],
+    ].slice(0, 13),
   };
 }
 
-/** กดปุ่มใต้สลิป: slip:<id>:expense|income · slipno:<id> */
-function slipPostback(uid, action, id, kind) {
+/** บอกว่าดูรายการเดือนก่อนๆ ได้ที่ไหน (ในแชตมีแค่ "สรุป" กับ "สรุปเดือนที่แล้ว") */
+function monthHint(month, thisMonth) {
+  if (month === thisMonth) return '';
+  if (month === prevMonth(thisMonth)) return '\nดูได้ด้วยคำสั่ง "สรุปเดือนที่แล้ว"';
+  return `\nดู${monthLabel(month)}ได้ในหน้าเว็บ`;
+}
+
+/** กดปุ่มใต้สลิป: slip:<id>:expense:<หมวด> · slip:<id>:income · slipno:<id> */
+function slipPostback(uid, action, id, arg) {
+  const [kind, chosen] = String(arg).split(':');
   const slip = repo.getSlip(uid, id);
   if (!slip) return 'ไม่พบสลิปนี้ครับ';
   if (slip.status === 'saved') {
@@ -624,16 +648,26 @@ function slipPostback(uid, action, id, kind) {
   const income = kind === 'income';
   const name = income ? slip.sender : slip.receiver;
   const note = name ? `${income ? 'รับโอนจาก' : 'โอนให้'} ${name}` : income ? 'รับโอน' : 'โอนเงิน';
+  // หมวดที่ผู้ใช้กดเลือก (ตรวจว่าเป็นหมวดรายจ่ายจริง) ถ้าไม่มี (ปุ่มรุ่นเก่า) ให้เดาจากชื่อผู้รับ
+  const category = income
+    ? INCOME_CATEGORY
+    : EXPENSE_CATEGORIES.includes(chosen) ? chosen : guessCategory(name || '');
+  const today = now().date;
   const tx = repo.confirmSlip(uid, id, {
     type: income ? 'income' : 'expense',
-    category: income ? INCOME_CATEGORY : guessCategory(name || ''),
+    category,
     note,
-    date: slip.slip_date || now().date,
+    date: slip.slip_date || today,
   });
   if (!tx) return 'ไม่พบสลิปนี้ครับ';
   const head = income ? '💰 บันทึกรายรับจากสลิป' : '✅ บันทึกรายจ่ายจากสลิป';
+  // สลิปย้อนหลังลงวันที่ตามสลิป จึงไม่รวมใน "วันนี้ใช้ไป" บอกให้ชัดกันสับสน
+  const footer =
+    tx.date === today
+      ? `วันนี้ใช้ไป ${fmt(spentToday(uid, today))} บาท`
+      : `ลงวันที่ ${shortDate(tx.date)} ตามสลิป (ไม่รวมในยอดวันนี้)${monthHint(tx.date.slice(0, 7), today.slice(0, 7))}`;
   return {
-    text: `${head} ${fmt(tx.amount)} บาท\n${txLabel(tx)}\n📅 ${shortDate(tx.date)}\n\nวันนี้ใช้ไป ${fmt(spentToday(uid, now().date))} บาท`,
+    text: `${head} ${fmt(tx.amount)} บาท\n${txLabel(tx)}\n📅 ${shortDate(tx.date)}\n\n${footer}`,
     quick: txButtons(tx),
   };
 }
