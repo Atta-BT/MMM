@@ -24,7 +24,7 @@ export function removeDir(dir) {
 export function testEnv(extra = {}) {
   const env = { ...process.env };
   for (const k of Object.keys(env)) {
-    if (/^(LINE_\w+|WEB_\w+|PUBLIC_URL|DOMAIN|PORT|DATA_DIR|BACKUP_DIR|REMIND_HOUR|LOG_FILE|APP_TZ)$/i.test(k)) delete env[k];
+    if (/^(LINE_\w+|WEB_\w+|PUBLIC_URL|DOMAIN|PORT|HOST|DATA_DIR|BACKUP_DIR|REMIND_HOUR|LOG_FILE|APP_TZ)$/i.test(k)) delete env[k];
   }
   return {
     ...env,

@@ -13,6 +13,8 @@ import { log } from './log.js';
 import { parseRemindHour } from './config.js';
 
 const PORT = Number(process.env.PORT || 3000);
+// รับเฉพาะในเครื่อง (Caddy ส่งต่อมาที่ 127.0.0.1) ใน Docker ต้องตั้ง HOST=0.0.0.0
+const HOST = (process.env.HOST || '127.0.0.1').trim();
 const REMIND_HOUR = parseRemindHour(process.env.REMIND_HOUR);
 
 /** ข้อมูลของตัวเองที่หน้าเว็บใช้: ข้อมูลผู้ใช้ + ค่าเริ่มต้นของระบบสำหรับหน้าตั้งค่า */
@@ -491,7 +493,7 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, HOST, () => {
   log.info(`💰 money-bot พร้อมแล้วที่พอร์ต ${PORT} (ผู้ใช้ ${repo.listUsers().length} คน)`);
   startReminders();
 });

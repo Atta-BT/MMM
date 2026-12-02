@@ -4,7 +4,7 @@ ENV NODE_ENV=production \
     APP_TZ=Asia/Bangkok \
     TZ=Asia/Bangkok \
     DATA_DIR=/app/data \
-    PORT=3000
+    PORT=3000 \n    HOST=0.0.0.0
 
 RUN apk add --no-cache tzdata
 

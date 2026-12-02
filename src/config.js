@@ -4,6 +4,7 @@
 // ห้ามใส่ค่าของ secret / token ลงในข้อความ (ข้อความไปลง log)
 import fs from 'node:fs';
 import path from 'node:path';
+import net from 'node:net';
 
 export const DEFAULT_REMIND_HOUR = 9;
 export const DEFAULT_TESSERACT =
@@ -48,6 +49,10 @@ export function checkConfig(env = process.env, { exists = fs.existsSync } = {}) 
   const port = get('PORT').trim();
   if (port && !(/^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) {
     fatal('PORT', `PORT="${port}" ไม่ใช่เลขพอร์ต ต้องเป็นตัวเลข 1–65535 (ค่าปกติคือ 3000 ซึ่ง Caddy ส่งต่อมาที่พอร์ตนี้)`);
+  }
+  const host = get('HOST').trim();
+  if (host && !net.isIP(host) && host !== 'localhost') {
+    fatal('HOST', `HOST="${host}" ต้องเป็น IP เช่น 127.0.0.1 (ค่าเริ่มต้น รับเฉพาะในเครื่องผ่าน Caddy) หรือ 0.0.0.0 (ใน Docker) หรือลบบรรทัดนี้ออก`);
   }
   const tz = get('APP_TZ').trim();
   if (tz && !validTimeZone(tz)) {

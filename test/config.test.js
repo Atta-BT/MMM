@@ -78,6 +78,11 @@ describe('checkConfig', () => {
     assert.deepEqual(check({ ...GOOD, PORT: '3001', APP_TZ: 'Asia/Bangkok' }), []);
   });
 
+  test('HOST ต้องเป็น IP (หรือ localhost)', () => {
+    assert.deepEqual(keys(check({ ...GOOD, HOST: 'my server' }), 'fatal'), ['HOST']);
+    for (const HOST of ['127.0.0.1', '0.0.0.0', '::', 'localhost']) assert.deepEqual(check({ ...GOOD, HOST }), [], HOST);
+  });
+
   test('LINE_OWNER_ID ต้องเป็น User ID (U + 32 ตัว) ไม่ใช่ LINE ID', () => {
     assert.deepEqual(keys(check({ ...GOOD, LINE_OWNER_ID: '@mylineid' })), ['LINE_OWNER_ID']);
     assert.deepEqual(check({ ...GOOD, LINE_OWNER_ID: `U${SECRET}` }), []);
