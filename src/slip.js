@@ -30,7 +30,8 @@ async function runTesseract(buf) {
       execFile(
         TESSERACT,
         // psm 6 = อ่านเป็นบล็อกเดียว ให้หัวข้อกับค่าอยู่บรรทัดเดียวกัน (เช่น "จำนวนเงิน 1,500.00 บาท")
-        [file, 'stdout', '-l', 'tha+eng', '--psm', '6'],
+        // preserve_interword_spaces: ถ้าไม่ใส่ Tesseract จะเว้นวรรคระหว่างอักษรไทยทุกตัว ("เล ข ท ี ่")
+        [file, 'stdout', '-l', 'tha+eng', '--psm', '6', '-c', 'preserve_interword_spaces=1'],
         { timeout: OCR_TIMEOUT, maxBuffer: 1024 * 1024, windowsHide: true, encoding: 'utf8' },
         (err, stdout) => (err ? reject(err) : resolve(stdout))
       );
