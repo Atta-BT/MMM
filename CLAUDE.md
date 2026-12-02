@@ -8,7 +8,7 @@
 - Caddy (`windows\caddy.exe` + `windows\Caddyfile`) ทำ HTTPS แล้ว reverse proxy ไปที่ `127.0.0.1:3000`
 - URL จริง: `https://168-222-28-132.sslip.io` / LINE webhook: `/webhook`
 - ข้อมูล: `data\money.db` (SQLite, WAL) — **ห้ามลบ ห้ามแก้ตรงๆ ห้าม commit**
-- Log: `logs\app.log`, `logs\caddy.log`
+- Log: `logs\app.log` (แอปเขียนเองผ่าน `src/log.js` หมุนไฟล์ที่ 5 MB เก็บ 5 ไฟล์), `logs\app-console.log` (error ที่หลุดจาก logger), `logs\caddy.log`
 
 ## คำสั่ง
 - รีสตาร์ต (ต้องใช้สิทธิ์ Admin): `powershell -ExecutionPolicy Bypass -File windows\restart.ps1` หรือ VS Code `Ctrl+Shift+B`
@@ -25,6 +25,8 @@
 | `src/parser.js` | แปลง "ข้าว 60" → `{type, amount, note, category, dateOffset}` และเดาหมวด (เลือก keyword ที่ยาวที่สุด) |
 | `src/db.js` | schema, migration, ฟังก์ชันเข้าถึงข้อมูลทั้งหมด, hash รหัสผ่าน (scrypt) |
 | `src/time.js` | วันเวลาตามโซน `Asia/Bangkok` (`now()`, `monthLabel()`, `fmt()`) |
+| `src/log.js` | `log.info/warn/error` มีเวลาไทยนำหน้า (ใช้แทน `console.*`) |
+| `test/` | เทสต์อัตโนมัติ (`node --test`) ตัวช่วยเปิด server ทดสอบอยู่ใน `test/helpers.js` |
 | `public/index.html` | หน้าเว็บไฟล์เดียว (HTML + CSS + vanilla JS) |
 | `scripts/` | backup, reset-password |
 | `windows/` | สคริปต์ติดตั้งและรันบน Windows |

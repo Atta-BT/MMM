@@ -3,6 +3,7 @@ import * as repo from './db.js';
 import { parseEntry, guessCategory, ALL_CATEGORIES, INCOME_CATEGORY, DEFAULT_CATEGORY } from './parser.js';
 import { now, prevMonth, monthLabel, fmt } from './time.js';
 import { todayBubble, summaryBubble, billsBubble } from './flex.js';
+import { log } from './log.js';
 
 const SECRET = process.env.LINE_CHANNEL_SECRET || '';
 const TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN || '';
@@ -19,7 +20,7 @@ export function verifySignature(rawBody, signature) {
 
 async function lineApi(endpoint, body) {
   if (!TOKEN) {
-    console.warn('[line] ยังไม่ได้ตั้ง LINE_CHANNEL_ACCESS_TOKEN');
+    log.warn('[line] ยังไม่ได้ตั้ง LINE_CHANNEL_ACCESS_TOKEN');
     return;
   }
   try {
@@ -28,9 +29,9 @@ async function lineApi(endpoint, body) {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
       body: JSON.stringify(body),
     });
-    if (!res.ok) console.error('[line] API error', res.status, await res.text());
+    if (!res.ok) log.error('[line] API error', res.status, await res.text());
   } catch (err) {
-    console.error('[line] ส่งข้อความไม่สำเร็จ:', err.message);
+    log.error('[line] ส่งข้อความไม่สำเร็จ:', err.message);
   }
 }
 
@@ -64,13 +65,13 @@ export async function handleWebhook(body) {
   for (const ev of body?.events || []) {
     // LINE อาจส่ง event เดิมซ้ำ (redelivery) ทำแค่ครั้งแรก
     if (!repo.claimEvent(ev?.webhookEventId)) {
-      console.log(`[line] ข้าม event ซ้ำ ${ev.webhookEventId}${ev.deliveryContext?.isRedelivery ? ' (redelivery)' : ''}`);
+      log.info(`[line] ข้าม event ซ้ำ ${ev.webhookEventId}${ev.deliveryContext?.isRedelivery ? ' (redelivery)' : ''}`);
       continue;
     }
     try {
       await handleEvent(ev);
     } catch (err) {
-      console.error('[line] event error:', err);
+      log.error('[line] event error:', err);
     }
   }
 }
@@ -105,7 +106,7 @@ function tryLink(lineId, text) {
     return 'รหัสเชื่อมไม่ถูกต้องครับ ตรวจสอบกับผู้ดูแลอีกครั้ง';
   }
   repo.linkLine(user.id, lineId);
-  console.log(`[line] เชื่อม LINE กับผู้ใช้ "${user.username}" แล้ว`);
+  log.info(`[line] เชื่อม LINE กับผู้ใช้ "${user.username}" แล้ว`);
   return `✅ เชื่อมกับบัญชี "${user.name}" เรียบร้อย!\n\n${WELCOME}`;
 }
 
@@ -705,12 +706,12 @@ async function checkReminders() {
     const msg = buildDailyReminder(user.id, n);
     if (msg) {
       await push(user.line_user_id, msg);
-      console.log(`[remind] ส่งแจ้งเตือนให้ ${user.username}`);
+      log.info(`[remind] ส่งแจ้งเตือนให้ ${user.username}`);
     }
   }
 }
 
 export function startReminders() {
-  checkReminders().catch((e) => console.error('[remind]', e));
-  setInterval(() => checkReminders().catch((e) => console.error('[remind]', e)), 5 * 60 * 1000);
+  checkReminders().catch((e) => log.error('[remind]', e));
+  setInterval(() => checkReminders().catch((e) => log.error('[remind]', e)), 5 * 60 * 1000);
 }

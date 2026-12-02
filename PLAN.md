@@ -50,11 +50,17 @@
 - **เสร็จเมื่อ:** ส่ง event เดิม 2 ครั้ง ได้รายการเดียว (มีเทสต์)
 - **หมายเหตุ (2026-12-02):** `repo.claimEvent(id)` ใน `src/db.js` จอง id ก่อนทำ (INSERT OR IGNORE) แล้ว `handleWebhook` ข้าม event ที่เคยเห็นพร้อม log `ข้าม event ซ้ำ` ลบของเก่ากว่า 7 วันอย่างมากชั่วโมงละครั้ง event ที่ไม่มี id ยังทำงานตามปกติ เทสต์ใน `test/api.test.js` และ `test/events.test.js` ลองเปิดกับสำเนาฐานข้อมูลจริงแล้ว
 
-### [ ] 0.5 Log rotation และ log ที่อ่านง่าย
+### [x] 0.5 Log rotation และ log ที่อ่านง่าย
 - `src/log.js`: ฟังก์ชัน `log.info/warn/error` เขียนบรรทัดมีเวลาไทยนำหน้า เช่น `[2026-12-02 13:45:01] INFO ...`
 - หมุนไฟล์เองเมื่อเกิน 5 MB เก็บไว้ 5 ไฟล์ (`app.log`, `app.1.log`, …) เขียนลงไฟล์โดยตรงผ่าน env `LOG_FILE` (ค่าเริ่มต้นเป็น stdout)
 - ปรับ `windows/run-app.bat` ให้ตั้ง `LOG_FILE=logs\app.log` แทนการ redirect `>>`
 - ห้าม log รหัสผ่าน, token, ข้อความเต็มของผู้ใช้ (log แค่ประเภทคำสั่ง)
+- **หมายเหตุ (2026-12-02):**
+  - `src/log.js` มี `createLogger({file, maxBytes, keep})` ให้เทสต์ใช้ และ `log` ที่อ่านค่าจาก `LOG_FILE`
+  - ทุก `console.*` ใน `src/` เปลี่ยนเป็น `log.*` แล้ว และเพิ่มการจับ `uncaughtException` / `unhandledRejection` ให้ลง log ก่อนปิด
+  - `run-app.bat` ตั้ง `LOG_FILE=logs\app.log` ส่วน stdout/stderr ที่หลุดจาก logger ไปที่ `logs\app-console.log`
+  - ตอนนี้ไม่มี log ที่มีข้อความของผู้ใช้อยู่แล้ว จึงยังไม่ได้เพิ่ม log ประเภทคำสั่ง
+  - `logs\caddy.log` ยังโตเรื่อยๆ เหมือนเดิม (โตช้า) ถ้าต้องการให้หมุนด้วย ให้ตั้ง `log` ใน Caddyfile
 
 ### [ ] 0.6 ตรวจค่า config ตอนเปิดระบบ
 - เช็ก `.env` ตอนเริ่ม: PUBLIC_URL ต้องขึ้นต้น https, REMIND_HOUR 0–23, LINE secret ยาว 32 ตัว ฯลฯ

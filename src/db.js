@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { now, daysInMonth } from './time.js';
+import { log } from './log.js';
 
 const DATA_DIR = process.env.DATA_DIR || path.resolve('data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -64,7 +65,7 @@ function ensureColumn(table, column, definition) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all();
   if (!cols.some((c) => c.name === column)) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-    console.log(`[db] เพิ่มคอลัมน์ ${table}.${column}`);
+    log.info(`[db] เพิ่มคอลัมน์ ${table}.${column}`);
   }
 }
 ensureColumn('transactions', 'user_id', 'INTEGER NOT NULL DEFAULT 1');
@@ -215,11 +216,11 @@ function bootstrap() {
     const password = process.env.WEB_PASSWORD;
     const username = process.env.WEB_USER || 'admin';
     if (!password) {
-      console.warn('⚠️  ยังไม่มีผู้ใช้ในระบบ: ตั้ง WEB_PASSWORD ใน .env แล้วรีสตาร์ต เพื่อสร้างผู้ดูแลคนแรก');
+      log.warn('⚠️  ยังไม่มีผู้ใช้ในระบบ: ตั้ง WEB_PASSWORD ใน .env แล้วรีสตาร์ต เพื่อสร้างผู้ดูแลคนแรก');
       return;
     }
     createUser({ id: 1, name: username, username, password, is_admin: true });
-    console.log(`[users] สร้างผู้ดูแลระบบ "${username}" แล้ว`);
+    log.info(`[users] สร้างผู้ดูแลระบบ "${username}" แล้ว`);
   }
 
   // ระบบเวอร์ชันก่อนเก็บเจ้าของ LINE ไว้ใน settings → ผูกให้ผู้ดูแลคนแรก
@@ -228,7 +229,7 @@ function bootstrap() {
     const admin = db.prepare('SELECT * FROM users WHERE is_admin = 1 ORDER BY id LIMIT 1').get();
     if (admin && !admin.line_user_id) {
       linkLine(admin.id, owner);
-      console.log(`[users] เชื่อม LINE เดิมเข้ากับ "${admin.username}" แล้ว`);
+      log.info(`[users] เชื่อม LINE เดิมเข้ากับ "${admin.username}" แล้ว`);
     }
   }
 }

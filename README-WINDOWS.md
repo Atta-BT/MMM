@@ -197,14 +197,20 @@ node scripts\reset-password.js admin รหัสใหม่อย่างน�
 
 | ต้องการ | คำสั่ง |
 |---|---|
-| ดู log แอป | `Get-Content C:\money-bot\logs\app.log -Tail 30` |
-| ดู log แบบ real-time | `Get-Content C:\money-bot\logs\app.log -Tail 30 -Wait` (กด Ctrl+C เพื่อออก) |
+| ดู log แอป | `Get-Content C:\money-bot\logs\app.log -Tail 30 -Encoding UTF8` |
+| ดู log แบบ real-time | `Get-Content C:\money-bot\logs\app.log -Tail 30 -Wait -Encoding UTF8` (กด Ctrl+C เพื่อออก) |
+| ดู log เก่า | `app.1.log` (ใหม่สุด) ถึง `app.4.log` (เก่าสุด) ในโฟลเดอร์ `logs` |
+| ดู error ที่หลุดจาก log ปกติ (เช่น node พังตอนเปิด) | `Get-Content C:\money-bot\logs\app-console.log -Tail 30 -Encoding UTF8` |
 | ดู log Caddy | `Get-Content C:\money-bot\logs\caddy.log -Tail 30` |
 | รีสตาร์ต (หลังแก้ .env หรือโค้ด) | `powershell -ExecutionPolicy Bypass -File C:\money-bot\windows\restart.ps1` |
 | หยุดระบบ | `powershell -ExecutionPolicy Bypass -File C:\money-bot\windows\restart.ps1 -StopOnly` |
 | ดูว่าสคริปต์จะหยุดโปรเซสไหน (ไม่หยุดจริง) | `powershell -ExecutionPolicy Bypass -File C:\money-bot\windows\restart.ps1 -DryRun` |
 | สำรองข้อมูลทันที | `C:\money-bot\windows\backup.bat` |
 | ดูไฟล์สำรอง | `dir C:\money-bot\backups` |
+
+> **log แอปไม่โตไม่หยุดแล้ว:** แอปเขียน `logs\app.log` เอง ทุกบรรทัดมีเวลาไทยนำหน้า เช่น `[2026-12-02 13:45:01] INFO ...`
+> เมื่อไฟล์เกิน 5 MB จะย้ายไปเป็น `app.1.log` แล้วเริ่มไฟล์ใหม่ เก็บไว้ทั้งหมด 5 ไฟล์ (รวมไม่เกินราว 25 MB)
+> ถ้าเปิดดูแบบ `-Wait` ค้างไว้ตอนถึงรอบหมุนไฟล์ ระบบจะเขียนไฟล์เดิมต่อไปก่อน แล้วลองหมุนใหม่ทุก 1 นาที
 
 **ข้อมูลอยู่ที่:** `C:\money-bot\data\money.db`
 **ไฟล์สำรองอยู่ที่:** `C:\money-bot\backups\` (เก็บย้อนหลัง 30 วัน)

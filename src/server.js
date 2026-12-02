@@ -7,6 +7,7 @@ import * as repo from './db.js';
 import { parseEntry, ALL_CATEGORIES } from './parser.js';
 import { verifySignature, handleWebhook, startReminders } from './bot.js';
 import { now } from './time.js';
+import { log } from './log.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -337,16 +338,24 @@ async function route(req, res) {
 
 const server = http.createServer((req, res) => {
   route(req, res).catch((err) => {
-    console.error(err);
+    log.error(`[http] ${req.method} ${String(req.url).split('?')[0]}`, err);
     if (!res.headersSent) send(res, 500, { error: 'เกิดข้อผิดพลาด' });
   });
 });
 
 server.listen(PORT, () => {
-  console.log(`💰 money-bot พร้อมแล้วที่พอร์ต ${PORT} (ผู้ใช้ ${repo.listUsers().length} คน)`);
-  if (!process.env.LINE_CHANNEL_SECRET) console.warn('⚠️  ยังไม่ได้ตั้ง LINE_CHANNEL_SECRET — LINE bot จะยังใช้ไม่ได้');
+  log.info(`💰 money-bot พร้อมแล้วที่พอร์ต ${PORT} (ผู้ใช้ ${repo.listUsers().length} คน)`);
+  if (!process.env.LINE_CHANNEL_SECRET) log.warn('⚠️  ยังไม่ได้ตั้ง LINE_CHANNEL_SECRET — LINE bot จะยังใช้ไม่ได้');
   startReminders();
 });
+
+// error ที่ไม่มีใครจับ: เขียนลง log ก่อนปิด (run-app.bat จะเปิดใหม่ให้เอง)
+for (const ev of ['uncaughtException', 'unhandledRejection']) {
+  process.on(ev, (err) => {
+    log.error(`ระบบหยุดทำงานเพราะ error (${ev}):`, err);
+    process.exit(1);
+  });
+}
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
