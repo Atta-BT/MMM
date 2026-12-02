@@ -225,12 +225,46 @@ export function addTx(userId, { type, amount, category, note = '', date, source 
 export const getTx = (userId, id) =>
   db.prepare('SELECT * FROM transactions WHERE id = ? AND user_id = ?').get(id, userId);
 
-export function listTx(userId, month) {
+/**
+ * เงื่อนไขค้นหารายการ (server.js ตรวจค่ามาแล้ว) เริ่มด้วย user_id เสมอ
+ * filter: { from, to (YYYY-MM-DD รวมวันนั้น), q (คำค้น หลายคำ = ต้องเจอทุกคำ), category, type }
+ */
+function txWhere(userId, { from, to, q, category, type } = {}) {
+  const where = ['user_id = ?'];
+  const params = [userId];
+  if (from) { where.push('date >= ?'); params.push(from); }
+  if (to) { where.push('date <= ?'); params.push(to); }
+  if (type) { where.push('type = ?'); params.push(type); }
+  if (category) { where.push('category = ?'); params.push(category); }
+  for (const word of String(q || '').split(/\s+/).filter(Boolean)) {
+    const like = `%${word.replace(/[\\%_]/g, '\\$&')}%`; // ให้ % _ ที่ผู้ใช้พิมพ์เป็นตัวอักษรธรรมดา
+    where.push("(note LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')");
+    params.push(like, like);
+  }
+  return { sql: where.join(' AND '), params };
+}
+
+/** ค้นหารายการ ใหม่สุดก่อน (หรือ oldest: true = เก่าสุดก่อน สำหรับ CSV) limit ไม่ใส่ = ทั้งหมด */
+export function searchTx(userId, filter, { limit = -1, offset = 0, oldest = false } = {}) {
+  const { sql, params } = txWhere(userId, filter);
+  const order = oldest ? 'date, id' : 'date DESC, id DESC';
   return db
+    .prepare(`SELECT * FROM transactions WHERE ${sql} ORDER BY ${order} LIMIT ? OFFSET ?`)
+    .all(...params, limit, offset);
+}
+
+/** ยอดรวมของผลค้นหาทั้งหมด (ไม่ใช่แค่หน้าที่โหลด) */
+export function searchTotals(userId, filter) {
+  const { sql, params } = txWhere(userId, filter);
+  const r = db
     .prepare(
-      'SELECT * FROM transactions WHERE user_id = ? AND substr(date, 1, 7) = ? ORDER BY date DESC, id DESC'
+      `SELECT COUNT(*) AS count,
+              COALESCE(SUM(CASE WHEN type = 'income' THEN amount END), 0) AS income,
+              COALESCE(SUM(CASE WHEN type = 'expense' THEN amount END), 0) AS expense
+       FROM transactions WHERE ${sql}`
     )
-    .all(userId, month);
+    .get(...params);
+  return { count: r.count, income: r.income, expense: r.expense };
 }
 
 export function listAllTx(userId) {

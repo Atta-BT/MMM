@@ -112,6 +112,74 @@ function validPassword(p) {
   return typeof p === 'string' && p.length >= 8 && p.length <= 200;
 }
 
+/** วันที่ YYYY-MM-DD ที่มีจริงในปฏิทิน */
+function realDate(s) {
+  if (!DATE_RE.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+const PAGE_MAX = 200;
+
+/**
+ * ตัวกรองรายการจาก query string (ใช้ทั้งหน้ารายการและ CSV)
+ *   from, to   ช่วงวันที่ (ใส่อย่างเดียวก็ได้)
+ *   month      YYYY-MM ใช้เมื่อไม่ได้ใส่ from/to
+ *   all=1      ไม่จำกัดวันที่
+ *   q          คำค้นในโน้ตและชื่อหมวด
+ *   category   ชื่อหมวด (ตรงทั้งคำ)
+ *   type       expense | income
+ *   limit, offset  แบ่งหน้า
+ * ถ้าไม่ระบุช่วงวันที่เลย ใช้ defaultMonth (null = ทั้งหมด)
+ * คืน { filter, limit, offset } หรือ { error }
+ */
+function parseTxQuery(sp, { defaultMonth = null } = {}) {
+  const get = (k) => (sp.get(k) ?? '').trim();
+  const filter = {};
+  const from = get('from');
+  const to = get('to');
+  const month = get('month');
+
+  if (from || to) {
+    if (from && !realDate(from)) return { error: 'from ต้องเป็นวันที่ YYYY-MM-DD' };
+    if (to && !realDate(to)) return { error: 'to ต้องเป็นวันที่ YYYY-MM-DD' };
+    if (from && to && from > to) return { error: 'วันเริ่มต้องไม่อยู่หลังวันสิ้นสุด' };
+    if (from) filter.from = from;
+    if (to) filter.to = to;
+  } else if (get('all') !== '1') {
+    const m = month || defaultMonth;
+    if (m) {
+      if (!MONTH_RE.test(m)) return { error: 'month ต้องเป็น YYYY-MM' };
+      filter.from = `${m}-01`;
+      filter.to = `${m}-31`; // เทียบแบบข้อความ ใช้ได้กับทุกเดือน
+    }
+  }
+
+  const q = get('q');
+  if (q.length > 100) return { error: 'คำค้นยาวเกินไป (ไม่เกิน 100 ตัวอักษร)' };
+  if (q) filter.q = q;
+
+  const category = get('category');
+  if (category.length > 50) return { error: 'ชื่อหมวดยาวเกินไป' };
+  if (category) filter.category = category;
+
+  const type = get('type');
+  if (type && !['expense', 'income'].includes(type)) return { error: 'type ต้องเป็น expense หรือ income' };
+  if (type) filter.type = type;
+
+  let limit = null;
+  let offset = 0;
+  if (sp.has('limit')) {
+    limit = Number(get('limit'));
+    if (!Number.isInteger(limit) || limit < 1 || limit > PAGE_MAX) return { error: `limit ต้องเป็น 1–${PAGE_MAX}` };
+  }
+  if (sp.has('offset')) {
+    offset = Number(get('offset'));
+    if (!Number.isInteger(offset) || offset < 0) return { error: 'offset ต้องเป็นจำนวนเต็มตั้งแต่ 0' };
+  }
+  return { filter, limit, offset };
+}
+
 /**
  * ตรวจข้อมูลโปรไฟล์ที่ส่งมาแก้ (ทุกช่องไม่บังคับ ส่งเฉพาะที่จะแก้)
  * คืน { name?, settings } หรือ { error }
@@ -281,7 +349,16 @@ async function route(req, res) {
   if (!MONTH_RE.test(month)) return send(res, 400, { error: 'month ต้องเป็น YYYY-MM' });
 
   if (p === '/api/summary' && method === 'GET') return send(res, 200, repo.summary(uid, month));
-  if (p === '/api/transactions' && method === 'GET') return send(res, 200, repo.listTx(uid, month));
+  // ไม่ใส่ limit → คืน array ทั้งหมด (แบบเดิม: เดือนนี้ถ้าไม่ระบุช่วงวันที่)
+  // ใส่ limit → คืน { items, count, income, expense, has_more } ยอดรวมคิดจากผลค้นหาทั้งหมด
+  if (p === '/api/transactions' && method === 'GET') {
+    const r = parseTxQuery(url.searchParams, { defaultMonth: now().month });
+    if (r.error) return send(res, 400, { error: r.error });
+    if (r.limit === null) return send(res, 200, repo.searchTx(uid, r.filter, { offset: r.offset }));
+    const items = repo.searchTx(uid, r.filter, { limit: r.limit, offset: r.offset });
+    const totals = repo.searchTotals(uid, r.filter);
+    return send(res, 200, { items, ...totals, has_more: r.offset + items.length < totals.count });
+  }
 
   if (p === '/api/transactions' && method === 'POST') {
     const b = await readJson(req);
@@ -347,11 +424,18 @@ async function route(req, res) {
   }
 
   if (p === '/api/export.csv' && method === 'GET') {
-    const byMonth = !!url.searchParams.get('month');
-    const rows = byMonth ? repo.listTx(uid, month) : repo.listAllTx(uid);
+    // ตัวกรองเดียวกับหน้ารายการ ไม่ระบุช่วงวันที่ = ทั้งหมด
+    const r = parseTxQuery(url.searchParams);
+    if (r.error) return send(res, 400, { error: r.error });
+    const rows = repo.searchTx(uid, r.filter, { oldest: true });
     const header = 'date,type,amount,category,note,source';
-    const lines = rows.map((r) => [r.date, r.type, r.amount, r.category, r.note, r.source].map(csvEscape).join(','));
-    const name = byMonth ? `money-${month}.csv` : 'money-all.csv';
+    const lines = rows.map((t) => [t.date, t.type, t.amount, t.category, t.note, t.source].map(csvEscape).join(','));
+    const sp = url.searchParams;
+    const range = sp.get('from') || sp.get('to')
+      ? `${r.filter.from || 'start'}_${r.filter.to || 'end'}`
+      : sp.get('month') && sp.get('all') !== '1' ? month : 'all';
+    const filtered = r.filter.q || r.filter.category || r.filter.type ? '-filtered' : '';
+    const name = `money-${range}${filtered}.csv`;
     res.writeHead(200, {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="${name}"`,

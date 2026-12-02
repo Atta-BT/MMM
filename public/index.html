@@ -129,6 +129,15 @@
   .user .actions button { padding: 4px 10px; font-size: 13px; }
   .form-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .form-row input[type=text], .form-row input[type=password] { flex: 1 1 140px; min-width: 0; }
+  .filters { display: flex; flex-direction: column; gap: 8px; }
+  .filters input[type=search] { width: 100%; }
+  .filter-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .filter-row select { flex: 1 1 100px; min-width: 0; }
+  .filter-row input[type=date] { flex: 1 1 130px; min-width: 0; }
+  .filter-foot { min-height: 1.6em; }
+  #fTotals .expense { color: var(--expense); } #fTotals .income { color: var(--income); }
+  .filter-foot .ghost { padding: 2px 8px; }
+  .more { width: 100%; margin-top: 10px; }
   .settings { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
   .settings .st-detail { display: flex; flex-direction: column; gap: 10px; padding-left: 4px; }
   .settings .st-detail.off { opacity: .5; }
@@ -227,12 +236,38 @@
 
   <!-- ================= รายการ ================= -->
   <section class="view" id="view-tx" hidden>
+    <section class="card filters">
+      <input type="search" id="fQ" placeholder="🔍 ค้นหา เช่น ข้าว, กาแฟ, ค่าเน็ต" maxlength="100" autocomplete="off">
+      <div class="filter-row">
+        <select id="fRange" aria-label="ช่วงเวลา">
+          <option value="month">รายเดือน</option>
+          <option value="3m">3 เดือนล่าสุด</option>
+          <option value="year">ปีนี้</option>
+          <option value="all">ทั้งหมด</option>
+          <option value="custom">กำหนดเอง</option>
+        </select>
+        <select id="fType" aria-label="ประเภท">
+          <option value="">ทุกประเภท</option>
+          <option value="expense">รายจ่าย</option>
+          <option value="income">รายรับ</option>
+        </select>
+        <select id="fCat" aria-label="หมวด"><option value="">ทุกหมวด</option></select>
+      </div>
+      <div class="filter-row" id="fCustom" hidden>
+        <input type="date" id="fFrom" aria-label="ตั้งแต่วันที่"> <span class="muted">ถึง</span> <input type="date" id="fTo" aria-label="ถึงวันที่">
+      </div>
+      <div class="row-between filter-foot">
+        <span class="small" id="fTotals"></span>
+        <button type="button" class="ghost small" id="fClear" hidden>ล้างตัวกรอง</button>
+      </div>
+    </section>
     <section class="card">
       <div class="row-between">
         <h2 id="txCount">รายการ</h2>
         <a id="exportLink" href="#" class="small">ดาวน์โหลด CSV</a>
       </div>
       <div id="txList"></div>
+      <button type="button" id="txMore" class="more" hidden>โหลดเพิ่ม</button>
     </section>
   </section>
 
@@ -519,22 +554,106 @@ async function loadToday() {
   $('#todayList').innerHTML = txs.length ? txs.map(txRow).join('') : '<div class="empty">วันนี้ยังไม่มีรายการ</div>';
 }
 
-async function loadTx() {
-  const list = await api(`/api/transactions?month=${month}`);
-  $('#exportLink').href = `/api/export.csv?month=${month}`;
-  $('#txCount').textContent = list.length ? `${list.length} รายการ` : 'รายการ';
+// ---------- ค้นหาและกรอง ----------
+const PAGE = 50;
+const txState = { items: [], total: null, seq: 0 };
+
+function monthsAgo(mo, n) {
+  const [y, m] = mo.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1 - n, 1)).toISOString().slice(0, 7);
+}
+
+/** query string ของตัวกรองปัจจุบัน (ใช้ทั้งรายการและ CSV) */
+function txQuery() {
+  const p = new URLSearchParams();
+  const range = $('#fRange').value;
+  const cur = thisMonth();
+  if (range === 'month') p.set('month', month);
+  else if (range === '3m') p.set('from', `${monthsAgo(cur, 2)}-01`);
+  else if (range === 'year') { p.set('from', `${cur.slice(0, 4)}-01-01`); p.set('to', `${cur.slice(0, 4)}-12-31`); }
+  else if (range === 'custom') {
+    if ($('#fFrom').value) p.set('from', $('#fFrom').value);
+    if ($('#fTo').value) p.set('to', $('#fTo').value);
+    if (!p.has('from') && !p.has('to')) p.set('all', '1');
+  } else p.set('all', '1');
+  const q = $('#fQ').value.trim();
+  if (q) p.set('q', q);
+  if ($('#fType').value) p.set('type', $('#fType').value);
+  if ($('#fCat').value) p.set('category', $('#fCat').value);
+  return p;
+}
+
+const filtersActive = () =>
+  !!($('#fQ').value.trim() || $('#fType').value || $('#fCat').value || $('#fRange').value !== 'month');
+
+/** หัววัน: ปีอื่นใส่ปีด้วย (ตอนดูหลายเดือน/ทั้งหมด) */
+function dayHead(date) {
+  const name = dayName(date);
+  return date.slice(0, 4) === thisMonth().slice(0, 4) ? name : `${name} ${Number(date.slice(0, 4)) + 543}`;
+}
+
+function renderTx() {
+  const { items, total } = txState;
+  $('#txCount').textContent = total ? `${fmt(total.count)} รายการ` : 'รายการ';
+  $('#fTotals').innerHTML = total && total.count
+    ? [total.expense ? `<span class="expense">จ่าย ${fmt(total.expense)}</span>` : '',
+       total.income ? `<span class="income">รับ ${fmt(total.income)}</span>` : ''].filter(Boolean).join(' · ')
+    : '';
+  $('#fClear').hidden = !filtersActive();
+  $('#txMore').hidden = !(total && items.length < total.count);
+  $('#txMore').textContent = total ? `โหลดเพิ่ม (เหลืออีก ${fmt(total.count - items.length)} รายการ)` : 'โหลดเพิ่ม';
+
   const el = $('#txList');
-  if (!list.length) { el.innerHTML = '<div class="empty">ยังไม่มีรายการในเดือนนี้</div>'; return; }
+  if (!items.length) {
+    el.innerHTML = `<div class="empty">${filtersActive() ? 'ไม่พบรายการที่ตรงกับตัวกรอง' : 'ยังไม่มีรายการในเดือนนี้'}</div>`;
+    return;
+  }
   const groups = {};
-  for (const t of list) (groups[t.date] ||= []).push(t);
+  for (const t of items) (groups[t.date] ||= []).push(t);
   el.innerHTML = Object.entries(groups).map(([date, txs]) => {
     const exp = sumExpense(txs);
     return `<div class="day-group">
-      <div class="day-head"><span>${dayName(date)}</span><span>${exp ? 'จ่าย ' + fmt(exp) : ''}</span></div>
+      <div class="day-head"><span>${dayHead(date)}</span><span>${exp ? 'จ่าย ' + fmt(exp) : ''}</span></div>
       ${txs.map(txRow).join('')}
     </div>`;
   }).join('');
 }
+
+/** โหลดหน้าแรกใหม่ (more = true → ต่อท้ายหน้าถัดไป) คำขอเก่าที่ตอบกลับช้ากว่าจะถูกทิ้ง */
+async function loadTx(more = false) {
+  const range = $('#fRange').value;
+  $('#monthNav').hidden = range !== 'month';
+  $('#fCustom').hidden = range !== 'custom';
+  const p = txQuery();
+  $('#exportLink').href = `/api/export.csv?${p}`;
+  p.set('limit', PAGE);
+  p.set('offset', more ? txState.items.length : 0);
+  const seq = ++txState.seq;
+  const r = await api(`/api/transactions?${p}`);
+  if (seq !== txState.seq) return;
+  txState.items = more ? [...txState.items, ...r.items] : r.items;
+  txState.total = { count: r.count, income: r.income, expense: r.expense };
+  renderTx();
+}
+
+let searchTimer;
+$('#fQ').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(refresh, 300);
+});
+for (const id of ['#fRange', '#fType', '#fCat', '#fFrom', '#fTo']) $(id).addEventListener('change', refresh);
+$('#fClear').onclick = () => {
+  $('#fQ').value = '';
+  $('#fType').value = '';
+  $('#fCat').value = '';
+  $('#fRange').value = 'month';
+  refresh();
+};
+$('#txMore').onclick = async () => {
+  const btn = $('#txMore');
+  btn.disabled = true;
+  try { await loadTx(true); } catch (e) { alert('โหลดไม่สำเร็จ: ' + e.message); } finally { btn.disabled = false; }
+};
 
 // ================= สรุป =================
 async function loadSummary() {
@@ -694,6 +813,11 @@ async function loadCategories() {
   const cats = await api('/api/categories'); // [{ name, icon, type }]
   ICON = Object.fromEntries(cats.map((c) => [c.name, c.icon]));
   $('#catList').innerHTML = cats.map((c) => `<option value="${esc(c.name)}">`).join('');
+  const sel = $('#fCat');
+  const keep = sel.value;
+  sel.innerHTML = '<option value="">ทุกหมวด</option>' +
+    cats.map((c) => `<option value="${esc(c.name)}">${esc(c.icon)} ${esc(c.name)}</option>`).join('');
+  sel.value = keep;
 }
 
 function openEdit(tx) {

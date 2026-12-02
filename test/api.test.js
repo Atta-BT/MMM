@@ -257,6 +257,114 @@ describe('จัดการผู้ใช้ (เฉพาะผู้ดู�
   });
 });
 
+describe('ค้นหาและกรองรายการ', () => {
+  const carol = { username: 'carol', password: 'carol-pass-123' };
+  const TXS = [
+    { type: 'expense', amount: 60, category: 'อาหาร', note: 'ข้าวมันไก่', date: '2025-12-30' },
+    { type: 'expense', amount: 45, category: 'อาหาร', note: 'กาแฟเย็น', date: '2026-01-05' },
+    { type: 'expense', amount: 80, category: 'อาหาร', note: 'ข้าวผัดกุ้ง', date: '2026-01-10' },
+    { type: 'expense', amount: 599, category: 'บิลและที่พัก', note: 'ค่าเน็ต', date: '2026-02-05' },
+    { type: 'income', amount: 30000, category: 'รายรับ', note: 'เงินเดือน', date: '2026-02-25' },
+    { type: 'expense', amount: 10, category: 'อื่นๆ', note: 'ลด 50% พิเศษ', date: '2026-03-01' },
+    { type: 'expense', amount: 20, category: 'อื่นๆ', note: 'ลด 50 บาท', date: '2026-03-02' },
+    { type: 'expense', amount: 30, category: 'อื่นๆ', note: 'a_b', date: '2026-03-03' },
+    { type: 'expense', amount: 40, category: 'อื่นๆ', note: 'axb', date: '2026-03-04' },
+  ];
+  const list = async (qs) => {
+    const r = await call('GET', `/api/transactions?${qs}`, { auth: carol });
+    assert.equal(r.status, 200, `${qs} → ${JSON.stringify(r.body)}`);
+    return r.body;
+  };
+  const notes = (items) => items.map((t) => t.note);
+
+  before(async () => {
+    const u = await call('POST', '/api/users', { auth: ADMIN, body: { ...carol, name: 'carol' } });
+    assert.equal(u.status, 201);
+    for (const body of TXS) assert.equal((await call('POST', '/api/transactions', { auth: carol, body })).status, 201);
+  });
+
+  test('ไม่ใส่ limit → array แบบเดิม (เดือนตาม month)', async () => {
+    const r = await list('month=2026-01');
+    assert.ok(Array.isArray(r));
+    assert.deepEqual(notes(r), ['ข้าวผัดกุ้ง', 'กาแฟเย็น']); // ใหม่สุดก่อน
+  });
+
+  test('ค้นคำในโน้ต ข้ามเดือนได้ด้วย all=1 พร้อมยอดรวม', async () => {
+    const r = await list('all=1&q=ข้าว&limit=50');
+    assert.deepEqual(notes(r.items), ['ข้าวผัดกุ้ง', 'ข้าวมันไก่']);
+    assert.equal(r.count, 2);
+    assert.equal(r.expense, 140);
+    assert.equal(r.income, 0);
+    assert.equal(r.has_more, false);
+  });
+
+  test('หลายคำ = ต้องเจอทุกคำ, ค้นชื่อหมวดได้ด้วย', async () => {
+    assert.deepEqual(notes((await list('all=1&q=ข้าว กุ้ง&limit=50')).items), ['ข้าวผัดกุ้ง']);
+    assert.equal((await list('all=1&q=บิลและ&limit=50')).count, 1);
+  });
+
+  test('% และ _ ในคำค้นเป็นตัวอักษรธรรมดา', async () => {
+    assert.deepEqual(notes((await list('all=1&q=50%25&limit=50')).items), ['ลด 50% พิเศษ']);
+    assert.deepEqual(notes((await list('all=1&q=a_b&limit=50')).items), ['a_b']);
+  });
+
+  test('กรองประเภท หมวด และช่วงวันที่', async () => {
+    const inc = await list('all=1&type=income&limit=50');
+    assert.deepEqual(notes(inc.items), ['เงินเดือน']);
+    assert.equal(inc.income, 30000);
+    assert.equal((await list('all=1&category=อาหาร&limit=50')).count, 3);
+    const range = await list('from=2026-01-01&to=2026-02-28&limit=50');
+    assert.deepEqual(notes(range.items), ['เงินเดือน', 'ค่าเน็ต', 'ข้าวผัดกุ้ง', 'กาแฟเย็น']);
+    assert.equal((await list('from=2026-03-02&limit=50')).count, 3); // ใส่แค่วันเริ่ม
+    assert.equal((await list('to=2025-12-31&limit=50')).count, 1);   // ใส่แค่วันสิ้นสุด
+  });
+
+  test('แบ่งหน้า: limit/offset ไม่ซ้ำไม่ขาด และยอดรวมคิดจากทั้งหมด', async () => {
+    const p1 = await list('all=1&limit=4&offset=0');
+    const p2 = await list('all=1&limit=4&offset=4');
+    const p3 = await list('all=1&limit=4&offset=8');
+    assert.equal(p1.count, TXS.length);
+    assert.equal(p1.expense, p3.expense);
+    assert.deepEqual([p1.has_more, p2.has_more, p3.has_more], [true, true, false]);
+    const ids = [...p1.items, ...p2.items, ...p3.items].map((t) => t.id);
+    assert.equal(ids.length, TXS.length);
+    assert.equal(new Set(ids).size, TXS.length);
+  });
+
+  test('ไม่เห็นรายการของคนอื่นในผลค้นหา', async () => {
+    const r = await call('GET', '/api/transactions?all=1&q=ข้าว&limit=50', { auth: alice });
+    assert.ok(r.body.items.every((t) => t.user_id === alice.id));
+    assert.ok(!notes(r.body.items).includes('ข้าวผัดกุ้ง'));
+  });
+
+  test('ค่าผิด → 400', async () => {
+    for (const qs of [
+      'from=2026-13-01', 'from=2026-02-30', 'to=abc', 'from=2026-03-01&to=2026-01-01',
+      'type=other', 'limit=0', 'limit=201', 'limit=abc', 'offset=-1', 'offset=1.5',
+      `q=${'ก'.repeat(101)}`, `category=${'ก'.repeat(51)}`, 'month=2026-1',
+    ]) {
+      const r = await call('GET', `/api/transactions?${encodeURI(qs)}`, { auth: carol });
+      assert.equal(r.status, 400, qs);
+    }
+  });
+
+  test('CSV ใช้ตัวกรองเดียวกัน เรียงเก่าไปใหม่ ชื่อไฟล์บอกช่วง', async () => {
+    const res = await fetch(`${srv.base}/api/export.csv?all=1&category=${encodeURIComponent('อาหาร')}`, {
+      headers: { Authorization: 'Basic ' + Buffer.from(`${carol.username}:${carol.password}`).toString('base64') },
+    });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-disposition'), /money-all-filtered\.csv/);
+    const lines = (await res.text()).replace(/^﻿/, '').trim().split('\n');
+    assert.equal(lines.length, 4); // หัว + 3 รายการ
+    assert.deepEqual(lines.slice(1).map((l) => l.split(',')[0]), ['2025-12-30', '2026-01-05', '2026-01-10']);
+
+    const ranged = await fetch(`${srv.base}/api/export.csv?from=2026-03-01&to=2026-03-31`, {
+      headers: { Authorization: 'Basic ' + Buffer.from(`${carol.username}:${carol.password}`).toString('base64') },
+    });
+    assert.match(ranged.headers.get('content-disposition'), /money-2026-03-01_2026-03-31\.csv/);
+  });
+});
+
 describe('โปรไฟล์และการตั้งค่าแจ้งเตือน', () => {
   test('ผู้ใช้ใหม่ได้ค่าเริ่มต้นแบบเดิม และเห็นเวลาเริ่มต้นของระบบ', async () => {
     const r = await call('GET', '/api/me', { auth: bob });

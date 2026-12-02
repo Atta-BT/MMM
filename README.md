@@ -486,9 +486,10 @@ docker compose exec app node --disable-warning=ExperimentalWarning scripts/reset
 - หน้าแรกเป็นการ์ดยอดคงเหลือเดือนนี้ และการ์ดเมนู: **จดรายการ · รายการ · สรุป · บิลรายเดือน · บัญชีของฉัน** (ผู้ดูแลมี **จัดการผู้ใช้** เพิ่ม) แต่ละการ์ดบอกสถานะสั้นๆ เช่น จำนวนรายการวันนี้ หรือบิลที่ใกล้ครบกำหนด กดการ์ดเพื่อเข้าหน้านั้น กด ‹ มุมซ้ายบน (หรือปุ่มย้อนกลับของมือถือ) เพื่อกลับเมนู
 - หน้า **จดรายการ** พิมพ์ได้เหมือนใน LINE เลือกวันที่ย้อนหลังได้ และเห็นรายการของวันนี้ด้านล่างทันที
 - หน้า **รายการ** และ **สรุป** ใช้ปุ่ม ‹ › เลื่อนดูเดือนอื่น
-- กด ✎ เพื่อแก้รายการ (จำนวนเงิน รายละเอียด หมวด วันที่ ประเภท) หรือกด ✕ เพื่อลบ
+- หน้า **รายการ** ค้นหาได้ (คำในรายละเอียดหรือชื่อหมวด พิมพ์หลายคำ = ต้องเจอทุกคำ) กรองประเภท หมวด และช่วงเวลา (รายเดือน, 3 เดือนล่าสุด, ปีนี้, ทั้งหมด, กำหนดเอง) พร้อมยอดรวมของผลที่ค้นเจอ แสดงทีละ 50 รายการ กด "โหลดเพิ่ม" เพื่อดูต่อ
+- กดที่รายการเพื่อแก้ (จำนวนเงิน รายละเอียด หมวด วันที่ ประเภท) หรือลบ
 - เพิ่มบิลและกด "จ่ายแล้ว" ได้จากหน้าเว็บ
-- กด **ดาวน์โหลด CSV** เพื่อเปิดใน Excel หรือ Google Sheets (อ่านภาษาไทยได้)
+- กด **ดาวน์โหลด CSV** เพื่อเปิดใน Excel หรือ Google Sheets (อ่านภาษาไทยได้) ไฟล์ใช้ตัวกรองเดียวกับที่เลือกอยู่
 
 ---
 
@@ -703,9 +704,11 @@ money-bot/
 
 | Method | Path | คำอธิบาย |
 |---|---|---|
-| GET | `/api/me` | ข้อมูลบัญชีตัวเอง |
+| GET | `/api/me` | ข้อมูลบัญชีตัวเอง พร้อมค่าตั้งแจ้งเตือน |
+| PATCH | `/api/me` | แก้ชื่อ/ค่าตั้ง `{name?, remind_enabled?, remind_hour?, bill_days_before?, monthly_summary?, weekly_summary?}` |
 | POST | `/api/me/password` | เปลี่ยนรหัส `{current, password}` |
 | GET / POST | `/api/users` | (ผู้ดูแล) ดู / เพิ่มผู้ใช้ `{name, username, password, is_admin}` |
+| PATCH | `/api/users/:id` | (ผู้ดูแล) เปลี่ยนชื่อ `{name}` |
 | DELETE | `/api/users/:id` | (ผู้ดูแล) ลบผู้ใช้พร้อมข้อมูล |
 | POST | `/api/users/:id/password` | (ผู้ดูแล) ตั้งรหัสใหม่ |
 | POST | `/api/users/:id/link-code` | (ผู้ดูแล) ออกรหัสเชื่อม LINE ใหม่ |
@@ -714,13 +717,13 @@ money-bot/
 | Method | Path | คำอธิบาย |
 |---|---|---|
 | GET | `/api/summary?month=YYYY-MM` | สรุปรายเดือน |
-| GET | `/api/transactions?month=YYYY-MM` | รายการในเดือน |
+| GET | `/api/transactions` | รายการ ตัวกรอง: `month=YYYY-MM` (ค่าเริ่มต้นเดือนนี้) หรือ `from=`/`to=` (YYYY-MM-DD) หรือ `all=1`, `q=` คำค้น, `category=`, `type=expense\|income` · ใส่ `limit=` (1–200) และ `offset=` จะได้ `{items, count, income, expense, has_more}` แทน array |
 | POST | `/api/transactions` | เพิ่มรายการ `{type, amount, category, note, date}` |
 | POST | `/api/quick` | เพิ่มรายการจากข้อความ `{text: "ข้าว 60"}` |
-| PUT | `/api/transactions/:id` | แก้รายการ ส่งเฉพาะช่องที่จะเปลี่ยนก็ได้ `{type, amount, category, note, date}` |
+| PATCH / PUT | `/api/transactions/:id` | แก้รายการ ส่งเฉพาะช่องที่จะเปลี่ยนก็ได้ `{type, amount, category, note, date}` |
 | DELETE | `/api/transactions/:id` | ลบรายการ |
 | GET | `/api/bills` | บิลพร้อมสถานะ |
 | POST | `/api/bills` | เพิ่มบิล `{name, amount, due_day}` |
 | POST | `/api/bills/:id/pay` | จ่ายบิล `{amount?}` |
 | DELETE | `/api/bills/:id` | ลบบิล |
-| GET | `/api/export.csv?month=YYYY-MM` | ดาวน์โหลด CSV (ไม่ใส่ month = ทั้งหมด) |
+| GET | `/api/export.csv` | ดาวน์โหลด CSV ตัวกรองเดียวกับ `/api/transactions` (ไม่ระบุช่วงวันที่ = ทั้งหมด) |
