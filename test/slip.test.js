@@ -194,7 +194,8 @@ describe('ขั้นตอนสลิปใน LINE', () => {
   const catBtn = (msg, cat) => msg.quick.find((q) => q.data.endsWith(`:expense:${cat}`));
   const incomeBtn = (msg) => msg.quick.find((q) => q.data.endsWith(':income'));
   const cancelBtn = (msg) => msg.quick.find((q) => q.data.startsWith('slipno:'));
-  const EXPENSE_CATS = ['อาหาร', 'เดินทาง', 'ช้อปปิ้ง', 'บิลและที่พัก', 'สุขภาพ', 'บันเทิง', 'ครอบครัว', 'อื่นๆ'];
+  let EXPENSE_CATS;
+  before(async () => ({ EXPENSE_CATEGORIES: EXPENSE_CATS } = await import('../src/categories.js')));
 
   test('อ่านได้ → ยังไม่บันทึกจนกว่าจะกดยืนยัน; เดาหมวดได้ → หมวดนั้นขึ้นเป็นปุ่มแรก', () => {
     const before = repo.recentTx(alice.id, 100).length;

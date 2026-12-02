@@ -4,7 +4,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as repo from './db.js';
-import { parseEntry, ALL_CATEGORIES } from './parser.js';
+import { parseEntry } from './parser.js';
+import { ALL_CATEGORIES, DEFAULT_ICON, publicCategories } from './categories.js';
 import { verifySignature, handleWebhook, startReminders } from './bot.js';
 import { now } from './time.js';
 import { log } from './log.js';
@@ -277,9 +278,14 @@ async function route(req, res) {
     return send(res, 200, tx);
   }
 
+  // หมวดของระบบ + หมวดอื่นที่ผู้ใช้คนนี้เคยใช้ (เช่น พิมพ์ #หมวดเอง) ต่อท้าย
+  // หมวดที่พิมพ์เองยังไม่มีชนิดของตัวเอง (รอข้อ 1.4 หมวดของผู้ใช้) จึงถือเป็นรายจ่าย
   if (p === '/api/categories' && method === 'GET') {
-    const set = new Set([...ALL_CATEGORIES, ...repo.categoriesUsed(uid)]);
-    return send(res, 200, [...set]);
+    const extra = repo
+      .categoriesUsed(uid)
+      .filter((name) => !ALL_CATEGORIES.includes(name))
+      .map((name) => ({ name, icon: DEFAULT_ICON, type: 'expense' }));
+    return send(res, 200, [...publicCategories(), ...extra]);
   }
 
   if (p === '/api/export.csv' && method === 'GET') {

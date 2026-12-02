@@ -335,7 +335,9 @@
 
 <script>
 const TZ = 'Asia/Bangkok';
-const ICON = { 'อาหาร':'🍜','เดินทาง':'🚗','ช้อปปิ้ง':'🛍️','บิลและที่พัก':'🏠','สุขภาพ':'💊','บันเทิง':'🎬','ครอบครัว':'👨‍👩‍👧','รายรับ':'💰','อื่นๆ':'📌' };
+// ไอคอนหมวดได้จาก GET /api/categories (ข้อมูลหมวดอยู่ที่ src/categories.js ที่เดียว)
+let ICON = {};
+const icon = (cat) => ICON[cat] || '📌';
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => Number(n).toLocaleString('th-TH', { maximumFractionDigits: 2 });
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
@@ -443,7 +445,7 @@ async function loadHome() {
   $('#tTx').textContent = todayTx.length ? `วันนี้ ${todayTx.length} รายการ` : 'วันนี้ยังไม่มีรายการ';
 
   const top = s.byCategory[0];
-  $('#tSummary').textContent = top ? `จ่ายมากสุด ${ICON[top.category] || '📌'} ${top.category}` : 'ยังไม่มีรายจ่ายเดือนนี้';
+  $('#tSummary').textContent = top ? `จ่ายมากสุด ${icon(top.category)} ${top.category}` : 'ยังไม่มีรายจ่ายเดือนนี้';
 
   const unpaid = bills.filter((b) => !b.paid);
   const late = unpaid.filter((b) => b.daysLeft <= 0);
@@ -469,7 +471,7 @@ let txById = new Map();
 function txRow(t) {
   txById.set(String(t.id), t);
   return `<div class="tx">
-    <div>${ICON[t.category] || '📌'}</div>
+    <div>${icon(t.category)}</div>
     <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : t.source === 'slip' ? ' · สลิป' : ''}</div></div>
     <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
     <button class="ghost edit" data-edit="${t.id}" title="แก้ไข" aria-label="แก้ไข">✎</button>
@@ -516,7 +518,7 @@ async function loadSummary() {
     const max = s.byCategory[0].total;
     cats.innerHTML = s.byCategory.map((c) => `
       <div class="cat-row">
-        <div>${ICON[c.category] || '📌'} ${esc(c.category)}</div>
+        <div>${icon(c.category)} ${esc(c.category)}</div>
         <div class="track"><div class="fill" style="width:${(c.total / max * 100).toFixed(1)}%"></div></div>
         <div class="amt">${fmt(c.total)}</div>
       </div>`).join('');
@@ -654,8 +656,9 @@ document.addEventListener('click', async (ev) => {
 let editing = null;
 
 async function loadCategories() {
-  const cats = await api('/api/categories');
-  $('#catList').innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join('');
+  const cats = await api('/api/categories'); // [{ name, icon, type }]
+  ICON = Object.fromEntries(cats.map((c) => [c.name, c.icon]));
+  $('#catList').innerHTML = cats.map((c) => `<option value="${esc(c.name)}">`).join('');
 }
 
 function openEdit(tx) {
@@ -777,7 +780,8 @@ $('#userForm').onsubmit = async (ev) => {
     renderAccount();
     $('#tileUsers').hidden = !me.is_admin;
   } catch (e) { console.error(e); }
-  loadCategories().catch((e) => console.error(e));
+  // โหลดไอคอนหมวดก่อนแสดงหน้าแรก (ถ้าโหลดไม่ได้ ยังใช้งานได้ แค่ไอคอนเป็น 📌)
+  await loadCategories().catch((e) => console.error(e));
   route();
 })();
 </script>

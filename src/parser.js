@@ -1,37 +1,8 @@
 // แปลงข้อความแบบ "ข้าว 60" ให้เป็นรายการรับจ่าย
 
-// หมวดหมู่และคำที่ใช้เดา (แก้/เพิ่มได้ตามใจ)
-// ระบบจะเลือกคำที่ "ยาวที่สุด" ที่เจอ เช่น "น้ำมัน" ชนะ "น้ำ" และ "ค่าน้ำ" ชนะ "น้ำ"
-export const CATEGORY_KEYWORDS = {
-  'อาหาร': [
-    'ข้าว', 'กาแฟ', 'ก๋วยเตี๋ยว', 'ชา', 'ชานม', 'น้ำ', 'ขนม', 'อาหาร', 'มื้อ', 'ส้มตำ', 'ชาบู',
-    'หมูกระทะ', 'บุฟเฟ่ต์', 'ผลไม้', 'เซเว่น', '7-11', 'grab food', 'grabfood', 'lineman',
-    'foodpanda', 'robinhood', 'starbucks', 'kfc', 'mk', 'pizza', 'กับข้าว', 'ตลาด',
-  ],
-  'เดินทาง': [
-    'น้ำมัน', 'bts', 'mrt', 'แท็กซี่', 'taxi', 'grab', 'bolt', 'วิน', 'มอไซค์', 'ทางด่วน',
-    'ค่ารถ', 'รถเมล์', 'รถไฟ', 'จอดรถ', 'ตั๋วเครื่องบิน', 'easy pass', 'm-flow',
-  ],
-  'ช้อปปิ้ง': [
-    'shopee', 'lazada', 'เสื้อ', 'กางเกง', 'รองเท้า', 'กระเป๋า', 'ของใช้', 'tiktok', 'ห้าง',
-  ],
-  'บิลและที่พัก': [
-    'ค่าไฟ', 'ค่าน้ำ', 'ค่าเน็ต', 'เน็ตบ้าน', 'ค่าโทร', 'ค่ามือถือ', 'ค่าเช่า', 'ค่าห้อง',
-    'ค่าส่วนกลาง', 'ประกัน', 'บัตรเครดิต', 'ผ่อน',
-  ],
-  'สุขภาพ': ['ยา', 'หมอ', 'โรงพยาบาล', 'คลินิก', 'ทำฟัน', 'ฟิตเนส', 'gym', 'วิตามิน'],
-  'บันเทิง': [
-    'หนัง', 'netflix', 'spotify', 'youtube', 'disney', 'เกม', 'game', 'เหล้า', 'เบียร์',
-    'คอนเสิร์ต', 'เที่ยว', 'โรงแรม',
-  ],
-  'ครอบครัว': ['ให้แม่', 'ให้พ่อ', 'ลูก', 'ทำบุญ', 'ซองงาน'],
-};
-
-export const INCOME_CATEGORY = 'รายรับ';
-export const DEFAULT_CATEGORY = 'อื่นๆ';
-const INCOME_KEYWORDS = ['เงินเดือน', 'โบนัส', 'รายได้', 'ได้เงิน', 'ขายของ', 'ปันผล', 'ดอกเบี้ย', 'คืนเงิน', 'ค่าจ้าง', 'ฟรีแลนซ์'];
-
-export const ALL_CATEGORIES = [...Object.keys(CATEGORY_KEYWORDS), DEFAULT_CATEGORY, INCOME_CATEGORY];
+// หมวด ไอคอน และคำที่ใช้เดาหมวด อยู่ใน categories.js (ส่งต่อชื่อเดิมไว้ให้ไฟล์ที่ import จากที่นี่)
+import { CATEGORY_KEYWORDS, INCOME_KEYWORDS, INCOME_CATEGORY, DEFAULT_CATEGORY, ALL_CATEGORIES } from './categories.js';
+export { CATEGORY_KEYWORDS, INCOME_CATEGORY, DEFAULT_CATEGORY, ALL_CATEGORIES };
 
 export function guessCategory(note) {
   const text = note.toLowerCase();

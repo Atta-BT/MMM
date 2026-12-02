@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import * as repo from './db.js';
-import { parseEntry, guessCategory, ALL_CATEGORIES, INCOME_CATEGORY, DEFAULT_CATEGORY } from './parser.js';
+import { parseEntry, guessCategory } from './parser.js';
+import { ALL_CATEGORIES, EXPENSE_CATEGORIES, INCOME_CATEGORY, DEFAULT_CATEGORY, icon } from './categories.js';
 import { now, prevMonth, monthLabel, fmt } from './time.js';
 import { todayBubble, summaryBubble, billsBubble } from './flex.js';
 import { readSlip, parseSlip } from './slip.js';
@@ -204,12 +205,6 @@ const HELP = `📝 วิธีจด
 • บัญชี → ดูชื่อบัญชีที่เชื่อมอยู่
 • เว็บ → ลิงก์หน้าเว็บ`;
 
-const ICON = {
-  'อาหาร': '🍜', 'เดินทาง': '🚗', 'ช้อปปิ้ง': '🛍️', 'บิลและที่พัก': '🏠',
-  'สุขภาพ': '💊', 'บันเทิง': '🎬', 'ครอบครัว': '👨‍👩‍👧', 'รายรับ': '💰', 'อื่นๆ': '📌',
-};
-const icon = (cat) => ICON[cat] || '📌';
-
 function todayMessage(uid) {
   const n = now();
   const txs = repo.listTxByDate(uid, n.date);
@@ -288,7 +283,6 @@ function payButtons(bills) {
 }
 
 // ---------------- บันทึก / แก้ / ลบ รายการ ----------------
-const EXPENSE_CATEGORIES = ALL_CATEGORIES.filter((c) => c !== INCOME_CATEGORY);
 const round2 = (n) => Math.round(n * 100) / 100;
 
 const txLabel = (tx) =>

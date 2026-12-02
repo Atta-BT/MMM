@@ -127,6 +127,35 @@ describe('ข้อมูลแยกรายผู้ใช้: รายก�
   });
 });
 
+describe('หมวดหมู่ (/api/categories)', () => {
+  test('ไม่ล็อกอิน → 401', async () => {
+    assert.equal((await call('GET', '/api/categories')).status, 401);
+  });
+
+  test('คืน [{name, icon, type}] ของระบบครบ ไม่มีคำที่ใช้เดาหมวดหลุดออกมา', async () => {
+    const r = await call('GET', '/api/categories', { auth: bob });
+    assert.equal(r.status, 200);
+    const food = r.body.find((c) => c.name === 'อาหาร');
+    assert.deepEqual(food, { name: 'อาหาร', icon: '🍜', type: 'expense' });
+    assert.deepEqual(r.body.find((c) => c.name === 'รายรับ'), { name: 'รายรับ', icon: '💰', type: 'income' });
+    assert.ok(r.body.every((c) => Object.keys(c).sort().join() === 'icon,name,type'));
+  });
+
+  test('หมวดที่ผู้ใช้พิมพ์เองต่อท้ายด้วยไอคอน 📌 และไม่โผล่ให้ผู้ใช้อื่น', async () => {
+    const tx = await call('POST', '/api/transactions', {
+      auth: bob,
+      body: { type: 'expense', amount: 50, category: 'สัตว์เลี้ยง', note: 'อาหารแมว', date: `${MONTH}-10` },
+    });
+    assert.equal(tx.status, 201);
+    const mine = (await call('GET', '/api/categories', { auth: bob })).body;
+    assert.deepEqual(mine.at(-1), { name: 'สัตว์เลี้ยง', icon: '📌', type: 'expense' });
+    assert.equal(mine.filter((c) => c.name === 'อาหาร').length, 1); // หมวดของระบบที่เคยใช้ไม่ซ้ำ
+    const others = (await call('GET', '/api/categories', { auth: alice })).body;
+    assert.ok(!others.some((c) => c.name === 'สัตว์เลี้ยง'));
+    await call('DELETE', `/api/transactions/${tx.body.id}`, { auth: bob });
+  });
+});
+
 describe('ข้อมูลแยกรายผู้ใช้: บิล', () => {
   let bill;
   before(async () => {
