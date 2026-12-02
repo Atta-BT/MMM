@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { now, daysInMonth } from './time.js';
 
 const DATA_DIR = process.env.DATA_DIR || path.resolve('data');
@@ -11,8 +12,21 @@ export const db = new DatabaseSync(path.join(DATA_DIR, 'money.db'));
 db.exec(`
 PRAGMA journal_mode = WAL;
 
+CREATE TABLE IF NOT EXISTS users (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  name              TEXT NOT NULL,
+  username          TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash     TEXT NOT NULL,
+  is_admin          INTEGER NOT NULL DEFAULT 0,
+  line_user_id      TEXT UNIQUE,
+  link_code         TEXT UNIQUE,
+  last_remind_date  TEXT,
+  created_at        TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS transactions (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id     INTEGER NOT NULL DEFAULT 1,
   type        TEXT NOT NULL CHECK (type IN ('expense', 'income')),
   amount      REAL NOT NULL CHECK (amount > 0),
   category    TEXT NOT NULL,
@@ -21,10 +35,10 @@ CREATE TABLE IF NOT EXISTS transactions (
   created_at  TEXT NOT NULL,
   source      TEXT NOT NULL DEFAULT 'web' -- web | line | bill
 );
-CREATE INDEX IF NOT EXISTS idx_tx_date ON transactions(date);
 
 CREATE TABLE IF NOT EXISTS bills (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id          INTEGER NOT NULL DEFAULT 1,
   name             TEXT NOT NULL,
   amount           REAL NOT NULL CHECK (amount > 0),
   due_day          INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
@@ -38,6 +52,22 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 `);
 
+// ---------- ย้ายข้อมูลจากเวอร์ชันผู้ใช้คนเดียว ----------
+// ข้อมูลเดิมทั้งหมดจะเป็นของผู้ใช้ id 1 (ผู้ดูแลคนแรก)
+function ensureColumn(table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    console.log(`[db] เพิ่มคอลัมน์ ${table}.${column}`);
+  }
+}
+ensureColumn('transactions', 'user_id', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('bills', 'user_id', 'INTEGER NOT NULL DEFAULT 1');
+db.exec(`
+CREATE INDEX IF NOT EXISTS idx_tx_user_date ON transactions(user_id, date);
+CREATE INDEX IF NOT EXISTS idx_bills_user ON bills(user_id);
+`);
+
 // ---------- settings ----------
 export function getSetting(key) {
   return db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value ?? null;
@@ -48,89 +78,226 @@ export function setSetting(key, value) {
   ).run(key, String(value));
 }
 
-// ---------- transactions ----------
-export function addTx({ type, amount, category, note = '', date, source = 'web' }) {
+// ---------- รหัสผ่าน ----------
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(String(password), salt, 32);
+  return `scrypt$${salt.toString('base64')}$${hash.toString('base64')}`;
+}
+
+const DUMMY_HASH = hashPassword('dummy-password-for-timing');
+
+export function verifyPassword(password, stored) {
+  const [alg, salt, hash] = String(stored || DUMMY_HASH).split('$');
+  if (alg !== 'scrypt' || !salt || !hash) return false;
+  const expected = Buffer.from(hash, 'base64');
+  const got = crypto.scryptSync(String(password), Buffer.from(salt, 'base64'), expected.length);
+  return crypto.timingSafeEqual(got, expected);
+}
+
+// ---------- users ----------
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // ไม่มี 0/O/1/I กันสับสน
+function genLinkCode() {
+  for (;;) {
+    let code = '';
+    for (let i = 0; i < 6; i++) code += CODE_CHARS[crypto.randomInt(CODE_CHARS.length)];
+    if (!db.prepare('SELECT 1 FROM users WHERE link_code = ?').get(code)) return code;
+  }
+}
+
+export const USERNAME_RE = /^[a-zA-Z0-9_.-]{3,32}$/;
+
+export const listUsers = () => db.prepare('SELECT * FROM users ORDER BY id').all();
+export const getUser = (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+export const getUserByUsername = (u) => db.prepare('SELECT * FROM users WHERE username = ?').get(String(u));
+export const getUserByLine = (lineId) => db.prepare('SELECT * FROM users WHERE line_user_id = ?').get(lineId);
+export const getUserByLinkCode = (code) =>
+  db.prepare('SELECT * FROM users WHERE link_code = ?').get(String(code).toUpperCase());
+export const countAdmins = () => db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_admin = 1').get().c;
+
+export function createUser({ name, username, password, is_admin = false, id }) {
+  const info = db
+    .prepare(
+      `INSERT INTO users (id, name, username, password_hash, is_admin, link_code, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(id ?? null, name, username, hashPassword(password), is_admin ? 1 : 0, genLinkCode(), now().stamp);
+  return getUser(Number(info.lastInsertRowid));
+}
+
+export function setPassword(id, password) {
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(password), id);
+}
+
+export function renameUser(id, name) {
+  db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, id);
+}
+
+export function newLinkCode(id) {
+  db.prepare('UPDATE users SET link_code = ? WHERE id = ?').run(genLinkCode(), id);
+  return getUser(id).link_code;
+}
+
+export function linkLine(id, lineUserId) {
+  db.prepare('UPDATE users SET line_user_id = ?, link_code = NULL WHERE id = ?').run(lineUserId, id);
+}
+
+export function unlinkLine(id) {
+  db.prepare('UPDATE users SET line_user_id = NULL, link_code = ? WHERE id = ?').run(genLinkCode(), id);
+}
+
+export function setLastRemind(id, date) {
+  db.prepare('UPDATE users SET last_remind_date = ? WHERE id = ?').run(date, id);
+}
+
+/** ลบผู้ใช้พร้อมข้อมูลทั้งหมดของเขา */
+export function deleteUser(id) {
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM transactions WHERE user_id = ?').run(id);
+    db.prepare('DELETE FROM bills WHERE user_id = ?').run(id);
+    db.prepare('DELETE FROM users WHERE id = ?').run(id);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+/** ข้อมูลผู้ใช้ที่ส่งออกไปหน้าเว็บได้ (ไม่มีรหัสผ่าน) */
+export function publicUser(u) {
+  return {
+    id: u.id,
+    name: u.name,
+    username: u.username,
+    is_admin: !!u.is_admin,
+    line_linked: !!u.line_user_id,
+    link_code: u.line_user_id ? null : u.link_code,
+    created_at: u.created_at,
+  };
+}
+
+/** ตอนเปิดระบบ: สร้างผู้ดูแลคนแรกจาก .env และย้ายเจ้าของ LINE เดิมมา */
+function bootstrap() {
+  const count = db.prepare('SELECT COUNT(*) AS c FROM users').get().c;
+  if (count === 0) {
+    const password = process.env.WEB_PASSWORD;
+    const username = process.env.WEB_USER || 'admin';
+    if (!password) {
+      console.warn('⚠️  ยังไม่มีผู้ใช้ในระบบ: ตั้ง WEB_PASSWORD ใน .env แล้วรีสตาร์ต เพื่อสร้างผู้ดูแลคนแรก');
+      return;
+    }
+    createUser({ id: 1, name: username, username, password, is_admin: true });
+    console.log(`[users] สร้างผู้ดูแลระบบ "${username}" แล้ว`);
+  }
+
+  // ระบบเวอร์ชันก่อนเก็บเจ้าของ LINE ไว้ใน settings → ผูกให้ผู้ดูแลคนแรก
+  const owner = process.env.LINE_OWNER_ID || getSetting('line_owner');
+  if (owner && !getUserByLine(owner)) {
+    const admin = db.prepare('SELECT * FROM users WHERE is_admin = 1 ORDER BY id LIMIT 1').get();
+    if (admin && !admin.line_user_id) {
+      linkLine(admin.id, owner);
+      console.log(`[users] เชื่อม LINE เดิมเข้ากับ "${admin.username}" แล้ว`);
+    }
+  }
+}
+bootstrap();
+
+// ---------- transactions (ทุกฟังก์ชันจำกัดเฉพาะข้อมูลของผู้ใช้คนนั้น) ----------
+export function addTx(userId, { type, amount, category, note = '', date, source = 'web' }) {
   const n = now();
   const info = db
     .prepare(
-      `INSERT INTO transactions (type, amount, category, note, date, created_at, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO transactions (user_id, type, amount, category, note, date, created_at, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(type, amount, category, note, date || n.date, n.stamp, source);
-  return getTx(Number(info.lastInsertRowid));
+    .run(userId, type, amount, category, note, date || n.date, n.stamp, source);
+  return getTx(userId, Number(info.lastInsertRowid));
 }
 
-export const getTx = (id) => db.prepare('SELECT * FROM transactions WHERE id = ?').get(id);
+export const getTx = (userId, id) =>
+  db.prepare('SELECT * FROM transactions WHERE id = ? AND user_id = ?').get(id, userId);
 
-export function listTx(month) {
+export function listTx(userId, month) {
   return db
-    .prepare('SELECT * FROM transactions WHERE substr(date, 1, 7) = ? ORDER BY date DESC, id DESC')
-    .all(month);
+    .prepare(
+      'SELECT * FROM transactions WHERE user_id = ? AND substr(date, 1, 7) = ? ORDER BY date DESC, id DESC'
+    )
+    .all(userId, month);
 }
 
-export function listTxByDate(date) {
-  return db.prepare('SELECT * FROM transactions WHERE date = ? ORDER BY id').all(date);
+export function listAllTx(userId) {
+  return db.prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY date, id').all(userId);
 }
 
-export function deleteTx(id) {
-  return db.prepare('DELETE FROM transactions WHERE id = ?').run(id).changes > 0;
+export function listTxByDate(userId, date) {
+  return db.prepare('SELECT * FROM transactions WHERE user_id = ? AND date = ? ORDER BY id').all(userId, date);
 }
 
-export function lastTx() {
-  return db.prepare('SELECT * FROM transactions ORDER BY id DESC LIMIT 1').get();
+export function deleteTx(userId, id) {
+  return db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
 }
 
-export function summary(month) {
+export function lastTx(userId) {
+  return db.prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(userId);
+}
+
+export function summary(userId, month) {
   const totals = db
     .prepare(
       `SELECT type, COALESCE(SUM(amount), 0) AS total FROM transactions
-       WHERE substr(date, 1, 7) = ? GROUP BY type`
+       WHERE user_id = ? AND substr(date, 1, 7) = ? GROUP BY type`
     )
-    .all(month);
+    .all(userId, month);
   const income = totals.find((t) => t.type === 'income')?.total ?? 0;
   const expense = totals.find((t) => t.type === 'expense')?.total ?? 0;
 
   const byCategory = db
     .prepare(
       `SELECT category, SUM(amount) AS total, COUNT(*) AS count FROM transactions
-       WHERE substr(date, 1, 7) = ? AND type = 'expense'
+       WHERE user_id = ? AND substr(date, 1, 7) = ? AND type = 'expense'
        GROUP BY category ORDER BY total DESC`
     )
-    .all(month);
+    .all(userId, month);
 
   const daily = db
     .prepare(
       `SELECT date, SUM(amount) AS total FROM transactions
-       WHERE substr(date, 1, 7) = ? AND type = 'expense'
+       WHERE user_id = ? AND substr(date, 1, 7) = ? AND type = 'expense'
        GROUP BY date ORDER BY date`
     )
-    .all(month);
+    .all(userId, month);
 
   return { month, income, expense, balance: income - expense, byCategory, daily };
 }
 
-export function categoriesUsed() {
-  return db.prepare('SELECT DISTINCT category FROM transactions ORDER BY category').all().map((r) => r.category);
+export function categoriesUsed(userId) {
+  return db
+    .prepare('SELECT DISTINCT category FROM transactions WHERE user_id = ? ORDER BY category')
+    .all(userId)
+    .map((r) => r.category);
 }
 
 // ---------- bills ----------
-export const listBills = () => db.prepare('SELECT * FROM bills ORDER BY due_day, name').all();
-export const getBill = (id) => db.prepare('SELECT * FROM bills WHERE id = ?').get(id);
+export const listBills = (userId) =>
+  db.prepare('SELECT * FROM bills WHERE user_id = ? ORDER BY due_day, name').all(userId);
+export const getBill = (userId, id) =>
+  db.prepare('SELECT * FROM bills WHERE id = ? AND user_id = ?').get(id, userId);
 
-export function addBill({ name, amount, due_day, category = 'บิลและที่พัก' }) {
+export function addBill(userId, { name, amount, due_day, category = 'บิลและที่พัก' }) {
   const info = db
-    .prepare('INSERT INTO bills (name, amount, due_day, category) VALUES (?, ?, ?, ?)')
-    .run(name, amount, due_day, category);
-  return getBill(Number(info.lastInsertRowid));
+    .prepare('INSERT INTO bills (user_id, name, amount, due_day, category) VALUES (?, ?, ?, ?, ?)')
+    .run(userId, name, amount, due_day, category);
+  return getBill(userId, Number(info.lastInsertRowid));
 }
 
-export function deleteBill(id) {
-  return db.prepare('DELETE FROM bills WHERE id = ?').run(id).changes > 0;
+export function deleteBill(userId, id) {
+  return db.prepare('DELETE FROM bills WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
 }
 
-export function findBillByName(name) {
+export function findBillByName(userId, name) {
   const q = name.trim().toLowerCase();
-  const bills = listBills();
+  const bills = listBills(userId);
   return (
     bills.find((b) => b.name.toLowerCase() === q) ||
     bills.find((b) => b.name.toLowerCase().includes(q) || q.includes(b.name.toLowerCase())) ||
@@ -139,9 +306,9 @@ export function findBillByName(name) {
 }
 
 /** จ่ายบิล: บันทึกเป็นรายจ่ายและทำเครื่องหมายว่าจ่ายแล้วในเดือนนี้ */
-export function payBill(bill, amount) {
+export function payBill(userId, bill, amount) {
   const n = now();
-  const tx = addTx({
+  const tx = addTx(userId, {
     type: 'expense',
     amount: amount || bill.amount,
     category: bill.category,
@@ -149,7 +316,7 @@ export function payBill(bill, amount) {
     date: n.date,
     source: 'bill',
   });
-  db.prepare('UPDATE bills SET last_paid_month = ? WHERE id = ?').run(n.month, bill.id);
+  db.prepare('UPDATE bills SET last_paid_month = ? WHERE id = ? AND user_id = ?').run(n.month, bill.id, userId);
   return tx;
 }
 

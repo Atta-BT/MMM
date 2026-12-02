@@ -1,0 +1,30 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "รีสตาร์ต money-bot",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File \"${workspaceFolder}\\windows\\restart.ps1\"; Start-Sleep 3; Get-Content \"${workspaceFolder}\\logs\\app.log\" -Tail 15 -Encoding UTF8",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "ดู log แอป",
+      "type": "shell",
+      "command": "Get-Content \"${workspaceFolder}\\logs\\app.log\" -Tail 40 -Encoding UTF8",
+      "problemMatcher": []
+    },
+    {
+      "label": "ดู log Caddy",
+      "type": "shell",
+      "command": "Get-Content \"${workspaceFolder}\\logs\\caddy.log\" -Tail 20",
+      "problemMatcher": []
+    },
+    {
+      "label": "สำรองข้อมูล",
+      "type": "shell",
+      "command": "& \"${workspaceFolder}\\windows\\backup.bat\"; Get-Content \"${workspaceFolder}\\logs\\backup.log\" -Tail 3 -Encoding UTF8",
+      "problemMatcher": []
+    }
+  ]
+}

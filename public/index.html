@@ -73,6 +73,17 @@
   .empty { color: var(--muted); text-align: center; padding: 16px 0; }
   .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   a { color: var(--accent); }
+  .who { color: var(--muted); font-size: 14px; margin-left: 8px; font-weight: 400; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  code { background: var(--line); padding: 1px 6px; border-radius: 6px; font-size: 14px; letter-spacing: 1px; }
+  .user { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px dashed var(--line); flex-wrap: wrap; }
+  .user .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .user .actions button { padding: 4px 10px; font-size: 13px; }
+  .form-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+  .form-row input[type=text], .form-row input[type=password] { flex: 1 1 140px; min-width: 0; }
+  .notice { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 14px; white-space: pre-line; }
+  [hidden] { display: none !important; }
   @media (max-width: 640px) {
     .stats { grid-template-columns: 1fr; }
     .grid2 { grid-template-columns: 1fr; }
@@ -83,7 +94,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>💰 เงินของฉัน</h1>
+    <h1>💰 เงินของฉัน<span class="who" id="who"></span></h1>
     <div class="month">
       <button id="prev" aria-label="เดือนก่อน">‹</button>
       <span id="monthLabel"></span>
@@ -139,6 +150,32 @@
       <a id="exportLink" href="#">ดาวน์โหลด CSV</a>
     </div>
     <div id="txList"></div>
+  </section>
+
+  <section class="card">
+    <h2>👤 บัญชีของฉัน</h2>
+    <div id="lineStatus"></div>
+    <form class="form-row" id="pwForm">
+      <input type="password" id="pwCurrent" placeholder="รหัสผ่านเดิม" autocomplete="current-password" required>
+      <input type="password" id="pwNew" placeholder="รหัสผ่านใหม่ (8 ตัวขึ้นไป)" autocomplete="new-password" minlength="8" required>
+      <button type="submit">เปลี่ยนรหัสผ่าน</button>
+    </form>
+    <div class="msg" id="pwMsg"></div>
+  </section>
+
+  <section class="card" id="adminCard" hidden>
+    <h2>👥 จัดการผู้ใช้</h2>
+    <div class="hint" style="margin-top:0">ผู้ใช้แต่ละคนเห็นเฉพาะข้อมูลของตัวเอง</div>
+    <div id="users"></div>
+    <form class="form-row" id="userForm">
+      <input type="text" id="uName" placeholder="ชื่อที่แสดง เช่น แม่" required>
+      <input type="text" id="uUsername" placeholder="ชื่อผู้ใช้ (a-z, 0-9)" pattern="[a-zA-Z0-9_.\-]{3,32}" required>
+      <input type="text" id="uPassword" placeholder="รหัสผ่าน" minlength="8" required>
+      <button type="button" id="genPw">สุ่มรหัส</button>
+      <label class="small"><input type="checkbox" id="uAdmin"> ผู้ดูแล</label>
+      <button class="primary" type="submit">+ เพิ่มผู้ใช้</button>
+    </form>
+    <div class="notice" id="userNotice" hidden></div>
   </section>
 </div>
 
@@ -324,10 +361,118 @@ document.addEventListener('click', async (ev) => {
       if (!confirm('ลบบิลนี้? (รายการที่จ่ายไปแล้วจะยังอยู่)')) return;
       await api(`/api/bills/${t.dataset.delbill}`, { method: 'DELETE' });
       load();
+    } else if ('unlinkme' in t.dataset) {
+      if (!confirm('ยกเลิกการเชื่อม LINE? (จดผ่าน LINE ไม่ได้จนกว่าจะเชื่อมใหม่)')) return;
+      me = await api('/api/me/line', { method: 'DELETE' });
+      renderAccount();
+    } else if (t.dataset.resetpw) {
+      const pw = prompt('ตั้งรหัสผ่านใหม่ให้ผู้ใช้นี้ (8 ตัวขึ้นไป)', randomPassword());
+      if (pw === null) return;
+      await api(`/api/users/${t.dataset.resetpw}/password`, { method: 'POST', body: JSON.stringify({ password: pw }) });
+      alert('เปลี่ยนรหัสผ่านแล้ว: ' + pw);
+    } else if (t.dataset.newcode) {
+      await api(`/api/users/${t.dataset.newcode}/link-code`, { method: 'POST' });
+      loadUsers();
+    } else if (t.dataset.unlink) {
+      if (!confirm('ยกเลิกการเชื่อม LINE ของผู้ใช้นี้?')) return;
+      await api(`/api/users/${t.dataset.unlink}/line`, { method: 'DELETE' });
+      if (Number(t.dataset.unlink) === me.id) { me = await api('/api/me'); renderAccount(); }
+      loadUsers();
+    } else if (t.dataset.deluser) {
+      if (!confirm(`ลบผู้ใช้ "${t.dataset.name}"?\n\nรายการและบิลทั้งหมดของเขาจะถูกลบด้วย และกู้คืนไม่ได้`)) return;
+      await api(`/api/users/${t.dataset.deluser}`, { method: 'DELETE' });
+      loadUsers();
     }
   } catch (e) { alert(e.message); }
 });
 
+// ---------- บัญชีและผู้ใช้ ----------
+let me = null;
+
+function randomPassword() {
+  const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const buf = crypto.getRandomValues(new Uint32Array(10));
+  return Array.from(buf, (n) => chars[n % chars.length]).join('');
+}
+
+function renderAccount() {
+  $('#who').textContent = `👤 ${me.name}`;
+  $('#lineStatus').innerHTML = me.line_linked
+    ? `✅ เชื่อม LINE แล้ว <button class="ghost" data-unlinkme>ยกเลิกการเชื่อม</button>`
+    : `ยังไม่ได้เชื่อม LINE: เพิ่มเพื่อนบอทใน LINE แล้วพิมพ์ <code>เชื่อม ${esc(me.link_code)}</code>`;
+}
+
+async function loadUsers() {
+  const users = await api('/api/users');
+  $('#users').innerHTML = users.map((u) => `
+    <div class="user">
+      <div>
+        <b>${esc(u.name)}</b> <span class="muted small">@${esc(u.username)}${u.is_admin ? ' · ผู้ดูแล' : ''}${u.id === me.id ? ' · คุณ' : ''}</span>
+        <div class="muted small">${u.line_linked ? '✅ เชื่อม LINE แล้ว' : `ยังไม่เชื่อม LINE · รหัสเชื่อม <code>${esc(u.link_code)}</code>`}</div>
+      </div>
+      <div class="actions">
+        <button data-resetpw="${u.id}">ตั้งรหัสใหม่</button>
+        ${u.line_linked ? `<button data-unlink="${u.id}">ยกเลิก LINE</button>` : `<button data-newcode="${u.id}">เปลี่ยนรหัสเชื่อม</button>`}
+        ${u.id !== me.id ? `<button class="ghost" data-deluser="${u.id}" data-name="${esc(u.name)}" title="ลบผู้ใช้">✕</button>` : ''}
+      </div>
+    </div>`).join('');
+}
+
+async function loadMe() {
+  me = await api('/api/me');
+  renderAccount();
+  if (me.is_admin) {
+    $('#adminCard').hidden = false;
+    loadUsers();
+  }
+}
+
+$('#pwForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const msg = $('#pwMsg');
+  try {
+    await api('/api/me/password', {
+      method: 'POST',
+      body: JSON.stringify({ current: $('#pwCurrent').value, password: $('#pwNew').value }),
+    });
+    ev.target.reset();
+    msg.className = 'msg ok';
+    msg.textContent = 'เปลี่ยนรหัสผ่านแล้ว เบราว์เซอร์จะถามรหัสใหม่ในครั้งถัดไป';
+  } catch (e) {
+    msg.className = 'msg err';
+    msg.textContent = e.message;
+  }
+};
+
+$('#genPw').onclick = () => { $('#uPassword').value = randomPassword(); };
+
+$('#userForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const password = $('#uPassword').value;
+  try {
+    const u = await api('/api/users', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: $('#uName').value,
+        username: $('#uUsername').value,
+        password,
+        is_admin: $('#uAdmin').checked,
+      }),
+    });
+    ev.target.reset();
+    const notice = $('#userNotice');
+    notice.hidden = false;
+    notice.textContent =
+      `สร้างผู้ใช้ "${u.name}" แล้ว ส่งข้อมูลนี้ให้เขา:\n\n` +
+      `หน้าเว็บ: ${location.origin}\n` +
+      `ชื่อผู้ใช้: ${u.username}\n` +
+      `รหัสผ่าน: ${password}\n\n` +
+      `เชื่อม LINE: เพิ่มเพื่อนบอท แล้วพิมพ์ "เชื่อม ${u.link_code}"`;
+    loadUsers();
+  } catch (e) { alert(e.message); }
+};
+
+loadMe().catch((e) => console.error(e));
 load();
 </script>
 </body>

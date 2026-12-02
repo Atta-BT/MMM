@@ -9,8 +9,6 @@ import { verifySignature, handleWebhook, startReminders } from './bot.js';
 import { now } from './time.js';
 
 const PORT = Number(process.env.PORT || 3000);
-const WEB_USER = process.env.WEB_USER || 'admin';
-const WEB_PASSWORD = process.env.WEB_PASSWORD || '';
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
 // ---------- helpers ----------
@@ -45,12 +43,6 @@ async function readJson(req) {
   try { return JSON.parse(raw.toString('utf8') || '{}'); } catch { return {}; }
 }
 
-function safeEqual(a, b) {
-  const ha = crypto.createHash('sha256').update(String(a)).digest();
-  const hb = crypto.createHash('sha256').update(String(b)).digest();
-  return crypto.timingSafeEqual(ha, hb);
-}
-
 // กันเดารหัสผ่าน: ผิดเกิน 10 ครั้งใน 15 นาที → บล็อกชั่วคราว
 const failed = new Map();
 function clientIp(req) {
@@ -68,15 +60,32 @@ function recordFail(ip) {
   else f.count++;
 }
 
-function checkAuth(req) {
+// ล็อกอินแบบ Basic Auth ด้วยชื่อผู้ใช้/รหัสผ่านของแต่ละคน
+// จำผลตรวจไว้ 10 นาที จะได้ไม่ต้องคำนวณรหัสผ่านซ้ำทุกคำขอ
+// (ถ้าเปลี่ยนรหัสหรือลบผู้ใช้ ค่าที่จำไว้จะใช้ไม่ได้ทันที)
+const authCache = new Map();
+function authenticate(req) {
   const h = req.headers.authorization || '';
-  if (!h.startsWith('Basic ')) return false;
+  if (!h.startsWith('Basic ')) return null;
+  const key = crypto.createHash('sha256').update(h).digest('hex');
+
+  const cached = authCache.get(key);
+  if (cached && cached.exp > Date.now()) {
+    const u = repo.getUser(cached.userId);
+    if (u && u.password_hash === cached.hash) return u;
+  }
+  authCache.delete(key);
+
   const decoded = Buffer.from(h.slice(6), 'base64').toString('utf8');
   const i = decoded.indexOf(':');
-  if (i < 0) return false;
-  const okUser = safeEqual(decoded.slice(0, i), WEB_USER);
-  const okPass = safeEqual(decoded.slice(i + 1), WEB_PASSWORD);
-  return okUser && okPass;
+  if (i < 0) return null;
+  const user = repo.getUserByUsername(decoded.slice(0, i));
+  const ok = repo.verifyPassword(decoded.slice(i + 1), user?.password_hash);
+  if (!user || !ok) return null;
+
+  if (authCache.size > 1000) authCache.clear();
+  authCache.set(key, { userId: user.id, hash: user.password_hash, exp: Date.now() + 10 * 60 * 1000 });
+  return user;
 }
 
 function validTx(b) {
@@ -86,6 +95,10 @@ function validTx(b) {
   if (!b.category || String(b.category).length > 50) return 'ต้องระบุหมวด';
   if (b.date && !DATE_RE.test(b.date)) return 'วันที่ไม่ถูกต้อง';
   return null;
+}
+
+function validPassword(p) {
+  return typeof p === 'string' && p.length >= 8 && p.length <= 200;
 }
 
 function csvEscape(v) {
@@ -101,7 +114,7 @@ async function route(req, res) {
 
   if (p === '/health') return send(res, 200, 'ok');
 
-  // LINE webhook (ไม่ต้องใช้รหัสผ่าน แต่ต้องมีลายเซ็นถูกต้อง)
+  // LINE webhook (ไม่ต้องล็อกอิน แต่ต้องมีลายเซ็นถูกต้อง)
   if (p === '/webhook' && method === 'POST') {
     const raw = await readBody(req);
     if (!verifySignature(raw, req.headers['x-line-signature'])) return send(res, 401, 'invalid signature');
@@ -112,14 +125,18 @@ async function route(req, res) {
     return;
   }
 
-  // ทุกอย่างที่เหลือต้องล็อกอิน
-  if (!WEB_PASSWORD) return send(res, 503, 'กรุณาตั้งค่า WEB_PASSWORD ในไฟล์ .env ก่อนใช้หน้าเว็บ');
+  // ---------- ทุกอย่างที่เหลือต้องล็อกอิน ----------
+  if (!repo.listUsers().length) {
+    return send(res, 503, 'ยังไม่มีผู้ใช้ในระบบ: ตั้งค่า WEB_PASSWORD ในไฟล์ .env แล้วรีสตาร์ต');
+  }
   const ip = clientIp(req);
   if (isBlocked(ip)) return send(res, 429, 'ลองผิดหลายครั้งเกินไป รอ 15 นาทีแล้วลองใหม่');
-  if (!checkAuth(req)) {
+  const user = authenticate(req);
+  if (!user) {
     if (req.headers.authorization) recordFail(ip);
     return send(res, 401, 'ต้องล็อกอิน', { 'WWW-Authenticate': 'Basic realm="money", charset="UTF-8"' });
   }
+  const uid = user.id;
 
   if (method === 'GET' && (p === '/' || p === '/index.html')) {
     const html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'));
@@ -129,18 +146,88 @@ async function route(req, res) {
 
   if (!p.startsWith('/api/')) return send(res, 404, 'not found');
 
+  // ---------- บัญชีของฉัน ----------
+  if (p === '/api/me' && method === 'GET') return send(res, 200, repo.publicUser(user));
+
+  if (p === '/api/me/password' && method === 'POST') {
+    const b = await readJson(req);
+    if (!repo.verifyPassword(b.current, user.password_hash)) return send(res, 400, { error: 'รหัสผ่านเดิมไม่ถูกต้อง' });
+    if (!validPassword(b.password)) return send(res, 400, { error: 'รหัสผ่านใหม่ต้องยาวอย่างน้อย 8 ตัว' });
+    repo.setPassword(uid, b.password);
+    return send(res, 200, { ok: true });
+  }
+
+  if (p === '/api/me/link-code' && method === 'POST') {
+    if (user.line_user_id) return send(res, 400, { error: 'เชื่อม LINE อยู่แล้ว' });
+    return send(res, 200, { link_code: repo.newLinkCode(uid) });
+  }
+
+  if (p === '/api/me/line' && method === 'DELETE') {
+    repo.unlinkLine(uid);
+    return send(res, 200, repo.publicUser(repo.getUser(uid)));
+  }
+
+  // ---------- จัดการผู้ใช้ (เฉพาะผู้ดูแล) ----------
+  if (p === '/api/users' || p.startsWith('/api/users/')) {
+    if (!user.is_admin) return send(res, 403, { error: 'เฉพาะผู้ดูแลระบบ' });
+
+    if (p === '/api/users' && method === 'GET') return send(res, 200, repo.listUsers().map(repo.publicUser));
+
+    if (p === '/api/users' && method === 'POST') {
+      const b = await readJson(req);
+      const username = String(b.username || '').trim();
+      const name = String(b.name || '').trim() || username;
+      if (!repo.USERNAME_RE.test(username)) {
+        return send(res, 400, { error: 'ชื่อผู้ใช้ต้องเป็น a-z, 0-9, _ . - ยาว 3–32 ตัว' });
+      }
+      if (name.length > 50) return send(res, 400, { error: 'ชื่อยาวเกินไป' });
+      if (!validPassword(b.password)) return send(res, 400, { error: 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว' });
+      if (repo.getUserByUsername(username)) return send(res, 400, { error: 'ชื่อผู้ใช้นี้มีแล้ว' });
+      const u = repo.createUser({ name, username, password: b.password, is_admin: !!b.is_admin });
+      return send(res, 201, repo.publicUser(u));
+    }
+
+    const m = p.match(/^\/api\/users\/(\d+)(?:\/(password|link-code|line))?$/);
+    if (!m) return send(res, 404, { error: 'not found' });
+    const target = repo.getUser(Number(m[1]));
+    if (!target) return send(res, 404, { error: 'ไม่พบผู้ใช้' });
+    const action = m[2];
+
+    if (!action && method === 'DELETE') {
+      if (target.id === uid) return send(res, 400, { error: 'ลบบัญชีตัวเองไม่ได้' });
+      if (target.is_admin && repo.countAdmins() <= 1) return send(res, 400, { error: 'ต้องมีผู้ดูแลอย่างน้อย 1 คน' });
+      repo.deleteUser(target.id);
+      return send(res, 200, { ok: true });
+    }
+    if (action === 'password' && method === 'POST') {
+      const b = await readJson(req);
+      if (!validPassword(b.password)) return send(res, 400, { error: 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว' });
+      repo.setPassword(target.id, b.password);
+      return send(res, 200, { ok: true });
+    }
+    if (action === 'link-code' && method === 'POST') {
+      if (target.line_user_id) return send(res, 400, { error: 'ผู้ใช้นี้เชื่อม LINE อยู่แล้ว' });
+      return send(res, 200, { link_code: repo.newLinkCode(target.id) });
+    }
+    if (action === 'line' && method === 'DELETE') {
+      repo.unlinkLine(target.id);
+      return send(res, 200, repo.publicUser(repo.getUser(target.id)));
+    }
+    return send(res, 404, { error: 'not found' });
+  }
+
+  // ---------- ข้อมูลการเงิน (ของผู้ใช้ที่ล็อกอินเท่านั้น) ----------
   const month = url.searchParams.get('month') || now().month;
   if (!MONTH_RE.test(month)) return send(res, 400, { error: 'month ต้องเป็น YYYY-MM' });
 
-  // --- transactions ---
-  if (p === '/api/summary' && method === 'GET') return send(res, 200, repo.summary(month));
-  if (p === '/api/transactions' && method === 'GET') return send(res, 200, repo.listTx(month));
+  if (p === '/api/summary' && method === 'GET') return send(res, 200, repo.summary(uid, month));
+  if (p === '/api/transactions' && method === 'GET') return send(res, 200, repo.listTx(uid, month));
 
   if (p === '/api/transactions' && method === 'POST') {
     const b = await readJson(req);
     const err = validTx(b);
     if (err) return send(res, 400, { error: err });
-    const tx = repo.addTx({
+    const tx = repo.addTx(uid, {
       type: b.type,
       amount: Math.round(Number(b.amount) * 100) / 100,
       category: String(b.category).trim(),
@@ -157,24 +244,25 @@ async function route(req, res) {
     const e = parseEntry(b.text);
     if (!e) return send(res, 400, { error: 'อ่านไม่ออก ลองพิมพ์ เช่น "ข้าว 60"' });
     const date = b.date && DATE_RE.test(b.date) ? b.date : now(e.dateOffset).date;
-    return send(res, 201, repo.addTx({ ...e, date, source: 'web' }));
+    return send(res, 201, repo.addTx(uid, { ...e, date, source: 'web' }));
   }
 
   let m = p.match(/^\/api\/transactions\/(\d+)$/);
   if (m && method === 'DELETE') {
-    return repo.deleteTx(Number(m[1])) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'ไม่พบรายการ' });
+    return repo.deleteTx(uid, Number(m[1])) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'ไม่พบรายการ' });
   }
 
   if (p === '/api/categories' && method === 'GET') {
-    const set = new Set([...ALL_CATEGORIES, ...repo.categoriesUsed()]);
+    const set = new Set([...ALL_CATEGORIES, ...repo.categoriesUsed(uid)]);
     return send(res, 200, [...set]);
   }
 
   if (p === '/api/export.csv' && method === 'GET') {
-    const rows = url.searchParams.get('month') ? repo.listTx(month) : repo.db.prepare('SELECT * FROM transactions ORDER BY date, id').all();
+    const byMonth = !!url.searchParams.get('month');
+    const rows = byMonth ? repo.listTx(uid, month) : repo.listAllTx(uid);
     const header = 'date,type,amount,category,note,source';
     const lines = rows.map((r) => [r.date, r.type, r.amount, r.category, r.note, r.source].map(csvEscape).join(','));
-    const name = url.searchParams.get('month') ? `money-${month}.csv` : 'money-all.csv';
+    const name = byMonth ? `money-${month}.csv` : 'money-all.csv';
     res.writeHead(200, {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="${name}"`,
@@ -185,7 +273,7 @@ async function route(req, res) {
   // --- bills ---
   if (p === '/api/bills' && method === 'GET') {
     const n = now();
-    return send(res, 200, repo.listBills().map((b) => repo.billStatus(b, n)));
+    return send(res, 200, repo.listBills(uid).map((b) => repo.billStatus(b, n)));
   }
 
   if (p === '/api/bills' && method === 'POST') {
@@ -195,7 +283,7 @@ async function route(req, res) {
     if (!b.name || String(b.name).length > 50) return send(res, 400, { error: 'ต้องใส่ชื่อบิล' });
     if (!Number.isFinite(amount) || amount <= 0) return send(res, 400, { error: 'จำนวนเงินไม่ถูกต้อง' });
     if (!Number.isInteger(day) || day < 1 || day > 31) return send(res, 400, { error: 'วันที่ต้องเป็น 1–31' });
-    const bill = repo.addBill({
+    const bill = repo.addBill(uid, {
       name: String(b.name).trim(),
       amount,
       due_day: day,
@@ -206,16 +294,16 @@ async function route(req, res) {
 
   m = p.match(/^\/api\/bills\/(\d+)(\/pay)?$/);
   if (m) {
-    const bill = repo.getBill(Number(m[1]));
+    const bill = repo.getBill(uid, Number(m[1]));
     if (!bill) return send(res, 404, { error: 'ไม่พบบิล' });
     if (m[2] && method === 'POST') {
       const b = await readJson(req);
       const amount = b.amount ? Number(b.amount) : undefined;
       if (amount !== undefined && (!Number.isFinite(amount) || amount <= 0)) return send(res, 400, { error: 'จำนวนเงินไม่ถูกต้อง' });
-      return send(res, 201, repo.payBill(bill, amount));
+      return send(res, 201, repo.payBill(uid, bill, amount));
     }
     if (!m[2] && method === 'DELETE') {
-      repo.deleteBill(bill.id);
+      repo.deleteBill(uid, bill.id);
       return send(res, 200, { ok: true });
     }
   }
@@ -231,8 +319,7 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`💰 money-bot พร้อมแล้วที่พอร์ต ${PORT}`);
-  if (!WEB_PASSWORD) console.warn('⚠️  ยังไม่ได้ตั้ง WEB_PASSWORD — หน้าเว็บจะยังใช้ไม่ได้');
+  console.log(`💰 money-bot พร้อมแล้วที่พอร์ต ${PORT} (ผู้ใช้ ${repo.listUsers().length} คน)`);
   if (!process.env.LINE_CHANNEL_SECRET) console.warn('⚠️  ยังไม่ได้ตั้ง LINE_CHANNEL_SECRET — LINE bot จะยังใช้ไม่ได้');
   startReminders();
 });

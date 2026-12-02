@@ -42,4 +42,57 @@
 {"level":"info","ts":1796181779.3143215,"logger":"http.acme_client","msg":"successfully downloaded available certificate chains","count":3,"first_url":"https://acme-v02.api.letsencrypt.org/acme/cert/06995b5c8ac919143128b9cdf20cbe16cff4"}
 {"level":"info","ts":1796181779.3385203,"logger":"tls.obtain","msg":"certificate obtained successfully","identifier":"168-222-28-132.sslip.io","issuer":"acme-v02.api.letsencrypt.org-directory"}
 {"level":"info","ts":1796181779.3385203,"logger":"tls.obtain","msg":"releasing lock","identifier":"168-222-28-132.sslip.io"}
-^C
+^C{"level":"info","ts":1796183049.7521899,"msg":"maxprocs: Leaving GOMAXPROCS=2: CPU quota undefined"}
+{"level":"info","ts":1796183049.7521899,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":5797700812,"previous":9223372036854775807}
+{"level":"info","ts":1796183049.7521899,"msg":"using config from file","file":"Caddyfile"}
+{"level":"info","ts":1796183049.7521899,"msg":"adapted config to JSON","adapter":"caddyfile"}
+{"level":"info","ts":1796183049.7955985,"logger":"admin","msg":"admin endpoint started","address":"localhost:2019","enforce_origin":false,"origins":["//localhost:2019","//[::1]:2019","//127.0.0.1:2019"]}
+{"level":"info","ts":1796183049.7961135,"logger":"http.auto_https","msg":"server is listening only on the HTTPS port but has no TLS connection policies; adding one to enable TLS","server_name":"srv0","https_port":443}
+{"level":"info","ts":1796183049.7961135,"logger":"http.auto_https","msg":"enabling automatic HTTP->HTTPS redirects","server_name":"srv0"}
+{"level":"info","ts":1796183049.7999017,"logger":"http","msg":"enabling HTTP/3 listener","addr":":443"}
+{"level":"info","ts":1796183049.800439,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1","h2","h3"]}
+{"level":"warn","ts":1796183049.800439,"logger":"http","msg":"HTTP/2 skipped because it requires TLS","network":"tcp","addr":":80"}
+{"level":"warn","ts":1796183049.800439,"logger":"http","msg":"HTTP/3 skipped because it requires TLS","network":"tcp","addr":":80"}
+{"level":"info","ts":1796183049.800439,"logger":"http.log","msg":"server running","name":"remaining_auto_https_redirects","protocols":["h1","h2","h3"]}
+{"level":"info","ts":1796183049.800439,"logger":"http","msg":"enabling automatic TLS certificate management","domains":["168-222-28-132.sslip.io"]}
+{"level":"info","ts":1796183049.800439,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x3224d7550400"}
+{"level":"info","ts":1796183049.8097224,"msg":"autosaved config (load with --resume flag)","file":"C:\\Windows\\system32\\config\\systemprofile\\AppData\\Roaming\\Caddy\\autosave.json"}
+{"level":"info","ts":1796183049.8097224,"msg":"serving initial configuration"}
+{"level":"info","ts":1796183049.8304315,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:C:\\Windows\\system32\\config\\systemprofile\\AppData\\Roaming\\Caddy","instance":"e0dbfc49-f944-4857-981b-3e305169e82c","try_again":1796269449.8304315,"try_again_in":86400}
+{"level":"info","ts":1796183049.8304315,"logger":"tls","msg":"finished cleaning storage units"}
+^C{"level":"info","ts":1796185990.050958,"msg":"maxprocs: Leaving GOMAXPROCS=2: CPU quota undefined"}
+{"level":"info","ts":1796185990.050958,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":5797700812,"previous":9223372036854775807}
+{"level":"info","ts":1796185990.0514688,"msg":"using config from file","file":"Caddyfile"}
+{"level":"info","ts":1796185990.0514688,"msg":"adapted config to JSON","adapter":"caddyfile"}
+{"level":"info","ts":1796185990.0717585,"logger":"admin","msg":"admin endpoint started","address":"localhost:2019","enforce_origin":false,"origins":["//localhost:2019","//[::1]:2019","//127.0.0.1:2019"]}
+{"level":"info","ts":1796185990.072292,"logger":"http.auto_https","msg":"server is listening only on the HTTPS port but has no TLS connection policies; adding one to enable TLS","server_name":"srv0","https_port":443}
+{"level":"info","ts":1796185990.072292,"logger":"http.auto_https","msg":"enabling automatic HTTP->HTTPS redirects","server_name":"srv0"}
+{"level":"info","ts":1796185990.0732918,"logger":"http","msg":"enabling HTTP/3 listener","addr":":443"}
+{"level":"info","ts":1796185990.074291,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1","h2","h3"]}
+{"level":"warn","ts":1796185990.075291,"logger":"http","msg":"HTTP/2 skipped because it requires TLS","network":"tcp","addr":":80"}
+{"level":"warn","ts":1796185990.075291,"logger":"http","msg":"HTTP/3 skipped because it requires TLS","network":"tcp","addr":":80"}
+{"level":"info","ts":1796185990.075291,"logger":"http.log","msg":"server running","name":"remaining_auto_https_redirects","protocols":["h1","h2","h3"]}
+{"level":"info","ts":1796185990.075291,"logger":"http","msg":"enabling automatic TLS certificate management","domains":["168-222-28-132.sslip.io"]}
+{"level":"info","ts":1796185990.0769956,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x90114e48b00"}
+{"level":"info","ts":1796185990.0804477,"msg":"autosaved config (load with --resume flag)","file":"C:\\Windows\\system32\\config\\systemprofile\\AppData\\Roaming\\Caddy\\autosave.json"}
+{"level":"info","ts":1796185990.0804477,"msg":"serving initial configuration"}
+{"level":"info","ts":1796185990.099326,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:C:\\Windows\\system32\\config\\systemprofile\\AppData\\Roaming\\Caddy","instance":"e0dbfc49-f944-4857-981b-3e305169e82c","try_again":1796272390.099326,"try_again_in":86400}
+{"level":"info","ts":1796185990.1033132,"logger":"tls","msg":"finished cleaning storage units"}
+{"level":"info","ts":1796186511.4595082,"msg":"maxprocs: Leaving GOMAXPROCS=2: CPU quota undefined"}
+{"level":"info","ts":1796186511.4600384,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":5797700812,"previous":9223372036854775807}
+{"level":"info","ts":1796186511.4600384,"msg":"using config from file","file":"Caddyfile"}
+{"level":"info","ts":1796186511.4600384,"msg":"adapted config to JSON","adapter":"caddyfile"}
+{"level":"info","ts":1796186511.4852078,"logger":"admin","msg":"admin endpoint started","address":"localhost:2019","enforce_origin":false,"origins":["//localhost:2019","//[::1]:2019","//127.0.0.1:2019"]}
+{"level":"info","ts":1796186511.4862072,"logger":"http.auto_https","msg":"server is listening only on the HTTPS port but has no TLS connection policies; adding one to enable TLS","server_name":"srv0","https_port":443}
+{"level":"info","ts":1796186511.4862072,"logger":"http.auto_https","msg":"enabling automatic HTTP->HTTPS redirects","server_name":"srv0"}
+{"level":"info","ts":1796186511.4980385,"logger":"http","msg":"enabling HTTP/3 listener","addr":":443"}
+{"level":"info","ts":1796186511.5020375,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1","h2","h3"]}
+{"level":"warn","ts":1796186511.5020375,"logger":"http","msg":"HTTP/2 skipped because it requires TLS","network":"tcp","addr":":80"}
+{"level":"warn","ts":1796186511.5020375,"logger":"http","msg":"HTTP/3 skipped because it requires TLS","network":"tcp","addr":":80"}
+{"level":"info","ts":1796186511.5020375,"logger":"http.log","msg":"server running","name":"remaining_auto_https_redirects","protocols":["h1","h2","h3"]}
+{"level":"info","ts":1796186511.5020375,"logger":"http","msg":"enabling automatic TLS certificate management","domains":["168-222-28-132.sslip.io"]}
+{"level":"info","ts":1796186511.5060387,"msg":"autosaved config (load with --resume flag)","file":"C:\\Windows\\system32\\config\\systemprofile\\AppData\\Roaming\\Caddy\\autosave.json"}
+{"level":"info","ts":1796186511.5060387,"msg":"serving initial configuration"}
+{"level":"info","ts":1796186511.507786,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x90851f2ab00"}
+{"level":"info","ts":1796186511.5353968,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:C:\\Windows\\system32\\config\\systemprofile\\AppData\\Roaming\\Caddy","instance":"e0dbfc49-f944-4857-981b-3e305169e82c","try_again":1796272911.5353968,"try_again_in":86400}
+{"level":"info","ts":1796186511.5673366,"logger":"tls","msg":"finished cleaning storage units"}
