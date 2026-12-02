@@ -44,10 +44,11 @@
 - ย้ายไป `src/categories.js` แล้วให้หน้าเว็บดึงผ่าน `GET /api/categories` (คืน `[{name, icon, type}]`)
 - เป็นฐานของข้อ 1.4 (หมวดของผู้ใช้เอง)
 
-### [ ] 0.4 กันบันทึกซ้ำจาก LINE webhook
+### [x] 0.4 กันบันทึกซ้ำจาก LINE webhook
 - LINE อาจส่ง event ซ้ำ (`deliveryContext.isRedelivery = true`) และทุก event มี `webhookEventId`
 - เก็บ `webhookEventId` ที่ประมวลผลแล้วในตาราง `processed_events` (ลบรายการเก่ากว่า 7 วันทิ้ง) ถ้าเจอซ้ำให้ข้าม
 - **เสร็จเมื่อ:** ส่ง event เดิม 2 ครั้ง ได้รายการเดียว (มีเทสต์)
+- **หมายเหตุ (2026-12-02):** `repo.claimEvent(id)` ใน `src/db.js` จอง id ก่อนทำ (INSERT OR IGNORE) แล้ว `handleWebhook` ข้าม event ที่เคยเห็นพร้อม log `ข้าม event ซ้ำ` ลบของเก่ากว่า 7 วันอย่างมากชั่วโมงละครั้ง event ที่ไม่มี id ยังทำงานตามปกติ เทสต์ใน `test/api.test.js` และ `test/events.test.js` ลองเปิดกับสำเนาฐานข้อมูลจริงแล้ว
 
 ### [ ] 0.5 Log rotation และ log ที่อ่านง่าย
 - `src/log.js`: ฟังก์ชัน `log.info/warn/error` เขียนบรรทัดมีเวลาไทยนำหน้า เช่น `[2026-12-02 13:45:01] INFO ...`

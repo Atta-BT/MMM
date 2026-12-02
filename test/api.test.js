@@ -270,6 +270,38 @@ describe('LINE webhook', () => {
     assert.ok(!r.body.some((t) => t.amount === 999));
   });
 
+  test('LINE ส่ง event เดิมซ้ำ → บันทึกครั้งเดียว', async () => {
+    const count = async () => (await call('GET', '/api/transactions', { auth: bob })).body.length;
+    const start = await count();
+    const ev = textEvent('Ubob', 'ส้มตำ 45');
+
+    await webhook(srv.base, [ev]);
+    assert.ok(await waitFor(async () => (await count()) === start + 1));
+
+    // ส่งซ้ำแบบที่ LINE ทำ (isRedelivery) และซ้ำในคำขอเดียวกัน
+    await webhook(srv.base, [{ ...ev, deliveryContext: { isRedelivery: true } }]);
+    await webhook(srv.base, [ev, ev]);
+    await settle();
+    assert.equal(await count(), start + 1);
+    assert.match(srv.output(), /ข้าม event ซ้ำ .*\(redelivery\)/);
+  });
+
+  test('พิมพ์ข้อความเดิมสองครั้ง (คนละ event) → บันทึกสองรายการ', async () => {
+    const count = async () => (await call('GET', '/api/transactions', { auth: bob })).body.length;
+    const start = await count();
+    await webhook(srv.base, [textEvent('Ubob', 'ชานม 40')]);
+    await webhook(srv.base, [textEvent('Ubob', 'ชานม 40')]);
+    assert.ok(await waitFor(async () => (await count()) === start + 2));
+  });
+
+  test('event ที่ไม่มี webhookEventId ยังทำงานได้', async () => {
+    const count = async () => (await call('GET', '/api/transactions', { auth: bob })).body.length;
+    const start = await count();
+    const { webhookEventId, ...ev } = textEvent('Ubob', 'ขนม 20');
+    await webhook(srv.base, [ev]);
+    assert.ok(await waitFor(async () => (await count()) === start + 1));
+  });
+
   test('event จากกลุ่ม (ไม่ใช่แชตส่วนตัว) → ไม่บันทึก', async () => {
     const before = (await call('GET', '/api/transactions', { auth: bob })).body.length;
     await webhook(srv.base, [textEvent('Ubob', 'ข้าว 50', { source: { type: 'group', groupId: 'Cgroup', userId: 'Ubob' } })]);

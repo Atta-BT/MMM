@@ -62,6 +62,11 @@ export const push = (to, m) => lineApi('push', { to, messages: [toMessage(m)] })
 
 export async function handleWebhook(body) {
   for (const ev of body?.events || []) {
+    // LINE อาจส่ง event เดิมซ้ำ (redelivery) ทำแค่ครั้งแรก
+    if (!repo.claimEvent(ev?.webhookEventId)) {
+      console.log(`[line] ข้าม event ซ้ำ ${ev.webhookEventId}${ev.deliveryContext?.isRedelivery ? ' (redelivery)' : ''}`);
+      continue;
+    }
     try {
       await handleEvent(ev);
     } catch (err) {

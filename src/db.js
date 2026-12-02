@@ -50,6 +50,12 @@ CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT
 );
+
+-- event จาก LINE ที่ทำไปแล้ว (กัน LINE ส่งซ้ำแล้วบันทึกซ้ำ) เก็บไว้ 7 วัน
+CREATE TABLE IF NOT EXISTS processed_events (
+  event_id     TEXT PRIMARY KEY,
+  received_at  TEXT NOT NULL
+);
 `);
 
 // ---------- ย้ายข้อมูลจากเวอร์ชันผู้ใช้คนเดียว ----------
@@ -76,6 +82,31 @@ export function setSetting(key, value) {
   db.prepare(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
   ).run(key, String(value));
+}
+
+// ---------- event จาก LINE ----------
+const EVENT_KEEP_DAYS = 7;
+let lastEventPrune = 0;
+
+/** ลบ event ที่รับก่อนเวลา before (ค่าเริ่มต้น 7 วันก่อน) คืนจำนวนที่ลบ */
+export function pruneEvents(before = now(-EVENT_KEEP_DAYS).stamp) {
+  return db.prepare('DELETE FROM processed_events WHERE received_at < ?').run(before).changes;
+}
+
+/**
+ * จองว่ากำลังจะทำ event นี้: คืน true ถ้ายังไม่เคยเห็น, false ถ้าเคยทำไปแล้ว (ส่งซ้ำ)
+ * event ที่ไม่มี id (ระบบเก่าของ LINE) ถือว่าใหม่เสมอ
+ */
+export function claimEvent(eventId) {
+  if (!eventId) return true;
+  if (Date.now() - lastEventPrune > 60 * 60 * 1000) {
+    lastEventPrune = Date.now();
+    pruneEvents();
+  }
+  return (
+    db.prepare('INSERT OR IGNORE INTO processed_events (event_id, received_at) VALUES (?, ?)')
+      .run(String(eventId), now().stamp).changes > 0
+  );
 }
 
 // ---------- รหัสผ่าน ----------
