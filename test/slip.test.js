@@ -45,14 +45,45 @@ To MS. JANE ROE
 Amount 250.00 THB
 Fee 0.00 THB`;
 
-let parseSlip;
+// K PLUS จริงตามที่ Tesseract อ่าน (เปลี่ยนชื่อ/เลขเป็นของปลอม): psm 6 อ่านยอดตัวใหญ่ไม่ได้
+// เลขบัญชีที่ปิดไว้อ่านเป็น %, "นาย" อ่านเป็น "น่าย", เลขอ้างอิงอยู่ใต้หัวข้อ 2 บรรทัด
+const KPLUS_PSM6 = `โอนเงินสําเร็จ
+๑                                     K+
+11 พ.ย. 69 14:46 น.
+  นาย ทดลอง ใจดี
+ธ.กสิกรไทย
+ง   2%%%-%-%1234-%
+=๓ น่ายสมมติ ตัวอย่าง
+รหัสพร้อมเพย์
+%%%-%%%-5678
+จํานวน:
+ค่าธรรมเนียม:                                 4
+0.00 บาท =        =
+เลขที่รายการ:                          El
+สแกน
+016315144602APP01234 ตรวจสอบสลิป`;
+
+// psm 4 อ่านยอดได้ แต่อ่านวันที่และเลขอ้างอิงเพี้ยน
+const KPLUS_PSM4 = `โอนเงินสําเร็จ
+Tl พ.ย. 69 14:46 น.
+  นาย ทดลอง ใจดี
+=๓ น่ายสมมติ ตัวอย่าง
+จํานวน:
+60.00 บาท
+ค่าธรรมเนียม:
+0.00 บาท
+เลขที่รายการ:
+สแกน
+01631514460282501234 ตรวจสอบสลิป`;
+
+let parseSlip, mergeSlips;
 let dir, repo, bot;
 before(async () => {
   dir = tempDir();
   process.env.DATA_DIR = dir; // ต้องตั้งก่อน import db.js
   delete process.env.WEB_PASSWORD;
   delete process.env.LINE_CHANNEL_ACCESS_TOKEN;
-  ({ parseSlip } = await import('../src/slip.js'));
+  ({ parseSlip, mergeSlips } = await import('../src/slip.js'));
   repo = await import('../src/db.js');
   bot = await import('../src/bot.js');
 });
@@ -120,6 +151,27 @@ describe('parseSlip', () => {
   test('วันที่ในอนาคตหรือวันที่ไม่มีจริง → null', () => {
     assert.equal(parseSlip('5 ธ.ค. 69\nจำนวนเงิน 100.00', TODAY).date, null);
     assert.equal(parseSlip('31 ก.พ. 69\nจำนวนเงิน 100.00', TODAY).date, null);
+  });
+
+  test('K PLUS จริง (psm 6): อ่านเลขอ้างอิงใต้หัวข้อ 2 บรรทัด ชื่อที่ OCR อ่านเพี้ยน แต่ไม่มียอด', () => {
+    assert.deepEqual(parseSlip(KPLUS_PSM6, TODAY), {
+      amount: null,
+      date: '2026-11-11',
+      ref: '016315144602APP01234',
+      sender: 'นาย ทดลอง ใจดี',
+      receiver: 'นายสมมติ ตัวอย่าง',
+    });
+  });
+
+  test('K PLUS: รวมผล psm 6 กับ psm 4 → ได้ยอดจาก psm 4 แต่คงวันที่/เลขอ้างอิงของ psm 6', () => {
+    const merged = mergeSlips(parseSlip(KPLUS_PSM6, TODAY), parseSlip(KPLUS_PSM4, TODAY));
+    assert.deepEqual(merged, {
+      amount: 60,
+      date: '2026-11-11',
+      ref: '016315144602APP01234',
+      sender: 'นาย ทดลอง ใจดี',
+      receiver: 'นายสมมติ ตัวอย่าง',
+    });
   });
 
   test('ไม่ใช่สลิป → ทุกช่องเป็น null', () => {

@@ -3,7 +3,7 @@ import * as repo from './db.js';
 import { parseEntry, guessCategory, ALL_CATEGORIES, INCOME_CATEGORY, DEFAULT_CATEGORY } from './parser.js';
 import { now, prevMonth, monthLabel, fmt } from './time.js';
 import { todayBubble, summaryBubble, billsBubble } from './flex.js';
-import { ocrImage, parseSlip } from './slip.js';
+import { readSlip, parseSlip } from './slip.js';
 import { log } from './log.js';
 
 const SECRET = process.env.LINE_CHANNEL_SECRET || '';
@@ -556,10 +556,10 @@ async function handleSlipImage(user, messageId) {
   const saved = repo.findSlipTx(user.id, { image_hash: hash });
   if (saved) return slipSaved(saved);
 
-  let text;
+  let parsed;
   const started = Date.now();
   try {
-    text = await ocrImage(buf);
+    parsed = await readSlip(buf);
   } catch (err) {
     if (err.code === 'ENOENT') {
       log.error('[slip] ไม่พบโปรแกรม tesseract (ติดตั้งด้วย windows\\install-tesseract.ps1 หรือตั้ง TESSERACT_PATH)');
@@ -568,16 +568,18 @@ async function handleSlipImage(user, messageId) {
     log.error('[slip] OCR ไม่สำเร็จ:', err.message);
     return 'อ่านรูปไม่สำเร็จครับ ลองส่งใหม่อีกครั้งนะครับ';
   }
-  const msg = slipFromText(user, text, hash);
+  const msg = slipFromParsed(user, parsed, hash);
   // ไม่ log ข้อความในสลิป (มีชื่อและเลขบัญชี)
   log.info(`[slip] ${user.username} อ่านสลิปใน ${Date.now() - started} ms ${typeof msg === 'string' ? '(อ่านยอดไม่ได้/ซ้ำ)' : ''}`);
   return msg;
 }
 
 /** จากข้อความ OCR → เก็บสลิปไว้รอยืนยัน แล้วคืนข้อความพร้อมปุ่ม */
-export function slipFromText(user, ocrText, imageHash = null) {
+export const slipFromText = (user, ocrText, imageHash = null) => slipFromParsed(user, parseSlip(ocrText), imageHash);
+
+/** จากข้อมูลที่แยกแล้ว ({ amount, date, ref, receiver, sender }) → เก็บสลิปไว้รอยืนยัน */
+function slipFromParsed(user, s, imageHash) {
   const uid = user.id;
-  const s = parseSlip(ocrText);
   if (!s.amount) return SLIP_UNREADABLE;
   const saved = s.ref && repo.findSlipTx(uid, { trans_ref: s.ref });
   if (saved) return slipSaved(saved);
