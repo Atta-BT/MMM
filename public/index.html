@@ -715,7 +715,7 @@ $('#editCancel').onclick = () => $('#editDlg').close();
 const SOURCE_NAME = { web: 'หน้าเว็บ', line: 'LINE', bill: 'จ่ายบิล', slip: 'สลิป' };
 /** "จดจาก LINE · 2 ธ.ค. 15:01 · แก้ไขล่าสุด 2 ธ.ค. 15:30" (เวลาในฐานข้อมูลเป็นเวลาไทยอยู่แล้ว) */
 function editInfo(tx) {
-  const when = (stamp) => `${dayName(stamp.slice(0, 10)).replace(/^S+s/, '')} ${stamp.slice(11, 16)}`;
+  const when = (stamp) => `${dayName(stamp.slice(0, 10)).replace(/^\S+\s/, '')} ${stamp.slice(11, 16)}`;
   return [
     `จดจาก${SOURCE_NAME[tx.source] || tx.source}`,
     tx.created_at && when(tx.created_at),
