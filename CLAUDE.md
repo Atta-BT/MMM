@@ -1,0 +1,50 @@
+# CLAUDE.md — money-bot
+
+ระบบจัดการเงินส่วนตัวแบบหลายผู้ใช้ บันทึกผ่าน LINE bot และหน้าเว็บ ภาษาไทยทั้งระบบ
+
+## สภาพแวดล้อมจริง (production)
+- รันบน **Windows VPS** ที่ `C:\money-bot` ไม่ใช้ Docker (มีไฟล์ Docker ไว้สำหรับ Linux แต่ตอนนี้ไม่ได้ใช้)
+- Node.js >= 22.13 รันด้วย `node --env-file=.env src\server.js` ผ่าน Scheduled Task (`windows\run-app.bat`) ด้วยสิทธิ์ SYSTEM
+- Caddy (`windows\caddy.exe` + `windows\Caddyfile`) ทำ HTTPS แล้ว reverse proxy ไปที่ `127.0.0.1:3000`
+- URL จริง: `https://168-222-28-132.sslip.io` / LINE webhook: `/webhook`
+- ข้อมูล: `data\money.db` (SQLite, WAL) — **ห้ามลบ ห้ามแก้ตรงๆ ห้าม commit**
+- Log: `logs\app.log`, `logs\caddy.log`
+
+## คำสั่ง
+- รีสตาร์ต (ต้องใช้สิทธิ์ Admin): `powershell -ExecutionPolicy Bypass -File windows\restart.ps1` หรือ VS Code `Ctrl+Shift+B`
+- ดู log: `Get-Content logs\app.log -Tail 40 -Encoding UTF8`
+- สำรองข้อมูล: `windows\backup.bat` (เรียก `scripts\backup.js`)
+- ทดสอบแบบไม่กระทบระบบจริง: รันอีกตัวด้วย `PORT=3001`, `DATA_DIR` แยก, `REMIND_HOUR=99` (ปิดแจ้งเตือน)
+- รีเซ็ตรหัสผ่าน: `node scripts\reset-password.js <username> <password>`
+
+## โครงสร้างโค้ด
+| ไฟล์ | หน้าที่ |
+|---|---|
+| `src/server.js` | HTTP server (`node:http` ล้วน ไม่มี framework), routing, auth, REST API |
+| `src/bot.js` | LINE webhook, คำสั่งในแชต (`handleText(user, text)`), แจ้งเตือนรายวัน |
+| `src/parser.js` | แปลง "ข้าว 60" → `{type, amount, note, category, dateOffset}` และเดาหมวด (เลือก keyword ที่ยาวที่สุด) |
+| `src/db.js` | schema, migration, ฟังก์ชันเข้าถึงข้อมูลทั้งหมด, hash รหัสผ่าน (scrypt) |
+| `src/time.js` | วันเวลาตามโซน `Asia/Bangkok` (`now()`, `monthLabel()`, `fmt()`) |
+| `public/index.html` | หน้าเว็บไฟล์เดียว (HTML + CSS + vanilla JS) |
+| `scripts/` | backup, reset-password |
+| `windows/` | สคริปต์ติดตั้งและรันบน Windows |
+
+## กฎที่ต้องทำตาม
+1. **ไม่เพิ่ม npm dependency** ใช้แค่ built-in ของ Node (`node:sqlite`, `node:http`, `node:crypto`, `node:test`) ถ้าจำเป็นจริงต้องถามเจ้าของก่อน
+2. **ข้อมูลแยกรายผู้ใช้เสมอ** ทุกฟังก์ชันใน `db.js` ที่แตะ transactions/bills ต้องรับ `userId` เป็นพารามิเตอร์แรก และทุก query ต้องมี `WHERE user_id = ?` ห้ามคืนข้อมูลของคนอื่น แม้จะเป็นผู้ดูแล
+3. **Migration ต้องปลอดภัยกับข้อมูลเดิม** ห้าม DROP หรือสร้างตารางใหม่ทับ ใช้ ALTER/CREATE IF NOT EXISTS และทดสอบกับสำเนาฐานข้อมูลจริงก่อนเสมอ
+4. **วันเวลาใช้ `now()` จาก `src/time.js`** ห้ามใช้ `new Date()` ตรงๆ สำหรับวันที่ที่บันทึก (เซิร์ฟเวอร์อาจไม่ใช่เวลาไทย)
+5. **ข้อความที่ผู้ใช้เห็นเป็นภาษาไทย** สุภาพ สั้น ลงท้าย "ครับ" ได้ ใช้อีโมจิพอประมาณเหมือนของเดิม
+6. **LINE:** reply ฟรี แต่ push นับโควตารายเดือน (นับรวมทุกผู้ใช้) อย่าเพิ่ม push โดยไม่จำเป็น
+7. **ความปลอดภัย:** escape HTML ทุกครั้งที่แสดงข้อมูลผู้ใช้ (`esc()` ในหน้าเว็บ), validate input ฝั่งเซิร์ฟเวอร์, ห้าม log รหัสผ่านหรือ token
+8. **ไฟล์ .bat ต้องเป็น CRLF และไม่มีภาษาไทย** / ไฟล์ .ps1 ต้องเป็น UTF-8 with BOM
+9. แก้ทีละเรื่อง แล้ว commit ทีละเรื่อง ข้อความ commit ภาษาไทยได้
+
+## หลังแก้โค้ดทุกครั้ง
+1. `node --check` ไฟล์ที่แก้
+2. รันเทสต์ (ถ้ามี `test/`): `node --test`
+3. รีสตาร์ตแล้วดู log ว่าขึ้น `money-bot พร้อมแล้ว` และไม่มี error
+4. บอกเจ้าของว่าต้องทดสอบอะไรใน LINE หรือหน้าเว็บ
+
+## แผนงาน
+ดู `PLAN.md`

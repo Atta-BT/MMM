@@ -2,13 +2,14 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f6fde">
 <title>เงินของฉัน</title>
 <style>
   :root {
-    --bg: #f6f7f9; --card: #ffffff; --text: #1d232b; --muted: #6b7480; --line: #e5e8ec;
+    --bg: #f3f5f8; --card: #ffffff; --text: #1d232b; --muted: #6b7480; --line: #e5e8ec;
     --accent: #2f6fde; --income: #1f8a5b; --expense: #d0453f; --warn: #c98a00;
-    --bar: #2f6fde; --radius: 14px;
+    --bar: #2f6fde; --radius: 16px;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -16,17 +17,14 @@
       --accent: #6b9cff; --income: #4cc38a; --expense: #ff7a72; --warn: #f0b43c; --bar: #6b9cff;
     }
   }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.5 -apple-system, "Segoe UI", "Noto Sans Thai", "Sarabun", Tahoma, sans-serif;
   }
-  .wrap { max-width: 880px; margin: 0 auto; padding: 16px; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 16px; flex-wrap: wrap; }
-  h1 { font-size: 22px; margin: 0; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 12px 16px 32px; }
+  h1 { font-size: 20px; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   h2 { font-size: 16px; margin: 0 0 12px; }
-  .month { display: flex; align-items: center; gap: 6px; }
-  .month span { min-width: 130px; text-align: center; font-weight: 600; }
   button, input, select {
     font: inherit; color: inherit; border: 1px solid var(--line); background: var(--card);
     border-radius: 10px; padding: 8px 12px;
@@ -35,11 +33,56 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   button.ghost { border: none; background: transparent; color: var(--muted); padding: 4px 8px; }
   button.ghost:hover { color: var(--expense); }
+  button.ghost.edit:hover { color: var(--accent); }
+  a { color: var(--accent); }
+  [hidden] { display: none !important; }
+
+  /* ---------- แถบบน ---------- */
+  .topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px;
+    background: var(--bg); padding: 8px 0 10px; margin-bottom: 4px; }
+  .back { border: none; background: var(--card); width: 40px; height: 40px; padding: 0; border-radius: 12px;
+    font-size: 24px; line-height: 1; box-shadow: 0 1px 2px rgba(0,0,0,.06); flex: none; }
+  .who { color: var(--muted); font-size: 14px; white-space: nowrap; }
+  .month { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 0 12px; }
+  .month span { min-width: 140px; text-align: center; font-weight: 600; }
+  .month button { width: 40px; padding: 6px 0; }
+
+  /* ---------- หน้าแรก: การ์ดยอดเงิน + เมนูแบบการ์ด ---------- */
+  .hero { border-radius: 20px; padding: 18px 20px; color: #fff; margin-bottom: 16px;
+    background: linear-gradient(135deg, #2f6fde 0%, #5b4fd6 100%); box-shadow: 0 6px 20px rgba(47,111,222,.25); }
+  .hero-label { opacity: .85; font-size: 14px; }
+  .hero-value { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; margin: 2px 0 14px; }
+  .hero-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    border-top: 1px solid rgba(255,255,255,.25); padding-top: 12px; }
+  .hero-row span { display: block; font-size: 12px; opacity: .8; }
+  .hero-row b { font-size: 16px; font-variant-numeric: tabular-nums; }
+
+  .menu { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  @media (min-width: 640px) { .menu { grid-template-columns: repeat(3, 1fr); } }
+  .tile { position: relative; display: flex; flex-direction: column; gap: 6px; min-height: 128px;
+    padding: 16px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line);
+    color: var(--text); text-decoration: none; box-shadow: 0 1px 3px rgba(0,0,0,.04);
+    transition: transform .08s ease, box-shadow .15s ease; }
+  .tile:hover { box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+  .tile:active { transform: scale(.97); }
+  .tile .ic { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; font-size: 26px;
+    background: color-mix(in srgb, var(--c) 16%, transparent); margin-bottom: 4px; }
+  .tile b { font-size: 16px; }
+  .tile small { color: var(--muted); font-size: 13px; line-height: 1.35; }
+  .tile small.warn { color: var(--warn); font-weight: 600; }
+  .tile small.late { color: var(--expense); font-weight: 600; }
+  .tile .dot { position: absolute; top: 14px; right: 14px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 99px;
+    background: var(--expense); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+
+  /* ---------- ส่วนประกอบในแต่ละหน้า ---------- */
   .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
   .quick { display: flex; gap: 8px; flex-wrap: wrap; }
-  .quick input[type=text] { flex: 1 1 240px; }
+  .quick input[type=text] { flex: 1 1 240px; font-size: 17px; padding: 12px 14px; }
+  .quick button.primary { padding: 12px 20px; }
   .hint { color: var(--muted); font-size: 13px; margin-top: 8px; }
-  .msg { font-size: 13px; margin-top: 8px; min-height: 1.2em; }
+  .examples { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .examples button { font-size: 13px; padding: 4px 10px; border-radius: 99px; color: var(--muted); }
+  .msg { font-size: 14px; margin-top: 8px; min-height: 1.2em; }
   .msg.err { color: var(--expense); } .msg.ok { color: var(--income); }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
   .stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
@@ -57,132 +100,206 @@
   .daily div.today { opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
   .daily-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 4px; }
   .day-group { margin-top: 12px; }
+  .day-group:first-child { margin-top: 0; }
   .day-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
   .tx { display: grid; grid-template-columns: 28px 1fr auto auto auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
   .tx:last-child { border-bottom: none; }
   .tx .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tx .cat { color: var(--muted); font-size: 12px; }
   .tx .amt { font-variant-numeric: tabular-nums; font-weight: 600; }
-  .bill { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+  .bill { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px dashed var(--line); }
+  .bill:last-child { border-bottom: none; }
   .badge { font-size: 12px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); white-space: nowrap; }
   .badge.paid { color: var(--income); border-color: var(--income); }
   .badge.soon { color: var(--warn); border-color: var(--warn); }
   .badge.late { color: var(--expense); border-color: var(--expense); }
-  .bill-form { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-  .bill-form input { flex: 1 1 100px; min-width: 0; }
+  .bill-form { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 8px; }
+  .bill-form input { min-width: 0; }
   .empty { color: var(--muted); text-align: center; padding: 16px 0; }
   .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  a { color: var(--accent); }
-  .who { color: var(--muted); font-size: 14px; margin-left: 8px; font-weight: 400; }
+  .row-between h2 { margin-bottom: 8px; }
   .muted { color: var(--muted); }
   .small { font-size: 13px; }
   code { background: var(--line); padding: 1px 6px; border-radius: 6px; font-size: 14px; letter-spacing: 1px; }
   .user { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px dashed var(--line); flex-wrap: wrap; }
+  .user:last-child { border-bottom: none; }
   .user .actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .user .actions button { padding: 4px 10px; font-size: 13px; }
-  .form-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+  .form-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .form-row input[type=text], .form-row input[type=password] { flex: 1 1 140px; min-width: 0; }
   .notice { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 14px; white-space: pre-line; }
-  button.ghost.edit:hover { color: var(--accent); }
   dialog { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--text); padding: 20px; width: min(420px, 92vw); }
   dialog::backdrop { background: rgba(0, 0, 0, .4); }
   .edit-form { display: grid; gap: 10px; }
   .edit-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
   .edit-form label input, .edit-form label select { color: var(--text); }
   .edit-form .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-  [hidden] { display: none !important; }
   @media (max-width: 640px) {
-    .stats { grid-template-columns: 1fr; }
-    .grid2 { grid-template-columns: 1fr; }
-    .stat .value { font-size: 20px; }
+    .stats { gap: 8px; }
+    .stat { padding: 10px 12px; }
+    .stat .value { font-size: 17px; }
+    .grid2 { grid-template-columns: 1fr; gap: 0; }
+    .bill-form { grid-template-columns: 1fr 1fr; }
+    .bill-form #billName, .bill-form button { grid-column: 1 / -1; }
   }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header>
-    <h1>💰 เงินของฉัน<span class="who" id="who"></span></h1>
-    <div class="month">
-      <button id="prev" aria-label="เดือนก่อน">‹</button>
-      <span id="monthLabel"></span>
-      <button id="next" aria-label="เดือนถัดไป">›</button>
-    </div>
+  <header class="topbar">
+    <button class="back" id="back" aria-label="กลับไปหน้าเมนู" hidden>‹</button>
+    <h1 id="title">💰 เงินของฉัน</h1>
+    <span class="who" id="who"></span>
   </header>
 
-  <section class="card">
-    <form class="quick" id="quickForm">
-      <input type="text" id="quickText" placeholder="เช่น ข้าว 60  ·  +เงินเดือน 30000  ·  ของขวัญ 500 #ครอบครัว" autocomplete="off" required>
-      <input type="date" id="quickDate" title="วันที่">
-      <button class="primary" type="submit">บันทึก</button>
-    </form>
-    <div class="msg" id="quickMsg"></div>
-    <div class="hint">พิมพ์เหมือนใน LINE ได้เลย: ใส่ <b>+</b> ข้างหน้าถ้าเป็นรายรับ ใส่ <b>#หมวด</b> ถ้าอยากกำหนดหมวดเอง</div>
-  </section>
-
-  <div class="stats">
-    <div class="stat"><div class="label">รายรับ</div><div class="value income" id="sIncome">0</div></div>
-    <div class="stat"><div class="label">รายจ่าย</div><div class="value expense" id="sExpense">0</div></div>
-    <div class="stat"><div class="label">คงเหลือ</div><div class="value" id="sBalance">0</div></div>
+  <div class="month" id="monthNav" hidden>
+    <button id="prev" aria-label="เดือนก่อน">‹</button>
+    <span id="monthLabel"></span>
+    <button id="next" aria-label="เดือนถัดไป">›</button>
   </div>
 
-  <div class="grid2">
+  <div class="msg err" id="loadMsg" hidden></div>
+
+  <!-- ================= หน้าแรก: เมนูแบบการ์ด ================= -->
+  <section class="view" id="view-home">
+    <div class="hero">
+      <div class="hero-label">คงเหลือ <span id="hMonth"></span></div>
+      <div class="hero-value" id="hBalance">–</div>
+      <div class="hero-row">
+        <div><span>รายรับ</span><b id="hIncome">–</b></div>
+        <div><span>รายจ่าย</span><b id="hExpense">–</b></div>
+        <div><span>วันนี้จ่าย</span><b id="hToday">–</b></div>
+      </div>
+    </div>
+
+    <nav class="menu">
+      <a class="tile" href="#add" style="--c:#2f6fde">
+        <span class="ic">➕</span><b>จดรายการ</b><small>พิมพ์ เช่น ข้าว 60</small>
+      </a>
+      <a class="tile" href="#tx" style="--c:#1f8a5b">
+        <span class="ic">📋</span><b>รายการ</b><small id="tTx">ดู แก้ ลบ รายการ</small>
+      </a>
+      <a class="tile" href="#summary" style="--c:#8a4fd6">
+        <span class="ic">📊</span><b>สรุป</b><small id="tSummary">รายจ่ายแยกหมวด</small>
+      </a>
+      <a class="tile" href="#bills" style="--c:#d0453f">
+        <span class="ic">🧾</span><b>บิลรายเดือน</b><small id="tBills">ค่าเน็ต ค่าไฟ ฯลฯ</small><span class="dot" id="tBillsDot" hidden></span>
+      </a>
+      <a class="tile" href="#account" style="--c:#c98a00">
+        <span class="ic">👤</span><b>บัญชีของฉัน</b><small id="tAccount">LINE · รหัสผ่าน</small>
+      </a>
+      <a class="tile" href="#users" style="--c:#6b7480" id="tileUsers" hidden>
+        <span class="ic">👥</span><b>จัดการผู้ใช้</b><small id="tUsers">เพิ่มคนในครอบครัว</small>
+      </a>
+    </nav>
+  </section>
+
+  <!-- ================= จดรายการ ================= -->
+  <section class="view" id="view-add" hidden>
     <section class="card">
-      <h2>รายจ่ายแยกตามหมวด</h2>
-      <div id="cats"></div>
+      <form class="quick" id="quickForm">
+        <input type="text" id="quickText" placeholder="เช่น ข้าว 60" autocomplete="off" required>
+        <input type="date" id="quickDate" title="วันที่">
+        <button class="primary" type="submit">บันทึก</button>
+      </form>
+      <div class="msg" id="quickMsg"></div>
+      <div class="hint">ใส่ <b>+</b> ข้างหน้าถ้าเป็นรายรับ · ใส่ <b>#หมวด</b> ถ้าอยากกำหนดหมวดเอง</div>
+      <div class="examples" id="examples">
+        <button type="button">ข้าว 60</button>
+        <button type="button">กาแฟ 65 #อาหาร</button>
+        <button type="button">+เงินเดือน 30000</button>
+      </div>
     </section>
     <section class="card">
-      <h2>รายจ่ายรายวัน</h2>
-      <div class="daily" id="daily"></div>
-      <div class="daily-axis"><span>1</span><span id="dailyMid"></span><span id="dailyEnd"></span></div>
-      <div class="hint" id="dailyAvg"></div>
+      <div class="row-between"><h2>วันนี้</h2><span class="muted small" id="todayTotal"></span></div>
+      <div id="todayList"></div>
     </section>
-  </div>
+  </section>
 
-  <section class="card">
-    <div class="row-between">
-      <h2>🧾 บิลรายเดือน</h2>
+  <!-- ================= รายการ ================= -->
+  <section class="view" id="view-tx" hidden>
+    <section class="card">
+      <div class="row-between">
+        <h2 id="txCount">รายการ</h2>
+        <a id="exportLink" href="#" class="small">ดาวน์โหลด CSV</a>
+      </div>
+      <div id="txList"></div>
+    </section>
+  </section>
+
+  <!-- ================= สรุป ================= -->
+  <section class="view" id="view-summary" hidden>
+    <div class="stats">
+      <div class="stat"><div class="label">รายรับ</div><div class="value income" id="sIncome">0</div></div>
+      <div class="stat"><div class="label">รายจ่าย</div><div class="value expense" id="sExpense">0</div></div>
+      <div class="stat"><div class="label">คงเหลือ</div><div class="value" id="sBalance">0</div></div>
     </div>
-    <div id="bills"></div>
-    <form class="bill-form" id="billForm">
-      <input id="billName" placeholder="ชื่อบิล เช่น ค่าเน็ต" required>
-      <input id="billAmount" type="number" step="0.01" min="0.01" placeholder="จำนวนเงิน" required>
-      <input id="billDay" type="number" min="1" max="31" placeholder="วันที่ครบกำหนด" required>
-      <button type="submit">+ เพิ่มบิล</button>
-    </form>
-  </section>
-
-  <section class="card">
-    <div class="row-between">
-      <h2>รายการ</h2>
-      <a id="exportLink" href="#">ดาวน์โหลด CSV</a>
+    <div class="grid2">
+      <section class="card">
+        <h2>รายจ่ายแยกตามหมวด</h2>
+        <div id="cats"></div>
+      </section>
+      <section class="card">
+        <h2>รายจ่ายรายวัน</h2>
+        <div class="daily" id="daily"></div>
+        <div class="daily-axis"><span>1</span><span id="dailyMid"></span><span id="dailyEnd"></span></div>
+        <div class="hint" id="dailyAvg"></div>
+      </section>
     </div>
-    <div id="txList"></div>
   </section>
 
-  <section class="card">
-    <h2>👤 บัญชีของฉัน</h2>
-    <div id="lineStatus"></div>
-    <form class="form-row" id="pwForm">
-      <input type="password" id="pwCurrent" placeholder="รหัสผ่านเดิม" autocomplete="current-password" required>
-      <input type="password" id="pwNew" placeholder="รหัสผ่านใหม่ (8 ตัวขึ้นไป)" autocomplete="new-password" minlength="8" required>
-      <button type="submit">เปลี่ยนรหัสผ่าน</button>
-    </form>
-    <div class="msg" id="pwMsg"></div>
+  <!-- ================= บิล ================= -->
+  <section class="view" id="view-bills" hidden>
+    <section class="card">
+      <div id="bills"></div>
+    </section>
+    <section class="card">
+      <h2>+ เพิ่มบิล</h2>
+      <form class="bill-form" id="billForm">
+        <input id="billName" placeholder="ชื่อบิล เช่น ค่าเน็ต" required>
+        <input id="billAmount" type="number" step="0.01" min="0.01" placeholder="จำนวนเงิน" required>
+        <input id="billDay" type="number" min="1" max="31" placeholder="ครบกำหนดวันที่" required>
+        <button class="primary" type="submit">เพิ่มบิล</button>
+      </form>
+      <div class="hint">ระบบจะเตือนใน LINE ล่วงหน้า 3 วันก่อนครบกำหนด</div>
+    </section>
   </section>
 
-  <section class="card" id="adminCard" hidden>
-    <h2>👥 จัดการผู้ใช้</h2>
-    <div class="hint" style="margin-top:0">ผู้ใช้แต่ละคนเห็นเฉพาะข้อมูลของตัวเอง</div>
-    <div id="users"></div>
-    <form class="form-row" id="userForm">
-      <input type="text" id="uName" placeholder="ชื่อที่แสดง เช่น แม่" required>
-      <input type="text" id="uUsername" placeholder="ชื่อผู้ใช้ (a-z, 0-9)" pattern="[a-zA-Z0-9_.\-]{3,32}" required>
-      <input type="text" id="uPassword" placeholder="รหัสผ่าน" minlength="8" required>
-      <button type="button" id="genPw">สุ่มรหัส</button>
-      <label class="small"><input type="checkbox" id="uAdmin"> ผู้ดูแล</label>
-      <button class="primary" type="submit">+ เพิ่มผู้ใช้</button>
-    </form>
-    <div class="notice" id="userNotice" hidden></div>
+  <!-- ================= บัญชี ================= -->
+  <section class="view" id="view-account" hidden>
+    <section class="card">
+      <h2>LINE</h2>
+      <div id="lineStatus"></div>
+    </section>
+    <section class="card">
+      <h2>เปลี่ยนรหัสผ่าน</h2>
+      <form class="form-row" id="pwForm">
+        <input type="password" id="pwCurrent" placeholder="รหัสผ่านเดิม" autocomplete="current-password" required>
+        <input type="password" id="pwNew" placeholder="รหัสผ่านใหม่ (8 ตัวขึ้นไป)" autocomplete="new-password" minlength="8" required>
+        <button type="submit">เปลี่ยนรหัสผ่าน</button>
+      </form>
+      <div class="msg" id="pwMsg"></div>
+    </section>
+  </section>
+
+  <!-- ================= ผู้ใช้ (ผู้ดูแล) ================= -->
+  <section class="view" id="view-users" hidden>
+    <section class="card">
+      <div class="hint" style="margin-top:0">ผู้ใช้แต่ละคนเห็นเฉพาะข้อมูลของตัวเอง</div>
+      <div id="users"></div>
+    </section>
+    <section class="card">
+      <h2>+ เพิ่มผู้ใช้</h2>
+      <form class="form-row" id="userForm">
+        <input type="text" id="uName" placeholder="ชื่อที่แสดง เช่น แม่" required>
+        <input type="text" id="uUsername" placeholder="ชื่อผู้ใช้ (a-z, 0-9)" pattern="[a-zA-Z0-9_.\-]{3,32}" required>
+        <input type="text" id="uPassword" placeholder="รหัสผ่าน" minlength="8" required>
+        <button type="button" id="genPw">สุ่มรหัส</button>
+        <label class="small"><input type="checkbox" id="uAdmin"> ผู้ดูแล</label>
+        <button class="primary" type="submit">เพิ่มผู้ใช้</button>
+      </form>
+      <div class="notice" id="userNotice" hidden></div>
+    </section>
   </section>
 </div>
 
@@ -223,21 +340,17 @@ const $ = (s) => document.querySelector(s);
 const fmt = (n) => Number(n).toLocaleString('th-TH', { maximumFractionDigits: 2 });
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const todayStr = () => new Date().toLocaleDateString('sv-SE', { timeZone: TZ });
+const thisMonth = () => todayStr().slice(0, 7);
+const sumExpense = (list) => list.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
 
-let month = todayStr().slice(0, 7);
+let month = thisMonth();
+let me = null;
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
-}
-
-function shiftMonth(delta) {
-  const [y, m] = month.split('-').map(Number);
-  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
-  month = d.toISOString().slice(0, 7);
-  load();
 }
 
 function monthName(mo) {
@@ -250,7 +363,147 @@ function dayName(date) {
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
-function renderSummary(s) {
+// ================= หน้า (เปลี่ยนด้วย #hash เพื่อให้ปุ่มย้อนกลับของมือถือใช้ได้) =================
+const VIEWS = {
+  home:    { title: '💰 เงินของฉัน', load: loadHome },
+  add:     { title: '➕ จดรายการ', load: loadToday },
+  tx:      { title: '📋 รายการ', load: loadTx, month: true },
+  summary: { title: '📊 สรุป', load: loadSummary, month: true },
+  bills:   { title: '🧾 บิลรายเดือน', load: loadBills },
+  account: { title: '👤 บัญชีของฉัน', load: async () => renderAccount() },
+  users:   { title: '👥 จัดการผู้ใช้', load: loadUsers, admin: true },
+};
+let current = 'home';
+
+function route() {
+  let v = location.hash.slice(1) || 'home';
+  if (!VIEWS[v] || (VIEWS[v].admin && !me?.is_admin)) v = 'home';
+  current = v;
+  for (const id of Object.keys(VIEWS)) $('#view-' + id).hidden = id !== v;
+  $('#title').textContent = VIEWS[v].title;
+  $('#back').hidden = v === 'home';
+  $('#who').hidden = v !== 'home';
+  $('#monthNav').hidden = !VIEWS[v].month;
+  $('#loadMsg').hidden = true;
+  window.scrollTo(0, 0);
+  refresh();
+  if (v === 'add') setTimeout(() => $('#quickText').focus(), 50);
+}
+
+async function refresh() {
+  $('#monthLabel').textContent = monthName(month);
+  try {
+    await VIEWS[current].load();
+  } catch (e) {
+    $('#loadMsg').hidden = false;
+    $('#loadMsg').textContent = 'โหลดข้อมูลไม่สำเร็จ: ' + e.message;
+  }
+}
+
+function goHome() {
+  // ถ้าเข้ามาจากหน้าเมนู ให้ย้อนประวัติ (ปุ่ม back ของมือถือจะไม่วนกลับมาหน้านี้)
+  if (history.state?.fromHome) history.back();
+  else location.hash = '';
+}
+
+window.addEventListener('hashchange', route);
+$('#back').onclick = goHome;
+document.querySelectorAll('.tile').forEach((a) => a.addEventListener('click', (ev) => {
+  ev.preventDefault();
+  history.pushState({ fromHome: true }, '', a.getAttribute('href'));
+  route();
+}));
+
+function shiftMonth(delta) {
+  const [y, m] = month.split('-').map(Number);
+  month = new Date(Date.UTC(y, m - 1 + delta, 1)).toISOString().slice(0, 7);
+  refresh();
+}
+$('#prev').onclick = () => shiftMonth(-1);
+$('#next').onclick = () => shiftMonth(1);
+
+// ================= หน้าแรก =================
+async function loadHome() {
+  const cur = thisMonth();
+  const today = todayStr();
+  const [s, txs, bills, users] = await Promise.all([
+    api(`/api/summary?month=${cur}`),
+    api(`/api/transactions?month=${cur}`),
+    api('/api/bills'),
+    me?.is_admin ? api('/api/users') : null,
+  ]);
+
+  $('#hMonth').textContent = monthName(cur);
+  $('#hBalance').textContent = (s.balance < 0 ? '-' : '') + fmt(Math.abs(s.balance)) + ' ฿';
+  $('#hIncome').textContent = fmt(s.income);
+  $('#hExpense').textContent = fmt(s.expense);
+  const todayTx = txs.filter((t) => t.date === today);
+  $('#hToday').textContent = fmt(sumExpense(todayTx));
+
+  $('#tTx').textContent = todayTx.length ? `วันนี้ ${todayTx.length} รายการ` : 'วันนี้ยังไม่มีรายการ';
+
+  const top = s.byCategory[0];
+  $('#tSummary').textContent = top ? `จ่ายมากสุด ${ICON[top.category] || '📌'} ${top.category}` : 'ยังไม่มีรายจ่ายเดือนนี้';
+
+  const unpaid = bills.filter((b) => !b.paid);
+  const late = unpaid.filter((b) => b.daysLeft <= 0);
+  const soon = unpaid.filter((b) => b.daysLeft > 0 && b.daysLeft <= 3);
+  const tb = $('#tBills');
+  tb.className = late.length ? 'late' : soon.length ? 'warn' : '';
+  if (!bills.length) tb.textContent = 'ยังไม่มีบิล';
+  else if (late.length) tb.textContent = `ถึงกำหนดแล้ว ${late.length} บิล`;
+  else if (soon.length) tb.textContent = `ใกล้ครบกำหนด ${soon.length} บิล`;
+  else if (unpaid.length) tb.textContent = `ยังไม่จ่าย ${unpaid.length} บิล`;
+  else tb.textContent = 'จ่ายครบแล้ว ✓';
+  const due = late.length + soon.length;
+  $('#tBillsDot').hidden = !due;
+  $('#tBillsDot').textContent = due;
+
+  if (me) $('#tAccount').textContent = me.line_linked ? '✅ เชื่อม LINE แล้ว' : 'ยังไม่ได้เชื่อม LINE';
+  if (users) $('#tUsers').textContent = `ผู้ใช้ ${users.length} คน`;
+}
+
+// ================= แสดงรายการ =================
+let txById = new Map();
+
+function txRow(t) {
+  txById.set(String(t.id), t);
+  return `<div class="tx">
+    <div>${ICON[t.category] || '📌'}</div>
+    <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : ''}</div></div>
+    <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
+    <button class="ghost edit" data-edit="${t.id}" title="แก้ไข" aria-label="แก้ไข">✎</button>
+    <button class="ghost" data-del="${t.id}" title="ลบ" aria-label="ลบ">✕</button>
+  </div>`;
+}
+
+async function loadToday() {
+  const today = todayStr();
+  const txs = (await api(`/api/transactions?month=${today.slice(0, 7)}`)).filter((t) => t.date === today);
+  $('#todayTotal').textContent = txs.length ? `จ่ายไป ${fmt(sumExpense(txs))} บาท` : '';
+  $('#todayList').innerHTML = txs.length ? txs.map(txRow).join('') : '<div class="empty">วันนี้ยังไม่มีรายการ</div>';
+}
+
+async function loadTx() {
+  const list = await api(`/api/transactions?month=${month}`);
+  $('#exportLink').href = `/api/export.csv?month=${month}`;
+  $('#txCount').textContent = list.length ? `${list.length} รายการ` : 'รายการ';
+  const el = $('#txList');
+  if (!list.length) { el.innerHTML = '<div class="empty">ยังไม่มีรายการในเดือนนี้</div>'; return; }
+  const groups = {};
+  for (const t of list) (groups[t.date] ||= []).push(t);
+  el.innerHTML = Object.entries(groups).map(([date, txs]) => {
+    const exp = sumExpense(txs);
+    return `<div class="day-group">
+      <div class="day-head"><span>${dayName(date)}</span><span>${exp ? 'จ่าย ' + fmt(exp) : ''}</span></div>
+      ${txs.map(txRow).join('')}
+    </div>`;
+  }).join('');
+}
+
+// ================= สรุป =================
+async function loadSummary() {
+  const s = await api(`/api/summary?month=${month}`);
   $('#sIncome').textContent = fmt(s.income);
   $('#sExpense').textContent = fmt(s.expense);
   const b = $('#sBalance');
@@ -269,7 +522,6 @@ function renderSummary(s) {
       </div>`).join('');
   }
 
-  // กราฟรายวัน
   const [y, m] = month.split('-').map(Number);
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const byDay = Object.fromEntries(s.daily.map((d) => [Number(d.date.slice(8)), d.total]));
@@ -291,31 +543,9 @@ function renderSummary(s) {
   $('#dailyAvg').textContent = s.expense ? `เฉลี่ยวันละ ${fmt(s.expense / passed)} บาท` : '';
 }
 
-let txById = new Map();
-
-function renderTx(list) {
-  txById = new Map(list.map((t) => [String(t.id), t]));
-  const el = $('#txList');
-  if (!list.length) { el.innerHTML = '<div class="empty">ยังไม่มีรายการในเดือนนี้</div>'; return; }
-  const groups = {};
-  for (const t of list) (groups[t.date] ||= []).push(t);
-  el.innerHTML = Object.entries(groups).map(([date, txs]) => {
-    const exp = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-    return `<div class="day-group">
-      <div class="day-head"><span>${dayName(date)}</span><span>${exp ? 'จ่าย ' + fmt(exp) : ''}</span></div>
-      ${txs.map((t) => `
-        <div class="tx">
-          <div>${ICON[t.category] || '📌'}</div>
-          <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : ''}</div></div>
-          <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
-          <button class="ghost edit" data-edit="${t.id}" title="แก้ไข">✎</button>
-          <button class="ghost" data-del="${t.id}" title="ลบ">✕</button>
-        </div>`).join('')}
-    </div>`;
-  }).join('');
-}
-
-function renderBills(bills) {
+// ================= บิล =================
+async function loadBills() {
+  const bills = await api('/api/bills');
   const el = $('#bills');
   if (!bills.length) { el.innerHTML = '<div class="empty">ยังไม่มีบิล เพิ่มด้านล่างได้เลย</div>'; return; }
   el.innerHTML = bills.map((b) => {
@@ -326,33 +556,22 @@ function renderBills(bills) {
     else if (b.daysLeft <= 3) badge = `<span class="badge soon">อีก ${b.daysLeft} วัน</span>`;
     else badge = `<span class="badge">วันที่ ${b.dueDay}</span>`;
     return `<div class="bill">
-      <div><b>${esc(b.name)}</b> <span class="cat" style="color:var(--muted)">· ${fmt(b.amount)} บาท</span></div>
+      <div><b>${esc(b.name)}</b> <span class="small muted">· ${fmt(b.amount)} บาท</span></div>
       ${badge}
-      ${b.paid ? '<span></span>' : `<button data-pay="${b.id}" data-amount="${b.amount}">จ่ายแล้ว</button>`}
-      <button class="ghost" data-delbill="${b.id}" title="ลบบิล">✕</button>
+      ${b.paid ? '<span></span>' : `<button data-pay="${b.id}" data-amount="${b.amount}">💸 จ่าย</button>`}
+      <button class="ghost" data-delbill="${b.id}" title="ลบบิล" aria-label="ลบบิล">✕</button>
     </div>`;
   }).join('');
 }
 
-async function load() {
-  $('#monthLabel').textContent = monthName(month);
-  $('#exportLink').href = `/api/export.csv?month=${month}`;
-  try {
-    const [s, txs, bills] = await Promise.all([
-      api(`/api/summary?month=${month}`),
-      api(`/api/transactions?month=${month}`),
-      api('/api/bills'),
-    ]);
-    renderSummary(s); renderTx(txs); renderBills(bills);
-  } catch (e) {
-    $('#quickMsg').className = 'msg err';
-    $('#quickMsg').textContent = 'โหลดข้อมูลไม่สำเร็จ: ' + e.message;
-  }
-}
-
-$('#prev').onclick = () => shiftMonth(-1);
-$('#next').onclick = () => shiftMonth(1);
+// ================= ฟอร์มจดรายการ =================
 $('#quickDate').value = todayStr();
+
+$('#examples').onclick = (ev) => {
+  if (ev.target.tagName !== 'BUTTON') return;
+  $('#quickText').value = ev.target.textContent;
+  $('#quickText').focus();
+};
 
 $('#quickForm').onsubmit = async (ev) => {
   ev.preventDefault();
@@ -364,10 +583,10 @@ $('#quickForm').onsubmit = async (ev) => {
       body: JSON.stringify({ text: $('#quickText').value, date: date !== todayStr() ? date : undefined }),
     });
     msg.className = 'msg ok';
-    msg.textContent = `บันทึกแล้ว: ${tx.note || tx.category} ${fmt(tx.amount)} บาท (${tx.category})`;
+    msg.textContent = `✅ บันทึกแล้ว: ${tx.note || tx.category} ${fmt(tx.amount)} บาท (${tx.category})${tx.date !== todayStr() ? ' · ' + dayName(tx.date) : ''}`;
     $('#quickText').value = '';
-    month = tx.date.slice(0, 7);
-    load();
+    $('#quickText').focus();
+    loadToday();
   } catch (e) {
     msg.className = 'msg err';
     msg.textContent = e.message;
@@ -382,28 +601,30 @@ $('#billForm').onsubmit = async (ev) => {
       body: JSON.stringify({ name: $('#billName').value, amount: Number($('#billAmount').value), due_day: Number($('#billDay').value) }),
     });
     ev.target.reset();
-    load();
+    refresh();
   } catch (e) { alert(e.message); }
 };
 
+// ================= ปุ่มในรายการ =================
 document.addEventListener('click', async (ev) => {
-  const t = ev.target;
+  const t = ev.target.closest('button');
+  if (!t) return;
   try {
     if (t.dataset.edit) {
       openEdit(txById.get(t.dataset.edit));
     } else if (t.dataset.del) {
       if (!confirm('ลบรายการนี้?')) return;
       await api(`/api/transactions/${t.dataset.del}`, { method: 'DELETE' });
-      load();
+      refresh();
     } else if (t.dataset.pay) {
       const amt = prompt('ยอดที่จ่ายจริง (บาท)', t.dataset.amount);
       if (amt === null) return;
       await api(`/api/bills/${t.dataset.pay}/pay`, { method: 'POST', body: JSON.stringify({ amount: Number(amt) }) });
-      load();
+      refresh();
     } else if (t.dataset.delbill) {
       if (!confirm('ลบบิลนี้? (รายการที่จ่ายไปแล้วจะยังอยู่)')) return;
       await api(`/api/bills/${t.dataset.delbill}`, { method: 'DELETE' });
-      load();
+      refresh();
     } else if ('unlinkme' in t.dataset) {
       if (!confirm('ยกเลิกการเชื่อม LINE? (จดผ่าน LINE ไม่ได้จนกว่าจะเชื่อมใหม่)')) return;
       me = await api('/api/me/line', { method: 'DELETE' });
@@ -419,7 +640,7 @@ document.addEventListener('click', async (ev) => {
     } else if (t.dataset.unlink) {
       if (!confirm('ยกเลิกการเชื่อม LINE ของผู้ใช้นี้?')) return;
       await api(`/api/users/${t.dataset.unlink}/line`, { method: 'DELETE' });
-      if (Number(t.dataset.unlink) === me.id) { me = await api('/api/me'); renderAccount(); }
+      if (Number(t.dataset.unlink) === me.id) me = await api('/api/me');
       loadUsers();
     } else if (t.dataset.deluser) {
       if (!confirm(`ลบผู้ใช้ "${t.dataset.name}"?\n\nรายการและบิลทั้งหมดของเขาจะถูกลบด้วย และกู้คืนไม่ได้`)) return;
@@ -429,7 +650,7 @@ document.addEventListener('click', async (ev) => {
   } catch (e) { alert(e.message); }
 });
 
-// ---------- แก้ไขรายการ ----------
+// ================= แก้ไขรายการ =================
 let editing = null;
 
 async function loadCategories() {
@@ -466,17 +687,15 @@ $('#editForm').onsubmit = async (ev) => {
       }),
     });
     $('#editDlg').close();
-    month = tx.date.slice(0, 7);
-    load();
+    if (VIEWS[current].month) month = tx.date.slice(0, 7);
+    refresh();
     loadCategories().catch(() => {});
   } catch (e) {
     $('#editMsg').textContent = e.message;
   }
 };
 
-// ---------- บัญชีและผู้ใช้ ----------
-let me = null;
-
+// ================= บัญชีและผู้ใช้ =================
 function randomPassword() {
   const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const buf = crypto.getRandomValues(new Uint32Array(10));
@@ -504,15 +723,6 @@ async function loadUsers() {
         ${u.id !== me.id ? `<button class="ghost" data-deluser="${u.id}" data-name="${esc(u.name)}" title="ลบผู้ใช้">✕</button>` : ''}
       </div>
     </div>`).join('');
-}
-
-async function loadMe() {
-  me = await api('/api/me');
-  renderAccount();
-  if (me.is_admin) {
-    $('#adminCard').hidden = false;
-    loadUsers();
-  }
 }
 
 $('#pwForm').onsubmit = async (ev) => {
@@ -560,9 +770,16 @@ $('#userForm').onsubmit = async (ev) => {
   } catch (e) { alert(e.message); }
 };
 
-loadMe().catch((e) => console.error(e));
-loadCategories().catch((e) => console.error(e));
-load();
+// ================= เริ่มต้น =================
+(async () => {
+  try {
+    me = await api('/api/me');
+    renderAccount();
+    $('#tileUsers').hidden = !me.is_admin;
+  } catch (e) { console.error(e); }
+  loadCategories().catch((e) => console.error(e));
+  route();
+})();
 </script>
 </body>
 </html>

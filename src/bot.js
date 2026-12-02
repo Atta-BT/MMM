@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import * as repo from './db.js';
-import { parseEntry, ALL_CATEGORIES, INCOME_CATEGORY } from './parser.js';
+import { parseEntry, guessCategory, ALL_CATEGORIES, INCOME_CATEGORY, DEFAULT_CATEGORY } from './parser.js';
 import { now, prevMonth, monthLabel, fmt } from './time.js';
+import { todayBubble, summaryBubble, billsBubble } from './flex.js';
 
 const SECRET = process.env.LINE_CHANNEL_SECRET || '';
 const TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN || '';
@@ -34,7 +35,8 @@ async function lineApi(endpoint, body) {
 }
 
 // ---------------- ปุ่มกดใต้ข้อความ (Quick Reply) ----------------
-// ข้อความตอบกลับเป็นได้ทั้ง string หรือ { text, quick: [action, ...] }
+// ข้อความตอบกลับเป็นได้ทั้ง string หรือ { text, quick: [action, ...], flex? }
+// ถ้ามี flex จะส่งเป็นการ์ด และใช้ text เป็นข้อความที่แสดงในแจ้งเตือน/รายการแชต (altText)
 // LINE จำกัดป้ายปุ่ม 20 ตัวอักษร และไม่เกิน 13 ปุ่ม; ปุ่มแสดงเฉพาะในแอปมือถือ
 const cut = (s, n) => Array.from(String(s)).slice(0, n).join('');
 const qText = (label, text = label) => ({ type: 'message', label: cut(label, 20), text: cut(text, 300) });
@@ -47,9 +49,11 @@ const MENU = [qText('📅 วันนี้', 'วันนี้'), qText('�
 /** เติมปุ่มเมนูหลักให้ข้อความที่ยังไม่มีปุ่ม */
 const withMenu = (m) => (typeof m === 'string' ? { text: m, quick: MENU } : m);
 
-function toMessage(m) {
-  const { text, quick } = typeof m === 'string' ? { text: m } : m;
-  const msg = { type: 'text', text: cut(text, 4900) };
+export function toMessage(m) {
+  const { text, quick, flex } = typeof m === 'string' ? { text: m } : m;
+  const msg = flex
+    ? { type: 'flex', altText: cut(text, 400), contents: flex }
+    : { type: 'text', text: cut(text, 4900) };
   if (quick?.length) msg.quickReply = { items: quick.slice(0, 13).map((action) => ({ type: 'action', action })) };
   return msg;
 }
@@ -134,6 +138,7 @@ const WELCOME = `พิมพ์แบบนี้ได้เลย:
 • ข้าว 60
 • +เงินเดือน 30000
 
+หรือกดเมนูการ์ดด้านล่างแชต
 พิมพ์ "ช่วย" เพื่อดูคำสั่งทั้งหมด`;
 
 const HELP = `📝 วิธีจด
@@ -143,12 +148,13 @@ const HELP = `📝 วิธีจด
 • เมื่อวาน ข้าว 60 → ลงวันที่เมื่อวาน
 • จดหลายรายการ: พิมพ์บรรทัดละรายการในข้อความเดียว
 
-✏️ แก้ / ลบ (รายการล่าสุด)
-• แก้ 80 → แก้จำนวนเงิน
-• แก้ #เดินทาง → แก้หมวด
-• แก้ ข้าวมันไก่ 50 → แก้ทั้งรายการ
+✏️ แก้ / ลบ
+• กดปุ่ม ✏️ แก้ไข ใต้รายการที่จด แล้วเลือกว่าจะแก้อะไร
+• แก้ → เลือกรายการที่จะแก้
+• แก้ข้าว 80 → แก้จำนวนเงินของ "ข้าว"
+• แก้ข้าว #อาหาร → แก้หมวดของ "ข้าว"
 • ลบ → ลบรายการล่าสุด
-หรือกดปุ่มใต้ข้อความที่บอทตอบ
+• ลบข้าว → ลบ "ข้าว" (ถามก่อนลบ)
 
 📊 ดูข้อมูล
 • วันนี้ → รายการวันนี้
@@ -172,15 +178,32 @@ const ICON = {
 };
 const icon = (cat) => ICON[cat] || '📌';
 
-function todayText(uid) {
+function todayMessage(uid) {
   const n = now();
   const txs = repo.listTxByDate(uid, n.date);
-  if (!txs.length) return 'วันนี้ยังไม่มีรายการครับ';
-  const exp = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  if (!txs.length) return 'วันนี้ยังไม่มีรายการครับ\nพิมพ์จดได้เลย เช่น "ข้าว 60"';
+  const total = (type) => txs.filter((t) => t.type === type).reduce((s, t) => s + t.amount, 0);
+  const exp = total('expense');
   const lines = txs.map(
     (t) => `${icon(t.category)} ${t.note || t.category}  ${t.type === 'income' ? '+' : ''}${fmt(t.amount)}`
   );
-  return `📅 วันนี้\n${lines.join('\n')}\n\nรวมจ่าย ${fmt(exp)} บาท`;
+  return {
+    text: `📅 วันนี้\n${lines.join('\n')}\n\nรวมจ่าย ${fmt(exp)} บาท`,
+    flex: todayBubble({ dateLabel: shortDate(n.date), txs, icon, totalExpense: exp, totalIncome: total('income') }),
+    quick: MENU,
+  };
+}
+
+/** สรุปแบบการ์ดสำหรับตอบในแชต (summaryText แบบข้อความยังใช้ในแจ้งเตือนวันที่ 1) */
+function summaryMessage(uid, month) {
+  const s = repo.summary(uid, month);
+  const text = summaryText(uid, month);
+  if (!s.income && !s.expense) return text;
+  return {
+    text,
+    flex: summaryBubble({ title: monthLabel(month), s, icon, webUrl: PUBLIC_URL, isCurrent: month === now().month }),
+    quick: MENU,
+  };
 }
 
 export function summaryText(uid, month) {
@@ -219,6 +242,7 @@ function billsText(uid) {
   const total = unpaid.reduce((s, b) => s + b.amount, 0);
   return {
     text: `🧾 บิลเดือนนี้\n${bills.map(billLine).join('\n')}\n\nยังไม่จ่ายรวม ${fmt(total)} บาท`,
+    flex: billsBubble({ bills, unpaidTotal: total }),
     quick: [...payButtons(unpaid), ...MENU].slice(0, 13),
   };
 }
@@ -238,14 +262,18 @@ const round2 = (n) => Math.round(n * 100) / 100;
 const txLabel = (tx) =>
   `${icon(tx.category)} ${tx.note || tx.category} ${tx.type === 'income' ? '+' : ''}${fmt(tx.amount)} · ${tx.category}`;
 
-/** ปุ่มใต้รายการที่เพิ่งบันทึกหรือแก้ */
+const shortDate = (date) => {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+};
+const txName = (tx) => tx.note || tx.category;
+
+/** ปุ่มใต้รายการที่เพิ่งจด: มีแค่ แก้ไข กับ ลบ */
 const txButtons = (tx) => [
-  qPost('↩️ ลบ', `del:${tx.id}`, 'ลบรายการนี้'),
-  qPost('🏷️ เปลี่ยนหมวด', `cat:${tx.id}`, 'เปลี่ยนหมวด'),
   qPost('✏️ แก้ไข', `edit:${tx.id}`, 'แก้ไขรายการนี้'),
-  qText('📅 วันนี้', 'วันนี้'),
-  qText('📊 สรุป', 'สรุป'),
+  qPost('🗑️ ลบ', `del:${tx.id}`, 'ลบรายการนี้'),
 ];
+const CANCEL = qPost('ยกเลิก', 'cancel', 'ยกเลิก');
 
 function spentToday(uid, date) {
   return repo
@@ -254,61 +282,172 @@ function spentToday(uid, date) {
     .reduce((s, x) => s + x.amount, 0);
 }
 
-// ผู้ใช้ที่กดปุ่ม "แก้ไข" แล้วรอพิมพ์ค่าใหม่: userId -> { txId, exp }
+// ข้อความที่ขึ้นต้นด้วย "แก้" / "ลบ" เป็นคำสั่งเสมอ ห้ามจดเป็นรายการใหม่
+// (ยกเว้นคำอย่าง แก้ว / แก้ม ที่เป็นชื่อของ)
+const EDIT_CMD = /^แก้(?:ไข)?(?![วม])\s*(.*)$/;
+const DELETE_CMD = /^ลบ\s*(.*)$/;
+
+// ขั้นตอนแก้ไขที่รอผู้ใช้พิมพ์ค่าใหม่: userId -> { txId, field: 'amount' | 'note', exp }
 const pendingEdit = new Map();
 const EDIT_TTL = 10 * 60 * 1000;
+const MENU_WORDS = new Set(['วันนี้', 'สรุป', 'บิล', 'ช่วย']);
+
+function parseAmount(s) {
+  const m = String(s).trim().match(/^([\d,]*\.?\d+)\s*(?:บาท|฿)?$/);
+  if (!m) return null;
+  const a = Number(m[1].replace(/,/g, ''));
+  return a > 0 && a < 1e9 ? round2(a) : null;
+}
 
 /**
- * แปลงข้อความแก้ไขเป็นช่องที่จะเปลี่ยน
- *   "80" → จำนวนเงิน · "#เดินทาง" → หมวด · "80 #เดินทาง" → ทั้งสองอย่าง
- *   "ข้าวมันไก่ 50" / "เมื่อวาน ข้าว 60" → แทนทั้งรายการ
+ * อ่านข้อความแก้ไข คืนเฉพาะช่องที่ผู้ใช้ระบุมาจริงๆ
+ *   "80" → { amount } · "#หนี้" → { category } · "ค่าหนี้" → { note }
+ *   "ค่าหนี้ 5000 #หนี้" → { note, amount, category }
+ *   "+โบนัส 500" → มี type: income · "เมื่อวาน ข้าว 60" → มี date
  */
 export function parseEdit(input) {
   let s = String(input || '').trim().replace(/\s+/g, ' ');
-  let category = null;
+  const out = {};
+  const day = s.match(/^(เมื่อวานซืน|เมื่อวาน)\s+(?=\S)/);
+  if (day) {
+    out.date = now(day[1] === 'เมื่อวานซืน' ? -2 : -1).date;
+    s = s.slice(day[0].length);
+  }
   const tag = s.match(/#(\S+)/);
   if (tag) {
-    category = tag[1].slice(0, 50);
+    out.category = tag[1].slice(0, 50);
     s = s.replace(tag[0], '').trim();
   }
-  if (!s) return category ? { category } : null;
-
-  const num = s.match(/^([\d,]*\.?\d+)\s*(?:บาท|฿)?$/);
-  if (num) {
-    const amount = Number(num[1].replace(/,/g, ''));
-    if (!(amount > 0 && amount < 1e9)) return null;
-    return { amount: round2(amount), ...(category && { category }) };
+  if (s.startsWith('+')) {
+    out.type = 'income';
+    s = s.slice(1).trim();
   }
+  if (!s) return Object.keys(out).length ? out : null;
 
-  const e = parseEntry(input);
-  if (!e) return null;
-  const { dateOffset, ...fields } = e;
-  return dateOffset ? { ...fields, date: now(dateOffset).date } : fields;
+  const amount = parseAmount(s);
+  if (amount) return { ...out, amount };
+
+  const e = parseEntry(s); // "ข้าวมันไก่ 50"
+  if (e) return { ...out, amount: e.amount, ...(e.note && { note: e.note }) };
+  if (/\d/.test(s)) return null; // มีตัวเลขแต่อ่านไม่ออก
+  return { ...out, note: s.slice(0, 200) }; // ชื่ออย่างเดียว
 }
 
+/** หารายการจากชื่อ: ตรงทั้งคำก่อน แล้วค่อยชื่อที่มีคำนั้นอยู่ (ใหม่สุดก่อน) */
+function findTxByName(uid, name) {
+  const q = name.trim().toLowerCase();
+  if (!q) return null;
+  const recent = repo.recentTx(uid, 100);
+  const note = (t) => (t.note || '').toLowerCase();
+  return (
+    recent.find((t) => note(t) === q) ||
+    recent.find((t) => note(t).includes(q)) ||
+    recent.find((t) => note(t) && q.includes(note(t))) ||
+    null
+  );
+}
+
+/** ให้เลือกรายการจากรายการล่าสุด (action = edit หรือ del) */
+function pickTx(uid, action, title) {
+  const recent = repo.recentTx(uid, 10);
+  if (!recent.length) return 'ยังไม่มีรายการครับ';
+  const verb = action === 'edit' ? 'แก้' : 'ลบ';
+  const list = recent.map((t) => `• ${txName(t)} ${fmt(t.amount)} (${shortDate(t.date)})`).join('\n');
+  return {
+    text: `${title}\n\n${list}\n\nหรือพิมพ์ เช่น "${verb}${txName(recent[0])}"`,
+    quick: [
+      ...recent.map((t) => qPost(`${txName(t)} ${fmt(t.amount)}`, `${action}:${t.id}`, `${verb} ${txName(t)} ${fmt(t.amount)}`)),
+      CANCEL,
+    ],
+  };
+}
+
+/** เมนูแก้ไข: เลือกว่าจะแก้ส่วนไหน ทีละอย่าง */
+function editMenu(tx) {
+  return {
+    text: `✏️ แก้ไขรายการ\n${txLabel(tx)}\n📅 ${shortDate(tx.date)}\n\nจะแก้อะไรครับ?`,
+    quick: [
+      qPost('💰 จำนวนเงิน', `ask:${tx.id}:amount`, 'แก้จำนวนเงิน'),
+      qPost('🏷️ หมวด', `cat:${tx.id}`, 'แก้หมวด'),
+      qPost('📝 ชื่อรายการ', `ask:${tx.id}:note`, 'แก้ชื่อรายการ'),
+      qPost('📅 วันที่', `day:${tx.id}`, 'แก้วันที่'),
+      CANCEL,
+    ],
+  };
+}
+
+function askValue(uid, tx, field) {
+  pendingEdit.set(uid, { txId: tx.id, field, exp: Date.now() + EDIT_TTL });
+  const text =
+    field === 'amount'
+      ? `พิมพ์จำนวนเงินใหม่ของ "${txName(tx)}"\n(ตอนนี้ ${fmt(tx.amount)} บาท)`
+      : `พิมพ์ชื่อใหม่ของรายการนี้\n(ตอนนี้ "${txName(tx)}")`;
+  return { text, quick: [CANCEL] };
+}
+
+/** บันทึกการแก้ แล้วตอบเฉพาะสิ่งที่เปลี่ยน */
 function applyEdit(uid, tx, changes) {
   const next = { ...tx, ...changes };
-  // เปลี่ยนหมวดอย่างเดียว: ถ้าย้ายไป/ออกจากหมวดรายรับ ให้ชนิดรายการเปลี่ยนตาม
+  // เปลี่ยนชื่อแต่ไม่ได้ระบุหมวด → เดาหมวดใหม่ ถ้าเดาไม่ได้ให้คงหมวดเดิม
+  if (changes.note && !changes.category && !changes.type && tx.type === 'expense') {
+    const guess = guessCategory(changes.note);
+    if (guess !== DEFAULT_CATEGORY) next.category = guess;
+  }
+  // ย้ายไป/ออกจากหมวดรายรับ ให้ชนิดรายการเปลี่ยนตาม
   if (changes.category && !changes.type) {
     if (changes.category === INCOME_CATEGORY) next.type = 'income';
     else if (tx.type === 'income' && EXPENSE_CATEGORIES.includes(changes.category)) next.type = 'expense';
   }
+  if (changes.type === 'income' && !changes.category && tx.type !== 'income') next.category = INCOME_CATEGORY;
+
+  const diff = [];
+  if (next.amount !== tx.amount) diff.push(`💰 ${fmt(tx.amount)} → ${fmt(next.amount)} บาท`);
+  if ((next.note || '') !== (tx.note || '')) diff.push(`📝 ${txName(tx)} → ${next.note}`);
+  if (next.category !== tx.category) diff.push(`🏷️ ${tx.category} → ${next.category}`);
+  if (next.type !== tx.type) diff.push(next.type === 'income' ? '↔️ รายจ่าย → รายรับ' : '↔️ รายรับ → รายจ่าย');
+  if (next.date !== tx.date) diff.push(`📅 ${shortDate(tx.date)} → ${shortDate(next.date)}`);
+  if (!diff.length) return { text: `ไม่มีอะไรเปลี่ยนครับ\n${txLabel(tx)}`, quick: txButtons(tx) };
+
   const updated = repo.updateTx(uid, tx.id, next);
   if (!updated) return 'ไม่พบรายการนี้แล้วครับ (อาจถูกลบไปแล้ว)';
-  const when = updated.date !== tx.date ? `\nวันที่ ${updated.date}` : '';
   return {
-    text: `✏️ แก้แล้ว\nเดิม: ${txLabel(tx)}\nใหม่: ${txLabel(updated)}${when}`,
-    quick: txButtons(updated),
+    text: `✏️ แก้แล้ว: ${txName(updated)}\n${diff.join('\n')}\n\nวันนี้ใช้ไป ${fmt(spentToday(uid, now().date))} บาท`,
+    quick: [qPost('✏️ แก้ต่อ', `edit:${updated.id}`, 'แก้ไขรายการนี้'), ...MENU.slice(0, 2)],
   };
 }
 
-function startEdit(uid, tx) {
-  pendingEdit.set(uid, { txId: tx.id, exp: Date.now() + EDIT_TTL });
+/** "แก้", "แก้ข้าว", "แก้ข้าว 80", "แก้ข้าว #อาหาร", "แก้ 80" (รายการล่าสุด) */
+function editCommand(uid, rest) {
+  if (!rest) return pickTx(uid, 'edit', 'จะแก้รายการไหนครับ?');
+  const changes = parseEdit(rest);
+  if (!changes) return pickTx(uid, 'edit', `อ่านไม่ออกครับ ลองพิมพ์ เช่น "แก้ข้าว 80" หรือเลือกรายการที่จะแก้:`);
+
+  let tx;
+  if (changes.note) {
+    tx = findTxByName(uid, changes.note);
+    if (!tx) return pickTx(uid, 'edit', `ไม่เจอรายการชื่อ "${changes.note}" ครับ เลือกรายการที่จะแก้:`);
+    delete changes.note; // ชื่อใช้หารายการ ไม่ได้เปลี่ยนชื่อ
+  } else {
+    tx = repo.lastTx(uid);
+    if (!tx) return 'ยังไม่มีรายการให้แก้ครับ';
+  }
+  if (!Object.keys(changes).length) return editMenu(tx); // "แก้ข้าว" เฉยๆ
+  return applyEdit(uid, tx, changes);
+}
+
+/** "ลบ" = ลบล่าสุดทันที · "ลบข้าว" = ถามยืนยันก่อน */
+function deleteCommand(uid, rest) {
+  if (!rest || rest === 'ล่าสุด') {
+    const last = repo.lastTx(uid);
+    if (!last) return 'ไม่มีรายการให้ลบครับ';
+    repo.deleteTx(uid, last.id);
+    return `🗑️ ลบแล้ว: ${txLabel(last)}\n\nวันนี้ใช้ไป ${fmt(spentToday(uid, now().date))} บาท`;
+  }
+  const tx = findTxByName(uid, rest);
+  if (!tx) return pickTx(uid, 'del', `ไม่เจอรายการชื่อ "${rest}" ครับ เลือกรายการที่จะลบ:`);
   return {
-    text:
-      `✏️ แก้ไข: ${txLabel(tx)}\n\nพิมพ์ค่าใหม่ได้เลย เช่น\n` +
-      `• 80 → แก้จำนวนเงิน\n• #เดินทาง → แก้หมวด\n• ข้าวมันไก่ 50 → แก้ทั้งรายการ\n• เมื่อวาน ข้าว 60 → แก้วันที่ด้วย`,
-    quick: [qText('ไม่แก้แล้ว', 'ยกเลิก')],
+    text: `ลบรายการนี้ใช่ไหมครับ?\n${txLabel(tx)}\n📅 ${shortDate(tx.date)}`,
+    quick: [qPost('🗑️ ลบเลย', `del:${tx.id}`, 'ลบเลย'), CANCEL],
   };
 }
 
@@ -323,6 +462,10 @@ function recordMany(uid, lines) {
       offset = { 'วันนี้': 0, 'เมื่อวาน': -1, 'เมื่อวานซืน': -2 }[day[1]];
       continue;
     }
+    if (EDIT_CMD.test(line) || DELETE_CMD.test(line)) {
+      failed.push(`${line} (คำสั่งแก้/ลบ ส่งทีละข้อความนะครับ)`);
+      continue;
+    }
     const e = parseEntry(line);
     if (!e) { failed.push(line); continue; }
     const date = now(e.dateOffset || offset).date;
@@ -331,13 +474,14 @@ function recordMany(uid, lines) {
   if (lines.length > 30) failed.push(`(อีก ${lines.length - 30} บรรทัด: ส่งได้ครั้งละไม่เกิน 30 รายการ)`);
 
   if (!saved.length) {
-    return `อ่านไม่ออกเลยครับ 😅 พิมพ์บรรทัดละรายการ เช่น\nข้าว 60\nกาแฟ 45`;
+    const why = failed.length ? `\n\nไม่ได้บันทึก:\n${failed.map((f) => `• ${f}`).join('\n')}` : '';
+    return `ไม่ได้บันทึกอะไรครับ 😅 จดหลายรายการให้พิมพ์บรรทัดละรายการ เช่น\nข้าว 60\nกาแฟ 45${why}`;
   }
 
   const n = now();
   const exp = saved.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const inc = saved.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const rows = saved.map((t) => `${txLabel(t)}${t.date !== n.date ? ` (${t.date})` : ''}`);
+  const rows = saved.map((t) => `${txLabel(t)}${t.date !== n.date ? ` (${shortDate(t.date)})` : ''}`);
   const text = [
     `✅ บันทึก ${saved.length} รายการ`,
     rows.join('\n'),
@@ -345,51 +489,84 @@ function recordMany(uid, lines) {
     exp ? `รวมจ่าย ${fmt(exp)} บาท` : '',
     inc ? `รวมรับ ${fmt(inc)} บาท` : '',
     `วันนี้ใช้ไป ${fmt(spentToday(uid, n.date))} บาท`,
-    failed.length ? `\n⚠️ อ่านไม่ออก ไม่ได้บันทึก:\n${failed.map((f) => `• ${f}`).join('\n')}` : '',
+    failed.length ? `\n⚠️ ไม่ได้บันทึก:\n${failed.map((f) => `• ${f}`).join('\n')}` : '',
   ].filter((x) => x !== '').join('\n');
 
   return {
     text,
     quick: [
-      qPost(`↩️ ลบทั้ง ${saved.length} รายการ`, `del:${saved.map((t) => t.id).join(',')}`, `ลบ ${saved.length} รายการนี้`),
-      qText('📅 วันนี้', 'วันนี้'),
-      qText('📊 สรุป', 'สรุป'),
+      qPost(`🗑️ ลบทั้ง ${saved.length} รายการ`, `del:${saved.map((t) => t.id).join(',')}`, `ลบ ${saved.length} รายการนี้`),
+      ...MENU.slice(0, 2),
     ],
   };
 }
 
-/** ปุ่มที่ผู้ใช้กด: del:<id,id,...> · cat:<id> · setcat:<id>:<หมวด> · edit:<id> */
+/**
+ * ปุ่มที่ผู้ใช้กด
+ *   del:<id,id,...> · edit:<id> · ask:<id>:amount|note · cat:<id> · setcat:<id>:<หมวด>
+ *   day:<id> · setday:<id>:<0|-1|-2> · cancel
+ */
 export function handlePostback(user, data) {
   const uid = user.id;
   const [action, idPart = '', ...rest] = data.split(':');
+  const arg = rest.join(':');
+
+  if (action === 'cancel') {
+    pendingEdit.delete(uid);
+    return 'โอเค ไม่แก้ครับ';
+  }
 
   if (action === 'del') {
+    pendingEdit.delete(uid);
     const ids = idPart.split(',').map(Number).filter(Number.isInteger).slice(0, 30);
     const txs = ids.map((id) => repo.getTx(uid, id)).filter(Boolean);
     if (!txs.length) return 'รายการนี้ถูกลบไปแล้วครับ';
     for (const tx of txs) repo.deleteTx(uid, tx.id);
-    if (txs.length === 1) return `🗑️ ลบแล้ว: ${txLabel(txs[0])}`;
-    return `🗑️ ลบแล้ว ${txs.length} รายการ (รวม ${fmt(txs.reduce((s, t) => s + t.amount, 0))} บาท)`;
+    const today = `\n\nวันนี้ใช้ไป ${fmt(spentToday(uid, now().date))} บาท`;
+    if (txs.length === 1) return `🗑️ ลบแล้ว: ${txLabel(txs[0])}${today}`;
+    return `🗑️ ลบแล้ว ${txs.length} รายการ (รวม ${fmt(txs.reduce((s, t) => s + t.amount, 0))} บาท)${today}`;
   }
 
+  if (!['edit', 'ask', 'cat', 'setcat', 'day', 'setday'].includes(action)) return 'ปุ่มนี้ใช้ไม่ได้แล้วครับ';
   const tx = repo.getTx(uid, Number(idPart));
-  if (!['cat', 'setcat', 'edit'].includes(action)) return 'ปุ่มนี้ใช้ไม่ได้แล้วครับ';
   if (!tx) return 'ไม่พบรายการนี้แล้วครับ (อาจถูกลบไปแล้ว)';
+  pendingEdit.delete(uid);
 
-  if (action === 'cat') {
-    return {
-      text: `เลือกหมวดใหม่ให้\n${txLabel(tx)}`,
-      quick: ALL_CATEGORIES.filter((c) => c !== tx.category).map((c) =>
-        qPost(`${icon(c)} ${c}`, `setcat:${tx.id}:${c}`, `หมวด ${c}`)
-      ),
-    };
+  switch (action) {
+    case 'edit':
+      return editMenu(tx);
+    case 'ask':
+      return askValue(uid, tx, arg === 'note' ? 'note' : 'amount');
+    case 'cat':
+      return {
+        text: `เลือกหมวดใหม่ของ "${txName(tx)}"\n(ตอนนี้ ${tx.category})`,
+        quick: [
+          ...ALL_CATEGORIES.filter((c) => c !== tx.category).map((c) =>
+            qPost(`${icon(c)} ${c}`, `setcat:${tx.id}:${c}`, `หมวด ${c}`)
+          ),
+          CANCEL,
+        ],
+      };
+    case 'setcat':
+      if (!ALL_CATEGORIES.includes(arg)) return 'หมวดนี้ใช้ไม่ได้ครับ';
+      return applyEdit(uid, tx, { category: arg });
+    case 'day': {
+      const days = [0, -1, -2].map((o) => ({ o, date: now(o).date })).filter((d) => d.date !== tx.date);
+      const name = { 0: 'วันนี้', '-1': 'เมื่อวาน', '-2': 'เมื่อวานซืน' };
+      return {
+        text: `เลือกวันที่ใหม่ของ "${txName(tx)}"\n(ตอนนี้ ${shortDate(tx.date)})\n\nวันอื่นๆ แก้ได้ในหน้าเว็บ`,
+        quick: [
+          ...days.map((d) => qPost(`${name[d.o]} ${shortDate(d.date)}`, `setday:${tx.id}:${d.o}`, `ย้ายไป${name[d.o]}`)),
+          CANCEL,
+        ],
+      };
+    }
+    case 'setday': {
+      const o = Number(arg);
+      if (![0, -1, -2].includes(o)) return 'วันที่นี้ใช้ไม่ได้ครับ';
+      return applyEdit(uid, tx, { date: now(o).date });
+    }
   }
-  if (action === 'setcat') {
-    const category = rest.join(':');
-    if (!ALL_CATEGORIES.includes(category)) return 'หมวดนี้ใช้ไม่ได้ครับ';
-    return applyEdit(uid, tx, { category });
-  }
-  return startEdit(uid, tx); // edit
 }
 
 /** ประมวลผลข้อความของผู้ใช้ แล้วคืนข้อความตอบกลับ */
@@ -400,34 +577,33 @@ export function handleText(user, input) {
   const n = now();
   const lines = t.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
 
-  // กำลังรอค่าใหม่หลังกดปุ่ม "แก้ไข"
+  // กำลังรอค่าใหม่หลังกดปุ่มในเมนูแก้ไข
   const pending = pendingEdit.get(uid);
   if (pending) {
     pendingEdit.delete(uid);
-    if (pending.exp > Date.now() && lines.length === 1) {
-      if (/^(ยกเลิก|ไม่แก้|cancel)$/i.test(t)) return 'โอเค ไม่แก้ครับ';
-      const changes = parseEdit(t);
-      if (changes) {
-        const tx = repo.getTx(uid, pending.txId);
-        return tx ? applyEdit(uid, tx, changes) : 'รายการที่จะแก้ถูกลบไปแล้วครับ';
+    const escape = MENU_WORDS.has(t) || EDIT_CMD.test(t) || DELETE_CMD.test(t) || lines.length !== 1;
+    if (/^(ยกเลิก|ไม่แก้|cancel)$/i.test(t)) return 'โอเค ไม่แก้ครับ';
+    if (pending.exp > Date.now() && !escape) {
+      const tx = repo.getTx(uid, pending.txId);
+      if (!tx) return 'รายการที่จะแก้ถูกลบไปแล้วครับ';
+      if (pending.field === 'amount') {
+        const amount = parseAmount(t);
+        if (amount) return applyEdit(uid, tx, { amount });
+        pendingEdit.set(uid, pending); // ยังรอตัวเลขอยู่
+        return { text: `พิมพ์เป็นตัวเลขอย่างเดียวนะครับ เช่น 80\n(จำนวนเงินของ "${txName(tx)}")`, quick: [CANCEL] };
       }
-      // อ่านเป็นค่าแก้ไขไม่ได้ → ถือว่าเป็นคำสั่งปกติ
+      const changes = parseEdit(t) || { note: t.slice(0, 200) };
+      return applyEdit(uid, tx, changes);
     }
   }
 
   // หลายบรรทัด = จดหลายรายการ
   if (lines.length > 1) return recordMany(uid, lines);
 
-  // แก้รายการล่าสุด: "แก้ 80", "แก้ #เดินทาง", "แก้ ข้าวมันไก่ 50", หรือ "แก้" เฉยๆ
-  let m = t.match(/^แก้(?:ไข)?(?:\s+(.+))?$/);
-  if (m) {
-    const last = repo.lastTx(uid);
-    if (!last) return 'ยังไม่มีรายการให้แก้ครับ';
-    if (!m[1]) return startEdit(uid, last);
-    const changes = parseEdit(m[1]);
-    if (!changes) return 'อ่านไม่ออกครับ ลองพิมพ์ เช่น "แก้ 80" หรือ "แก้ #เดินทาง"';
-    return applyEdit(uid, last, changes);
-  }
+  let m = t.match(EDIT_CMD);
+  if (m) return editCommand(uid, m[1].trim());
+
+  if (/^(ยกเลิก|cancel)$/i.test(t)) return 'ไม่มีอะไรให้ยกเลิกครับ\nถ้าจะลบรายการล่าสุด พิมพ์ "ลบ"';
 
   if (['ช่วย', 'help', 'วิธีใช้', 'คำสั่ง', '?'].includes(lower)) return HELP;
   if (['เว็บ', 'web', 'ลิงก์'].includes(lower)) {
@@ -437,16 +613,9 @@ export function handleText(user, input) {
     return `👤 ${user.name}\nชื่อผู้ใช้เว็บ: ${user.username}${user.is_admin ? '\n(ผู้ดูแลระบบ)' : ''}`;
   }
   if (/^(เชื่อม|link)\s*[A-Za-z0-9]{6}$/i.test(t)) return 'บัญชี LINE นี้เชื่อมอยู่แล้วครับ';
-  if (t === 'วันนี้') return todayText(uid);
-  if (/^สรุป\s*(เดือน)?ที่แล้ว$/.test(t)) return summaryText(uid, prevMonth(n.month));
-  if (/^สรุป(\s*เดือนนี้)?$/.test(t)) return summaryText(uid, n.month);
-
-  if (/^(ลบ|ลบล่าสุด|ยกเลิก|undo)$/i.test(t)) {
-    const last = repo.lastTx(uid);
-    if (!last) return 'ไม่มีรายการให้ลบครับ';
-    repo.deleteTx(uid, last.id);
-    return `🗑️ ลบแล้ว: ${last.note || last.category} ${fmt(last.amount)}`;
-  }
+  if (t === 'วันนี้') return todayMessage(uid);
+  if (/^สรุป\s*(เดือน)?ที่แล้ว$/.test(t)) return summaryMessage(uid, prevMonth(n.month));
+  if (/^สรุป(\s*เดือนนี้)?$/.test(t)) return summaryMessage(uid, n.month);
 
   if (t === 'บิล') return billsText(uid);
 
@@ -459,13 +628,18 @@ export function handleText(user, input) {
   }
   if (/^เพิ่มบิล/.test(t)) return 'รูปแบบ: เพิ่มบิล ค่าเน็ต 599 วันที่ 5';
 
-  m = t.match(/^ลบบิล\s+(.+)$/);
+  m = t.match(/^ลบบิล\s*(.*)$/);
   if (m) {
+    if (!m[1]) return 'พิมพ์ "ลบบิล" ตามด้วยชื่อบิล เช่น ลบบิล ค่าเน็ต';
     const bill = repo.findBillByName(uid, m[1]);
     if (!bill) return `ไม่เจอบิล "${m[1]}" ครับ`;
     repo.deleteBill(uid, bill.id);
     return `🗑️ ลบบิล "${bill.name}" แล้ว`;
   }
+
+  // "ลบ" / "ลบข้าว" — ไม่จดเป็นรายการใหม่เด็ดขาด
+  m = t.match(DELETE_CMD);
+  if (m) return deleteCommand(uid, m[1].trim());
 
   m = t.match(/^จ่าย(?:บิล)?\s*(.+?)(?:\s+([\d,]+(?:\.\d+)?))?$/);
   if (m) {

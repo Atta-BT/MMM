@@ -13,6 +13,7 @@ COPY package.json ./
 COPY src ./src
 COPY public ./public
 COPY scripts ./scripts
+COPY assets ./assets
 
 # โฟลเดอร์เก็บฐานข้อมูล (ผูกกับ volume ใน docker-compose)
 RUN mkdir -p /app/data && chown -R node:node /app/data

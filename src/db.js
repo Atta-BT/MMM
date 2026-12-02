@@ -249,6 +249,11 @@ export function deleteTx(userId, id) {
   return db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
 }
 
+/** รายการล่าสุดตามลำดับที่จด (ใหม่สุดก่อน) */
+export function recentTx(userId, limit = 10) {
+  return db.prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT ?').all(userId, limit);
+}
+
 export function lastTx(userId) {
   return db.prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(userId);
 }
