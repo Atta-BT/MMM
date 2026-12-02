@@ -1,0 +1,219 @@
+// เทสต์อ่านสลิป: แยกข้อมูลจากข้อความ OCR (ไม่ต้องมี tesseract) และขั้นตอนยืนยันใน LINE
+// ข้อความตัวอย่างทำขึ้นเองตามรูปแบบสลิปของแต่ละธนาคาร ชื่อและเลขทั้งหมดเป็นของปลอม
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { tempDir, removeDir } from './helpers.js';
+
+const TODAY = '2026-12-02';
+
+const KBANK = `โอนเงินสำเร็จ
+2 ธ.ค. 69 14:05 น.
+@ นาย สมชาย ใจดี
+ธ.กสิกรไทย
+xxx-x-x1234-x
+นางสาว สมหญิง รักเรียน
+ธ.ไทยพาณิชย์
+xxx-x-x5678-x
+เลขที่รายการ:
+015336141907BTF02838
+จำนวน:
+1,500.00 บาท
+ค่าธรรมเนียม:
+0.00 บาท`;
+
+const SCB = `โอนเงินสำเร็จ
+02 ธ.ค. 2569 - 09:41
+รหัสอ้างอิง: 202612020941A1B2C3D4E5
+จาก นาย สมชาย ใจดี
+xxx-xxx123-4
+ไปยัง ร้านกาแฟดอยช้าง
+xxx-xxx567-8
+จำนวนเงิน 85.00`;
+
+const KTB = `โอนเงินสำเร็จ
+วันที่ทำรายการ 01 ธ.ค. 2569 - 18:20
+รหัสอ้างอิง 2026120118201234567
+ผู้รับเงิน นาย ทดสอบ ระบบ
+จํานวนเงิน 12,345.50 บาท
+ค่าธรรมเนียม 0.00 บาท`;
+
+const ENGLISH = `Transfer successful
+30 Nov 2026 10:15
+Ref No. 1234567890AB
+From MR. JOHN DOE
+To MS. JANE ROE
+Amount 250.00 THB
+Fee 0.00 THB`;
+
+let parseSlip;
+let dir, repo, bot;
+before(async () => {
+  dir = tempDir();
+  process.env.DATA_DIR = dir; // ต้องตั้งก่อน import db.js
+  delete process.env.WEB_PASSWORD;
+  delete process.env.LINE_CHANNEL_ACCESS_TOKEN;
+  ({ parseSlip } = await import('../src/slip.js'));
+  repo = await import('../src/db.js');
+  bot = await import('../src/bot.js');
+});
+after(() => {
+  repo?.db.close();
+  removeDir(dir);
+});
+
+describe('parseSlip', () => {
+  test('K PLUS: ไม่มีหัวข้อชื่อ ใช้ชื่อแรกเป็นผู้โอน ชื่อที่สองเป็นผู้รับ', () => {
+    assert.deepEqual(parseSlip(KBANK, TODAY), {
+      amount: 1500,
+      date: '2026-12-02',
+      ref: '015336141907BTF02838',
+      sender: 'นาย สมชาย ใจดี',
+      receiver: 'นางสาว สมหญิง รักเรียน',
+    });
+  });
+
+  test('SCB: ปี พ.ศ. 4 หลัก และหัวข้อ จาก/ไปยัง', () => {
+    assert.deepEqual(parseSlip(SCB, TODAY), {
+      amount: 85,
+      date: '2026-12-02',
+      ref: '202612020941A1B2C3D4E5',
+      sender: 'นาย สมชาย ใจดี',
+      receiver: 'ร้านกาแฟดอยช้าง',
+    });
+  });
+
+  test('กรุงไทย: "จํานวน" ที่ OCR แยกสระ และไม่เอาค่าธรรมเนียมเป็นยอด', () => {
+    const s = parseSlip(KTB, TODAY);
+    assert.equal(s.amount, 12345.5);
+    assert.equal(s.date, '2026-12-01');
+    assert.equal(s.ref, '2026120118201234567');
+    assert.equal(s.receiver, 'นาย ทดสอบ ระบบ');
+  });
+
+  test('สลิปภาษาอังกฤษ', () => {
+    assert.deepEqual(parseSlip(ENGLISH, TODAY), {
+      amount: 250,
+      date: '2026-11-30',
+      ref: '1234567890AB',
+      sender: 'MR. JOHN DOE',
+      receiver: 'MS. JANE ROE',
+    });
+  });
+
+  test('เลขไทย และวันที่แบบตัวเลข', () => {
+    const s = parseSlip('โอนเงินสำเร็จ\n๒ ธ.ค. ๖๙\nจำนวนเงิน ๓๐๐.๐๐ บาท', TODAY);
+    assert.equal(s.amount, 300);
+    assert.equal(s.date, '2026-12-02');
+    assert.equal(parseSlip('วันที่ 28/11/2569\nยอดโอน 99.50', TODAY).date, '2026-11-28');
+    assert.equal(parseSlip('28/11/26 จำนวนเงิน 99.50', TODAY).date, '2026-11-28');
+  });
+
+  test('ไม่มีหัวข้อยอดเงิน: ใช้ตัวเลขที่ตามด้วย "บาท" หรือมีทศนิยม 2 ตำแหน่ง', () => {
+    assert.equal(parseSlip('ชำระเงินสำเร็จ\n7-Eleven\n45.00 บาท', TODAY).amount, 45);
+    assert.equal(parseSlip('ค่าธรรมเนียม 10.00 บาท\n2,000.00', TODAY).amount, 2000);
+  });
+
+  test('ไม่เอาเวลา/เลขบัญชีเป็นยอดเงิน', () => {
+    assert.equal(parseSlip('จำนวนเงิน 14:05 xxx-x-x1234-x 520.00 บาท', TODAY).amount, 520);
+  });
+
+  test('วันที่ในอนาคตหรือวันที่ไม่มีจริง → null', () => {
+    assert.equal(parseSlip('5 ธ.ค. 69\nจำนวนเงิน 100.00', TODAY).date, null);
+    assert.equal(parseSlip('31 ก.พ. 69\nจำนวนเงิน 100.00', TODAY).date, null);
+  });
+
+  test('ไม่ใช่สลิป → ทุกช่องเป็น null', () => {
+    assert.deepEqual(parseSlip('สวัสดีครับ วันนี้อากาศดี', TODAY), {
+      amount: null, date: null, ref: null, receiver: null, sender: null,
+    });
+    assert.equal(parseSlip('', TODAY).amount, null);
+  });
+});
+
+describe('ขั้นตอนสลิปใน LINE', () => {
+  let alice, bob;
+  before(() => {
+    alice = repo.createUser({ name: 'Alice', username: 'alice', password: 'pass-alice' });
+    bob = repo.createUser({ name: 'Bob', username: 'bob', password: 'pass-bob' });
+  });
+
+  const slipIdOf = (msg) => Number(msg.quick[0].data.split(':')[1]);
+
+  test('อ่านได้ → ยังไม่บันทึกจนกว่าจะกดยืนยัน', () => {
+    const before = repo.recentTx(alice.id, 100).length;
+    const msg = bot.slipFromText(alice, SCB, 'hash-scb');
+    assert.match(msg.text, /85/);
+    assert.match(msg.text, /ร้านกาแฟดอยช้าง/);
+    assert.deepEqual(msg.quick.map((q) => q.data.split(':')[0]), ['slip', 'slip', 'slipno']);
+    assert.equal(repo.recentTx(alice.id, 100).length, before);
+
+    const res = bot.handlePostback(alice, msg.quick[0].data);
+    assert.match(res.text, /บันทึกรายจ่ายจากสลิป/);
+    const tx = repo.lastTx(alice.id);
+    assert.equal(tx.amount, 85);
+    assert.equal(tx.type, 'expense');
+    assert.equal(tx.source, 'slip');
+    assert.equal(tx.date, repo.getSlip(alice.id, slipIdOf(msg)).slip_date ?? tx.date);
+    assert.equal(tx.note, 'โอนให้ ร้านกาแฟดอยช้าง');
+    assert.equal(repo.getSlip(alice.id, slipIdOf(msg)).status, 'saved');
+  });
+
+  test('ส่งสลิปเดิมซ้ำ (เลขอ้างอิงเดิม หรือรูปเดิม) → บอกว่าบันทึกแล้ว', () => {
+    assert.match(bot.slipFromText(alice, SCB, 'another-hash').text, /บันทึกไปแล้ว/);
+    assert.ok(repo.findSlipTx(alice.id, { image_hash: 'hash-scb' }));
+  });
+
+  test('กดยืนยันซ้ำ → ไม่บันทึกซ้ำ', () => {
+    const msg = bot.slipFromText(alice, KTB, 'hash-ktb');
+    bot.handlePostback(alice, msg.quick[0].data);
+    const count = repo.recentTx(alice.id, 100).length;
+    assert.match(bot.handlePostback(alice, msg.quick[0].data).text, /บันทึกไปแล้ว/);
+    assert.equal(repo.recentTx(alice.id, 100).length, count);
+  });
+
+  test('เป็นรายรับ → หมวดรายรับ ใช้ชื่อผู้โอน', () => {
+    const msg = bot.slipFromText(alice, ENGLISH, 'hash-en');
+    bot.handlePostback(alice, msg.quick[1].data);
+    const tx = repo.lastTx(alice.id);
+    assert.equal(tx.type, 'income');
+    assert.equal(tx.category, 'รายรับ');
+    assert.equal(tx.note, 'รับโอนจาก MR. JOHN DOE');
+    assert.equal(tx.date, repo.getSlip(alice.id, slipIdOf(msg)).slip_date ?? tx.date);
+  });
+
+  test('ยกเลิก → ไม่บันทึก', () => {
+    const msg = bot.slipFromText(alice, KBANK, 'hash-kbank');
+    const count = repo.recentTx(alice.id, 100).length;
+    assert.match(bot.handlePostback(alice, msg.quick[2].data), /ไม่บันทึก/);
+    assert.equal(repo.getSlip(alice.id, slipIdOf(msg)).status, 'cancelled');
+    assert.equal(repo.recentTx(alice.id, 100).length, count);
+  });
+
+  test('ลบรายการที่มาจากสลิปแล้ว ส่งสลิปเดิมใหม่ได้', () => {
+    const tx = repo.findSlipTx(alice.id, { trans_ref: '202612020941A1B2C3D4E5' });
+    repo.deleteTx(alice.id, tx.id);
+    assert.ok(bot.slipFromText(alice, SCB, 'hash-scb').quick);
+  });
+
+  test('อ่านยอดไม่ได้ → ข้อความแนะนำ ไม่สร้างสลิป', () => {
+    const count = repo.db.prepare('SELECT COUNT(*) AS c FROM slips').get().c;
+    assert.match(bot.slipFromText(alice, 'รูปแมว', 'hash-cat'), /อ่านยอดเงิน/);
+    assert.equal(repo.db.prepare('SELECT COUNT(*) AS c FROM slips').get().c, count);
+  });
+
+  test('ผู้ใช้อื่นกดปุ่มสลิปของคนอื่นไม่ได้ และสลิปเดียวกันไม่นับข้ามผู้ใช้', () => {
+    const msg = bot.slipFromText(alice, KTB.replace('2026120118201234567', '2026120118209999999'), 'hash-x');
+    const id = slipIdOf(msg);
+    assert.equal(bot.handlePostback(bob, `slip:${id}:expense`), 'ไม่พบสลิปนี้ครับ');
+    assert.equal(bot.handlePostback(bob, `slipno:${id}`), 'ไม่พบสลิปนี้ครับ');
+    assert.equal(repo.getSlip(alice.id, id).status, 'pending');
+    assert.equal(repo.getSlip(bob.id, id), undefined);
+    // bob ส่งสลิปเลขเดียวกับที่ alice บันทึกแล้ว → ของ bob ยังบันทึกได้
+    assert.ok(bot.slipFromText(bob, KTB, 'hash-ktb').quick);
+  });
+
+  test('ลบผู้ใช้ → ลบสลิปของเขาด้วย', () => {
+    repo.deleteUser(bob.id);
+    assert.equal(repo.db.prepare('SELECT COUNT(*) AS c FROM slips WHERE user_id = ?').get(bob.id).c, 0);
+  });
+});

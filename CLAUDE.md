@@ -8,6 +8,7 @@
 - Caddy (`windows\caddy.exe` + `windows\Caddyfile`) ทำ HTTPS แล้ว reverse proxy ไปที่ `127.0.0.1:3000`
 - URL จริง: `https://168-222-28-132.sslip.io` / LINE webhook: `/webhook`
 - ข้อมูล: `data\money.db` (SQLite, WAL) — **ห้ามลบ ห้ามแก้ตรงๆ ห้าม commit**
+- อ่านสลิป: Tesseract OCR + ภาษาไทย ติดตั้งด้วย `windows\install-tesseract.ps1` (Admin)
 - Log: `logs\app.log` (แอปเขียนเองผ่าน `src/log.js` หมุนไฟล์ที่ 5 MB เก็บ 5 ไฟล์), `logs\app-console.log` (error ที่หลุดจาก logger), `logs\caddy.log`
 
 ## คำสั่ง
@@ -23,6 +24,7 @@
 | `src/server.js` | HTTP server (`node:http` ล้วน ไม่มี framework), routing, auth, REST API |
 | `src/bot.js` | LINE webhook, คำสั่งในแชต (`handleText(user, text)`), แจ้งเตือนรายวัน |
 | `src/parser.js` | แปลง "ข้าว 60" → `{type, amount, note, category, dateOffset}` และเดาหมวด (เลือก keyword ที่ยาวที่สุด) |
+| `src/slip.js` | อ่านสลิปโอนเงิน: เรียก Tesseract (`TESSERACT_PATH`, ค่าเริ่มต้น `C:\Program Files\Tesseract-OCR\tesseract.exe`) และ `parseSlip(text)` แยกยอด/วันที่/ชื่อ/เลขอ้างอิง |
 | `src/db.js` | schema, migration, ฟังก์ชันเข้าถึงข้อมูลทั้งหมด, hash รหัสผ่าน (scrypt) |
 | `src/time.js` | วันเวลาตามโซน `Asia/Bangkok` (`now()`, `monthLabel()`, `fmt()`) |
 | `src/log.js` | `log.info/warn/error` มีเวลาไทยนำหน้า (ใช้แทน `console.*`) |

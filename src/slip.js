@@ -1,0 +1,215 @@
+// อ่านสลิปโอนเงินจากรูป: OCR ด้วย Tesseract (โปรแกรมภายนอก ไม่ใช่ npm) แล้วแยกข้อมูลจากข้อความ
+// รูปไม่ออกนอกเครื่อง: เขียนเป็นไฟล์ชั่วคราว อ่านเสร็จแล้วลบทันที
+import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { now } from './time.js';
+
+const TESSERACT =
+  process.env.TESSERACT_PATH ||
+  (process.platform === 'win32' ? 'C:\\Program Files\\Tesseract-OCR\\tesseract.exe' : 'tesseract');
+const OCR_TIMEOUT = 60_000;
+
+// อ่านทีละรูป กันเครื่องทำงานหนักเมื่อส่งมาหลายรูปพร้อมกัน
+let queue = Promise.resolve();
+
+/** OCR รูป (Buffer) คืนข้อความ; ถ้าไม่พบโปรแกรม tesseract จะ throw error ที่มี code = 'ENOENT' */
+export function ocrImage(buf) {
+  const job = queue.then(() => runTesseract(buf));
+  queue = job.catch(() => {});
+  return job;
+}
+
+async function runTesseract(buf) {
+  const file = path.join(os.tmpdir(), `money-bot-slip-${crypto.randomUUID()}.img`);
+  await fs.writeFile(file, buf);
+  try {
+    return await new Promise((resolve, reject) => {
+      execFile(
+        TESSERACT,
+        // psm 6 = อ่านเป็นบล็อกเดียว ให้หัวข้อกับค่าอยู่บรรทัดเดียวกัน (เช่น "จำนวนเงิน 1,500.00 บาท")
+        [file, 'stdout', '-l', 'tha+eng', '--psm', '6'],
+        { timeout: OCR_TIMEOUT, maxBuffer: 1024 * 1024, windowsHide: true, encoding: 'utf8' },
+        (err, stdout) => (err ? reject(err) : resolve(stdout))
+      );
+    });
+  } finally {
+    await fs.rm(file, { force: true });
+  }
+}
+
+// ---------------- แยกข้อมูลจากข้อความ OCR ----------------
+const THAI_MONTHS = [
+  ['มค', 'มกราคม'], ['กพ', 'กุมภาพันธ์'], ['มีค', 'มีนาคม'], ['เมย', 'เมษายน'],
+  ['พค', 'พฤษภาคม'], ['มิย', 'มิถุนายน'], ['กค', 'กรกฎาคม'], ['สค', 'สิงหาคม'],
+  ['กย', 'กันยายน'], ['ตค', 'ตุลาคม'], ['พย', 'พฤศจิกายน'], ['ธค', 'ธันวาคม'],
+];
+const EN_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+function monthIndex(word) {
+  const w = word.replace(/[.\s]/g, '').toLowerCase();
+  if (!w) return -1;
+  const th = THAI_MONTHS.findIndex(([short, full]) => w === short || w === full);
+  if (th >= 0) return th;
+  return EN_MONTHS.findIndex((m) => w.startsWith(m) && w.length <= 9);
+}
+
+/** ปีจากสลิป → ค.ศ. ("69" / "2569" / "2026" / "26") ปี 2 หลักเลือกแบบที่ใกล้ปีปัจจุบันที่สุด */
+function toYear(y, thisYear) {
+  const n = Number(y);
+  if (y.length === 4) return n > 2400 ? n - 543 : n;
+  const ce = 2000 + n;
+  const be = 2500 + n - 543;
+  return Math.abs(ce - thisYear) <= Math.abs(be - thisYear) ? ce : be;
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+
+function validDate(y, m, d, today) {
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  const iso = `${y}-${pad(m)}-${pad(d)}`;
+  if (iso > today) return null; // สลิปจากอนาคต = อ่านผิด
+  const [ty, tm, td] = today.split('-').map(Number);
+  if ((Date.UTC(ty, tm - 1, td) - dt.getTime()) / 86400000 > 366 * 2) return null; // เก่าเกิน 2 ปี น่าจะอ่านผิด
+  return iso;
+}
+
+function findDate(text, today) {
+  const thisYear = Number(today.slice(0, 4));
+  // "2 ธ.ค. 69", "02 ธ.ค. 2569", "2 ธันวาคม 2569", "02 Dec 2025"
+  const named = /(?<!\d)(\d{1,2})\s*([\u0E01-\u0E4F][\u0E01-\u0E4F.\s]{1,14}?|[A-Za-z]{3,9}\.?)\s*(\d{4}|\d{2})(?![\d:.])/g;
+  for (const m of text.matchAll(named)) {
+    const mi = monthIndex(m[2]);
+    if (mi < 0) continue;
+    const iso = validDate(toYear(m[3], thisYear), mi + 1, Number(m[1]), today);
+    if (iso) return iso;
+  }
+  // "02/12/2569", "02-12-25"
+  for (const m of text.matchAll(/(?<!\d)(\d{1,2})[/-](\d{1,2})[/-](\d{4}|\d{2})(?!\d)/g)) {
+    const iso = validDate(toYear(m[3], thisYear), Number(m[2]), Number(m[1]), today);
+    if (iso) return iso;
+  }
+  return null;
+}
+
+const AMOUNT_LABEL = /(จำนวนเงิน|จํานวนเงิน|จำนวน|จํานวน|ยอดเงิน|ยอดโอน|ยอดชำระ|ยอดชําระ|amount|total)/i;
+const NOT_AMOUNT = /(ค่าธรรมเนียม|ค่าธรรม|ธรรมเนียม|fee|คงเหลือ|balance|ยอดเงินคงเหลือ)/i;
+const NUMBER = /(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d,]*\d)/;
+
+function toAmount(s) {
+  const a = Number(s.replace(/,/g, ''));
+  return a > 0 && a < 1e9 ? Math.round(a * 100) / 100 : null;
+}
+
+/** ตัดเลขบัญชี/วันเวลาออกก่อนหาตัวเลขยอดเงิน */
+const stripNoise = (s) =>
+  s
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' ')        // เวลา
+    .replace(/[xX*•]{2,}[\dxX*•-]*/g, ' ')                // เลขบัญชีที่ปิดบางส่วน
+    .replace(/\d{3,4}-\d{1,6}-\d{1,6}(?:-\d+)?/g, ' ');   // เลขบัญชีมีขีด
+
+function findAmount(lines) {
+  // 1) บรรทัดที่มีหัวข้อ "จำนวนเงิน" → ตัวเลขหลังหัวข้อ หรือบรรทัดถัดไป
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(AMOUNT_LABEL);
+    if (!m || NOT_AMOUNT.test(lines[i])) continue;
+    const after = stripNoise(lines[i].slice(m.index + m[0].length));
+    const here = after.match(NUMBER);
+    if (here && toAmount(here[1])) return toAmount(here[1]);
+    const next = lines[i + 1];
+    if (next && !NOT_AMOUNT.test(next) && !AMOUNT_LABEL.test(next)) {
+      const n = stripNoise(next).match(NUMBER);
+      if (n && toAmount(n[1])) return toAmount(n[1]);
+    }
+  }
+  // 2) ไม่มีหัวข้อ: ตัวเลขที่ตามด้วย "บาท"/THB หรือมีทศนิยม 2 ตำแหน่ง
+  for (const line of lines) {
+    if (NOT_AMOUNT.test(line)) continue;
+    const s = stripNoise(line);
+    const m =
+      s.match(/(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(?:บาท|บ\.|THB|฿)/i) ||
+      s.match(/(?<![\d.,])(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![\d,]*\d)/);
+    if (m && toAmount(m[1])) return toAmount(m[1]);
+  }
+  return null;
+}
+
+const REF_LABEL =
+  /(เลขที่รายการ|รหัสอ้างอิง|เลขอ้างอิง|หมายเลขอ้างอิง|เลขที่อ้างอิง|transaction\s*(?:id|no\.?|ref\.?)|ref(?:erence)?\.?\s*(?:no\.?|number|id)?)\s*[:：]?/i;
+
+function findRef(lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(REF_LABEL);
+    if (!m) continue;
+    for (const s of [lines[i].slice(m.index + m[0].length), lines[i + 1] || '']) {
+      const code = s.replace(/\s+/g, '').match(/[A-Za-z0-9]{8,40}/);
+      if (code && /\d{4}/.test(code[0])) return code[0];
+    }
+  }
+  return null;
+}
+
+// คำนำหน้าชื่อบุคคล/ร้าน ใช้เดาบรรทัดชื่อในสลิปที่ไม่มีหัวข้อ (เช่น K PLUS)
+const NAME_PREFIX = /^(นาย|นางสาว|นาง|น\.ส\.?|ด\.ช\.?|ด\.ญ\.?|mr\.?|mrs\.?|ms\.?|miss|บริษัท|บจก\.?|หจก\.?|ร้าน)\s*\S/i;
+const TO_LABEL = /^(ไปยัง|ไปที่|ไปที|โอนให้|โอนไปยัง|ผู้รับ(?:เงิน)?|ถึง|to|receiver)\s*[:：]?\s*/i;
+const FROM_LABEL = /^(จาก|ผู้โอน|ผู้ส่ง|from|sender)\s*[:：]?\s*/i;
+
+function cleanName(s) {
+  const name = stripNoise(String(s))
+    .replace(/\s(?:เลขที่บัญชี|บัญชี|ธนาคาร|account|acc\.|bank)[\s\S]*$/i, '') // \b ใช้กับอักษรไทยไม่ได้
+    .replace(/[|\\_=<>~^`"@©®•→↓]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  // ต้องมีตัวอักษรอย่างน้อย 2 ตัว (ไม่ใช่เลขบัญชีล้วน)
+  if ((name.match(/[A-Za-z\u0E01-\u0E2E]/g) || []).length < 2) return null;
+  return Array.from(name).slice(0, 60).join('');
+}
+
+function findByLabel(lines, label) {
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(label);
+    if (!m) continue;
+    const name = cleanName(lines[i].slice(m[0].length)) || cleanName(lines[i + 1] || '');
+    if (name) return name;
+  }
+  return null;
+}
+
+/**
+ * แยกข้อมูลจากข้อความ OCR ของสลิป
+ * คืน { amount, date, ref, receiver, sender } (ช่องที่อ่านไม่ได้เป็น null)
+ */
+export function parseSlip(text, today = now().date) {
+  const lines = String(text || '')
+    .replace(/[๐-๙]/g, (c) => String(c.charCodeAt(0) - 0x0e50)) // เลขไทย → อารบิก
+    .replace(/\u0E4D\u0E32/g, 'ำ') // "ํา" ที่ OCR แยกเป็น 2 ตัว → "ำ"
+    .split(/\r?\n/)
+    .map((l) => l.replace(/[ \t\u00A0]+/g, ' ').trim())
+    .filter(Boolean);
+
+  let receiver = findByLabel(lines, TO_LABEL);
+  let sender = findByLabel(lines, FROM_LABEL);
+  if (!receiver || !sender) {
+    // สลิปไม่มีหัวข้อ: ชื่อแรกคือผู้โอน ชื่อที่สองคือผู้รับ
+    const names = lines
+      .map((l) => l.replace(/^[^A-Za-zก-ฮเ-ไ]+/, '')) // ตัดสัญลักษณ์ที่ OCR อ่านเกินมาหน้าชื่อ
+      .filter((l) => NAME_PREFIX.test(l))
+      .map(cleanName)
+      .filter(Boolean);
+    if (names.length >= 2) {
+      sender ||= names[0];
+      receiver ||= names[1];
+    }
+  }
+
+  return {
+    amount: findAmount(lines),
+    date: findDate(lines.join('\n'), today),
+    ref: findRef(lines),
+    receiver,
+    sender,
+  };
+}

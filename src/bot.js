@@ -3,6 +3,7 @@ import * as repo from './db.js';
 import { parseEntry, guessCategory, ALL_CATEGORIES, INCOME_CATEGORY, DEFAULT_CATEGORY } from './parser.js';
 import { now, prevMonth, monthLabel, fmt } from './time.js';
 import { todayBubble, summaryBubble, billsBubble } from './flex.js';
+import { ocrImage, parseSlip } from './slip.js';
 import { log } from './log.js';
 
 const SECRET = process.env.LINE_CHANNEL_SECRET || '';
@@ -58,6 +59,22 @@ export function toMessage(m) {
   if (quick?.length) msg.quickReply = { items: quick.slice(0, 13).map((action) => ({ type: 'action', action })) };
   return msg;
 }
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+/** ดึงไฟล์รูปที่ผู้ใช้ส่งมาจาก LINE (ไม่นับโควตา) */
+async function fetchLineContent(messageId) {
+  if (!TOKEN) throw new Error('ยังไม่ได้ตั้ง LINE_CHANNEL_ACCESS_TOKEN');
+  const res = await fetch(`https://api-data.line.me/v2/bot/message/${encodeURIComponent(messageId)}/content`, {
+    headers: { Authorization: `Bearer ${TOKEN}` },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`LINE content API ${res.status}`);
+  if (Number(res.headers.get('content-length') || 0) > MAX_IMAGE_BYTES) throw new Error('รูปใหญ่เกินไป');
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > MAX_IMAGE_BYTES) throw new Error('รูปใหญ่เกินไป');
+  return buf;
+}
+
 export const reply = (replyToken, m) => lineApi('reply', { replyToken, messages: [toMessage(m)] });
 export const push = (to, m) => lineApi('push', { to, messages: [toMessage(m)] });
 
@@ -128,8 +145,16 @@ async function handleEvent(ev) {
 
   if (ev.type !== 'message') return;
 
+  if (ev.message.type === 'image') {
+    if (!user) return reply(ev.replyToken, NOT_REGISTERED);
+    return reply(ev.replyToken, withMenu(await handleSlipImage(user, ev.message.id)));
+  }
+
   if (ev.message.type !== 'text') {
-    return reply(ev.replyToken, user ? withMenu('ตอนนี้รับเฉพาะข้อความนะครับ ลองพิมพ์ เช่น "ข้าว 60"') : NOT_REGISTERED);
+    return reply(
+      ev.replyToken,
+      user ? withMenu('ตอนนี้รับข้อความกับรูปสลิปโอนเงินนะครับ ลองพิมพ์ เช่น "ข้าว 60"') : NOT_REGISTERED
+    );
   }
 
   if (!user) {
@@ -153,6 +178,7 @@ const HELP = `📝 วิธีจด
 • +เงินเดือน 30000 → รายรับ
 • เมื่อวาน ข้าว 60 → ลงวันที่เมื่อวาน
 • จดหลายรายการ: พิมพ์บรรทัดละรายการในข้อความเดียว
+• ส่งรูปสลิปโอนเงิน → อ่านยอดให้ แล้วกดยืนยันก่อนบันทึก
 
 ✏️ แก้ / ลบ
 • กดปุ่ม ✏️ แก้ไข ใต้รายการที่จด แล้วเลือกว่าจะแก้อะไร
@@ -507,10 +533,113 @@ function recordMany(uid, lines) {
   };
 }
 
+// ---------------- สลิปโอนเงิน ----------------
+const SLIP_UNREADABLE = `อ่านยอดเงินจากรูปนี้ไม่ได้ครับ 😅
+ถ้าเป็นสลิปโอนเงิน ลองส่งรูปสลิปเต็มใบ (ไม่ครอป ไม่ถ่ายจากจอ)
+หรือพิมพ์จดเองได้เลย เช่น "โอนค่าห้อง 4500"`;
+
+const slipSaved = (tx) => ({
+  text: `สลิปนี้บันทึกไปแล้วครับ\n${txLabel(tx)}\n📅 ${shortDate(tx.date)}`,
+  quick: txButtons(tx),
+});
+
+/** รับรูปจาก LINE → OCR → ตอบพร้อมปุ่มยืนยัน */
+async function handleSlipImage(user, messageId) {
+  let buf;
+  try {
+    buf = await fetchLineContent(messageId);
+  } catch (err) {
+    log.error('[slip] ดึงรูปจาก LINE ไม่สำเร็จ:', err.message);
+    return 'โหลดรูปไม่สำเร็จครับ ลองส่งใหม่อีกครั้งนะครับ';
+  }
+  const hash = crypto.createHash('sha256').update(buf).digest('hex');
+  const saved = repo.findSlipTx(user.id, { image_hash: hash });
+  if (saved) return slipSaved(saved);
+
+  let text;
+  const started = Date.now();
+  try {
+    text = await ocrImage(buf);
+  } catch (err) {
+    if (err.code === 'ENOENT') {
+      log.error('[slip] ไม่พบโปรแกรม tesseract (ติดตั้งด้วย windows\\install-tesseract.ps1 หรือตั้ง TESSERACT_PATH)');
+      return 'ตอนนี้ระบบอ่านสลิปยังไม่พร้อมครับ 🙏\nพิมพ์จดเองไปก่อนได้เลย เช่น "โอนค่าห้อง 4500"';
+    }
+    log.error('[slip] OCR ไม่สำเร็จ:', err.message);
+    return 'อ่านรูปไม่สำเร็จครับ ลองส่งใหม่อีกครั้งนะครับ';
+  }
+  const msg = slipFromText(user, text, hash);
+  // ไม่ log ข้อความในสลิป (มีชื่อและเลขบัญชี)
+  log.info(`[slip] ${user.username} อ่านสลิปใน ${Date.now() - started} ms ${typeof msg === 'string' ? '(อ่านยอดไม่ได้/ซ้ำ)' : ''}`);
+  return msg;
+}
+
+/** จากข้อความ OCR → เก็บสลิปไว้รอยืนยัน แล้วคืนข้อความพร้อมปุ่ม */
+export function slipFromText(user, ocrText, imageHash = null) {
+  const uid = user.id;
+  const s = parseSlip(ocrText);
+  if (!s.amount) return SLIP_UNREADABLE;
+  const saved = s.ref && repo.findSlipTx(uid, { trans_ref: s.ref });
+  if (saved) return slipSaved(saved);
+
+  const slip = repo.addSlip(uid, {
+    image_hash: imageHash, trans_ref: s.ref, amount: s.amount,
+    slip_date: s.date, receiver: s.receiver, sender: s.sender,
+  });
+  const info = [
+    `💰 ${fmt(slip.amount)} บาท`,
+    `📅 ${slip.slip_date ? shortDate(slip.slip_date) : `อ่านวันที่ไม่ได้ (จะลงวันนี้ ${shortDate(now().date)})`}`,
+    slip.receiver && `👤 ผู้รับ: ${slip.receiver}`,
+    slip.sender && `👤 ผู้โอน: ${slip.sender}`,
+    slip.trans_ref && `🔖 เลขอ้างอิง: ${slip.trans_ref}`,
+  ].filter(Boolean);
+  return {
+    text: `🧾 อ่านสลิปได้แบบนี้ครับ\n${info.join('\n')}\n\nบันทึกเลยไหมครับ? (ถ้าตัวเลขผิด บันทึกแล้วกดแก้ไขได้)`,
+    quick: [
+      qPost('✅ บันทึกรายจ่าย', `slip:${slip.id}:expense`, 'บันทึกเป็นรายจ่าย'),
+      qPost('💰 เป็นรายรับ', `slip:${slip.id}:income`, 'บันทึกเป็นรายรับ'),
+      qPost('ยกเลิก', `slipno:${slip.id}`, 'ไม่บันทึกสลิปนี้'),
+    ],
+  };
+}
+
+/** กดปุ่มใต้สลิป: slip:<id>:expense|income · slipno:<id> */
+function slipPostback(uid, action, id, kind) {
+  const slip = repo.getSlip(uid, id);
+  if (!slip) return 'ไม่พบสลิปนี้ครับ';
+  if (slip.status === 'saved') {
+    const tx = repo.getTx(uid, slip.tx_id);
+    return tx ? slipSaved(tx) : 'สลิปนี้เคยบันทึกแล้ว แต่รายการถูกลบไปแล้วครับ ส่งรูปสลิปใหม่อีกครั้งได้';
+  }
+  if (action === 'slipno') {
+    repo.cancelSlip(uid, id);
+    return 'โอเค ไม่บันทึกสลิปนี้ครับ';
+  }
+  // สลิปเดียวกันอาจถูกส่งมา 2 ครั้งแล้วกดยืนยันทั้งคู่
+  const dup = repo.findSlipTx(uid, slip);
+  if (dup) return slipSaved(dup);
+
+  const income = kind === 'income';
+  const name = income ? slip.sender : slip.receiver;
+  const note = name ? `${income ? 'รับโอนจาก' : 'โอนให้'} ${name}` : income ? 'รับโอน' : 'โอนเงิน';
+  const tx = repo.confirmSlip(uid, id, {
+    type: income ? 'income' : 'expense',
+    category: income ? INCOME_CATEGORY : guessCategory(name || ''),
+    note,
+    date: slip.slip_date || now().date,
+  });
+  if (!tx) return 'ไม่พบสลิปนี้ครับ';
+  const head = income ? '💰 บันทึกรายรับจากสลิป' : '✅ บันทึกรายจ่ายจากสลิป';
+  return {
+    text: `${head} ${fmt(tx.amount)} บาท\n${txLabel(tx)}\n📅 ${shortDate(tx.date)}\n\nวันนี้ใช้ไป ${fmt(spentToday(uid, now().date))} บาท`,
+    quick: txButtons(tx),
+  };
+}
+
 /**
  * ปุ่มที่ผู้ใช้กด
  *   del:<id,id,...> · edit:<id> · ask:<id>:amount|note · cat:<id> · setcat:<id>:<หมวด>
- *   day:<id> · setday:<id>:<0|-1|-2> · cancel
+ *   day:<id> · setday:<id>:<0|-1|-2> · slip:<id>:expense|income · slipno:<id> · cancel
  */
 export function handlePostback(user, data) {
   const uid = user.id;
@@ -531,6 +660,11 @@ export function handlePostback(user, data) {
     const today = `\n\nวันนี้ใช้ไป ${fmt(spentToday(uid, now().date))} บาท`;
     if (txs.length === 1) return `🗑️ ลบแล้ว: ${txLabel(txs[0])}${today}`;
     return `🗑️ ลบแล้ว ${txs.length} รายการ (รวม ${fmt(txs.reduce((s, t) => s + t.amount, 0))} บาท)${today}`;
+  }
+
+  if (action === 'slip' || action === 'slipno') {
+    pendingEdit.delete(uid);
+    return slipPostback(uid, action, Number(idPart), arg);
   }
 
   if (!['edit', 'ask', 'cat', 'setcat', 'day', 'setday'].includes(action)) return 'ปุ่มนี้ใช้ไม่ได้แล้วครับ';

@@ -470,7 +470,7 @@ function txRow(t) {
   txById.set(String(t.id), t);
   return `<div class="tx">
     <div>${ICON[t.category] || '📌'}</div>
-    <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : ''}</div></div>
+    <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : t.source === 'slip' ? ' · สลิป' : ''}</div></div>
     <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
     <button class="ghost edit" data-edit="${t.id}" title="แก้ไข" aria-label="แก้ไข">✎</button>
     <button class="ghost" data-del="${t.id}" title="ลบ" aria-label="ลบ">✕</button>

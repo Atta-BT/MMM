@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   note        TEXT NOT NULL DEFAULT '',
   date        TEXT NOT NULL,              -- YYYY-MM-DD (เวลาท้องถิ่น)
   created_at  TEXT NOT NULL,
-  source      TEXT NOT NULL DEFAULT 'web' -- web | line | bill
+  source      TEXT NOT NULL DEFAULT 'web' -- web | line | bill | slip
 );
 
 CREATE TABLE IF NOT EXISTS bills (
@@ -57,6 +57,21 @@ CREATE TABLE IF NOT EXISTS processed_events (
   event_id     TEXT PRIMARY KEY,
   received_at  TEXT NOT NULL
 );
+
+-- สลิปโอนเงินที่อ่านจากรูป (ไม่เก็บตัวรูป เก็บแค่ค่า hash ไว้กันส่งรูปเดิมซ้ำ)
+CREATE TABLE IF NOT EXISTS slips (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id     INTEGER NOT NULL,
+  image_hash  TEXT,                       -- sha256 ของไฟล์รูป
+  trans_ref   TEXT,                       -- เลขอ้างอิงในสลิป
+  amount      REAL NOT NULL CHECK (amount > 0),
+  slip_date   TEXT,                       -- YYYY-MM-DD ตามสลิป (null = อ่านไม่ได้)
+  receiver    TEXT,
+  sender      TEXT,
+  status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'saved', 'cancelled')),
+  tx_id       INTEGER,                    -- รายการที่บันทึกจากสลิปนี้
+  created_at  TEXT NOT NULL
+);
 `);
 
 // ---------- ย้ายข้อมูลจากเวอร์ชันผู้ใช้คนเดียว ----------
@@ -73,6 +88,8 @@ ensureColumn('bills', 'user_id', 'INTEGER NOT NULL DEFAULT 1');
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_tx_user_date ON transactions(user_id, date);
 CREATE INDEX IF NOT EXISTS idx_bills_user ON bills(user_id);
+CREATE INDEX IF NOT EXISTS idx_slips_user_ref ON slips(user_id, trans_ref);
+CREATE INDEX IF NOT EXISTS idx_slips_user_hash ON slips(user_id, image_hash);
 `);
 
 // ---------- settings ----------
@@ -188,6 +205,7 @@ export function deleteUser(id) {
   try {
     db.prepare('DELETE FROM transactions WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM bills WHERE user_id = ?').run(id);
+    db.prepare('DELETE FROM slips WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM users WHERE id = ?').run(id);
     db.exec('COMMIT');
   } catch (e) {
@@ -374,4 +392,61 @@ export function billStatus(bill, n = now()) {
   const dueDay = Math.min(bill.due_day, daysInMonth(n.month));
   const daysLeft = dueDay - n.day;
   return { ...bill, paid, dueDay, daysLeft };
+}
+
+// ---------- สลิปโอนเงิน (ทุกฟังก์ชันจำกัดเฉพาะข้อมูลของผู้ใช้คนนั้น) ----------
+export function addSlip(userId, { image_hash = null, trans_ref = null, amount, slip_date = null, receiver = null, sender = null }) {
+  const info = db
+    .prepare(
+      `INSERT INTO slips (user_id, image_hash, trans_ref, amount, slip_date, receiver, sender, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(userId, image_hash, trans_ref, amount, slip_date, receiver, sender, now().stamp);
+  return getSlip(userId, Number(info.lastInsertRowid));
+}
+
+export const getSlip = (userId, id) =>
+  db.prepare('SELECT * FROM slips WHERE id = ? AND user_id = ?').get(id, userId);
+
+/**
+ * หารายการที่เคยบันทึกจากสลิปเดียวกัน (เลขอ้างอิงตรงกัน หรือรูปเดียวกัน)
+ * คืนรายการ (transaction) หรือ undefined; ถ้ารายการนั้นถูกลบไปแล้วถือว่ายังไม่เคยบันทึก
+ */
+export function findSlipTx(userId, { image_hash = null, trans_ref = null }) {
+  if (!image_hash && !trans_ref) return undefined;
+  return db
+    .prepare(
+      `SELECT t.* FROM slips s
+       JOIN transactions t ON t.id = s.tx_id AND t.user_id = s.user_id
+       WHERE s.user_id = ? AND s.status = 'saved'
+         AND ((s.trans_ref IS NOT NULL AND s.trans_ref = ?) OR (s.image_hash IS NOT NULL AND s.image_hash = ?))
+       ORDER BY s.id DESC LIMIT 1`
+    )
+    .get(userId, trans_ref, image_hash);
+}
+
+/** บันทึกสลิปเป็นรายการจริง คืนรายการที่สร้าง หรือ null ถ้าไม่พบสลิป/บันทึกไปแล้ว */
+export function confirmSlip(userId, id, { type, category, note, date }) {
+  db.exec('BEGIN');
+  try {
+    const slip = getSlip(userId, id);
+    if (!slip || slip.status === 'saved') {
+      db.exec('ROLLBACK');
+      return null;
+    }
+    const tx = addTx(userId, { type, amount: slip.amount, category, note, date, source: 'slip' });
+    db.prepare("UPDATE slips SET status = 'saved', tx_id = ? WHERE id = ? AND user_id = ?").run(tx.id, id, userId);
+    db.exec('COMMIT');
+    return tx;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+export function cancelSlip(userId, id) {
+  return (
+    db.prepare("UPDATE slips SET status = 'cancelled' WHERE id = ? AND user_id = ? AND status = 'pending'")
+      .run(id, userId).changes > 0
+  );
 }
