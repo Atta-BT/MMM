@@ -598,11 +598,15 @@ function slipFromParsed(user, s, imageHash) {
     slip_date: s.date, receiver: s.receiver, sender: s.sender,
   });
   const today = now().date;
+  const old = slip.slip_date && (Date.parse(today) - Date.parse(slip.slip_date)) / 86400000 > 30;
   const when = !slip.slip_date
     ? `อ่านวันที่ไม่ได้ (จะลงวันนี้ ${shortDate(today)})`
     : slip.slip_date === today
       ? `${shortDate(slip.slip_date)} (วันนี้)`
-      : `${shortDate(slip.slip_date)} (จะลงวันที่นี้ตามสลิป)`;
+      : old
+        // สลิปเก่าเกิน 1 เดือน: ส่วนใหญ่เป็นเพราะอ่านเดือนผิด ให้ผู้ใช้ดูก่อนกด
+        ? `${shortDate(slip.slip_date)} ⚠️ เก่ากว่า 1 เดือน ตรวจวันที่ก่อนบันทึกนะครับ`
+        : `${shortDate(slip.slip_date)} (จะลงวันที่นี้ตามสลิป)`;
   const info = [
     `💰 ${fmt(slip.amount)} บาท`,
     `📅 ${when}`,

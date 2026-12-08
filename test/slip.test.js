@@ -76,14 +76,14 @@ Tl พ.ย. 69 14:46 น.
 สแกน
 01631514460282501234 ตรวจสอบสลิป`;
 
-let parseSlip, mergeSlips;
+let parseSlip, mergeSlips, checkDateWithRef, refDate;
 let dir, repo, bot;
 before(async () => {
   dir = tempDir();
   process.env.DATA_DIR = dir; // ต้องตั้งก่อน import db.js
   delete process.env.WEB_PASSWORD;
   delete process.env.LINE_CHANNEL_ACCESS_TOKEN;
-  ({ parseSlip, mergeSlips } = await import('../src/slip.js'));
+  ({ parseSlip, mergeSlips, checkDateWithRef, refDate } = await import('../src/slip.js'));
   repo = await import('../src/db.js');
   bot = await import('../src/bot.js');
 });
@@ -361,5 +361,89 @@ describe('ขั้นตอนสลิปใน LINE', () => {
   test('ลบผู้ใช้ → ลบสลิปของเขาด้วย', () => {
     repo.deleteUser(bob.id);
     assert.equal(repo.db.prepare('SELECT COUNT(*) AS c FROM slips WHERE user_id = ?').get(bob.id).c, 0);
+  });
+});
+
+// ---------------- วันที่/เลขอ้างอิงที่ OCR อ่านพลาด (เจอในสลิปจริง 2026-12) ----------------
+// รูปแบบสลิปที่เลขอ้างอิงขึ้นต้นด้วยวันที่ทำรายการ (ข้อความทำขึ้นเอง ชื่อและเลขเป็นของปลอม)
+const dated = ({ date = '5 ธ.ค. 69', ref = '20261205ABCD1234EFGH5678X', amount = '250.00' } = {}) => `โอนเงินสำเร็จ
+${date} 13:45 น.
+จาก นาย ทดสอบ หนึ่ง
+ไปยัง ร้านตัวอย่าง สอง
+จำนวนเงิน ${amount} บาท
+เลขที่รายการ: ${ref}`;
+
+describe('วันที่ผิดเดือน / เลขอ้างอิงถูกตัด', () => {
+  test('เลขอ้างอิงขึ้นต้นด้วยวันที่ → อ่านวันที่ได้', () => {
+    assert.equal(refDate('20261205ABCD1234EFGH5678X', '2026-12-08'), '2026-12-05');
+    assert.equal(refDate('015336141907BTF02838', '2026-12-08'), null); // K PLUS ไม่ใช่วันที่
+    assert.equal(refDate('20261399XXXXXXXXXXXX', '2026-12-08'), null); // วันที่ไม่มีจริง
+    assert.equal(refDate('20261209XXXXXXXXXXXX', '2026-12-08'), null); // อนาคต
+  });
+
+  test('OCR อ่าน "ธ.ค." เป็น "ส.ค." + เลขอ้างอิงบอกวันที่ → ใช้วันที่ตามเลขอ้างอิง', () => {
+    assert.equal(parseSlip(dated({ date: '5 ส.ค. 69' }), '2026-12-05').date, '2026-12-05');
+  });
+
+  test('OCR อ่าน "ธ.ค." เป็น "ส.ค." ไม่มีเลขอ้างอิงช่วย → เลือกเดือนที่เพิ่งผ่านมา', () => {
+    assert.equal(parseSlip(dated({ date: '5 ส.ค. 69', ref: '015336141907BTF02838' }), '2026-12-08').date, '2026-12-05');
+    // กลับกัน: เดือนสิงหาคม อ่าน "ส.ค." เป็น "ธ.ค." (ธ.ค. ปีนี้ยังไม่ถึง ธ.ค. ปีก่อนเก่าเกิน) → ส.ค.
+    assert.equal(parseSlip(dated({ date: '5 ธ.ค. 69', ref: '015336141907BTF02838' }), '2026-08-10').date, '2026-08-05');
+  });
+
+  test('สลิป ส.ค. ของจริง ไม่ถูกเปลี่ยนเป็น ธ.ค.', () => {
+    // วันที่ 20 ธ.ค. ยังไม่ถึง → เป็น ส.ค. แน่นอน
+    assert.equal(parseSlip(dated({ date: '20 ส.ค. 69', ref: '015336141907BTF02838' }), '2026-12-08').date, '2026-08-20');
+    // เลขอ้างอิงยืนยันว่าเป็น ส.ค.
+    assert.equal(parseSlip(dated({ date: '5 ส.ค. 69', ref: '20260805ABCD1234EFGH5678X' }), '2026-12-08').date, '2026-08-05');
+    // ชื่อเดือนภาษาอังกฤษไม่สับสน
+    assert.equal(parseSlip(ENGLISH.replace('30 Nov 2026', '5 Aug 2026'), '2026-12-08').date, '2026-08-05');
+  });
+
+  test('อ่านวันที่ไม่ได้เลย → ใช้วันที่จากเลขอ้างอิง', () => {
+    assert.equal(parseSlip(dated({ date: 'วันที่ไม่ชัด' }), '2026-12-08').date, '2026-12-05');
+  });
+
+  test('วันในเลขอ้างอิงคลาดไป 1 วัน (โอนตอนเที่ยงคืน) → ใช้วันที่ที่อ่านได้', () => {
+    assert.equal(parseSlip(dated({ date: '4 ธ.ค. 69' }), '2026-12-08').date, '2026-12-04');
+  });
+
+  test('เลขอ้างอิงที่ขึ้นต้นด้วยวันที่แต่ถูกตัดสั้น → ไม่ใช้ (ไม่อย่างนั้นสลิปวันเดียวกันจะดูซ้ำกัน)', () => {
+    const s = parseSlip(dated({ ref: '202612051' }), '2026-12-08');
+    assert.equal(s.ref, null);
+    assert.equal(s.date, '2026-12-05'); // วันที่ยังอ่านได้จากข้อความ
+    assert.equal(parseSlip(dated(), '2026-12-08').ref, '20261205ABCD1234EFGH5678X');
+    assert.equal(parseSlip(SCB, TODAY).ref, '202612020941A1B2C3D4E5'); // แบบเต็มของธนาคารอื่นยังใช้ได้
+  });
+
+  test('รวมผล 2 รอบ: วันที่จากรอบแรกผิด เลขอ้างอิงได้จากรอบสอง → แก้วันที่ตามเลขอ้างอิง', () => {
+    const merged = mergeSlips({ amount: 250, date: '2026-08-05', ref: null }, { amount: 250, date: null, ref: '20261205ABCD1234EFGH5678X' });
+    assert.equal(checkDateWithRef(merged, '2026-12-08').date, '2026-12-05');
+  });
+});
+
+describe('สลิปจริงที่ส่งคนละครั้ง', () => {
+  let carol;
+  before(() => {
+    carol = repo.createUser({ name: 'Carol', username: 'carol-slip', password: 'pass-carol' });
+  });
+
+  test('สลิปคนละใบในวันเดียวกันที่เลขอ้างอิงถูกตัด ไม่ถูกมองว่าบันทึกไปแล้ว', () => {
+    const first = bot.slipFromText(carol, dated({ ref: '202612051', amount: '100.00' }), 'hash-a'); // วันที่ในข้อความไม่สำคัญในข้อนี้
+    bot.handlePostback(carol, first.quick[0].data);
+    const second = bot.slipFromText(carol, dated({ ref: '202612051', amount: '300.00' }), 'hash-b');
+    assert.doesNotMatch(second.text, /บันทึกไปแล้ว/);
+    assert.match(second.text, /300 บาท/);
+  });
+
+  test('วันที่ในสลิปเก่ากว่า 1 เดือน → เตือนให้ตรวจก่อนบันทึก', async () => {
+    const { now, thaiDate } = await import('../src/time.js');
+    // วันที่แบบในสลิป เช่น "5 ธ.ค. 69" นับย้อนจากวันนี้จริง (slipFromText ใช้วันนี้)
+    const slipDay = (daysAgo) => thaiDate(now(-daysAgo).date, { day: 'numeric', month: 'short', year: '2-digit' });
+    const recent = bot.slipFromText(carol, dated({ date: slipDay(3), ref: '015336141907BTF08888', amount: '50.00' }), 'hash-c');
+    assert.match(recent.text, /จะลงวันที่นี้ตามสลิป/);
+    assert.doesNotMatch(recent.text, /เก่ากว่า 1 เดือน/);
+    const old = bot.slipFromText(carol, dated({ date: slipDay(60), ref: '015336141907BTF09999', amount: '70.00' }), 'hash-d');
+    assert.match(old.text, /เก่ากว่า 1 เดือน/);
   });
 });

@@ -36,7 +36,8 @@ export function mergeSlips(first, second) {
 export async function readSlip(buf, today = now().date) {
   const first = parseSlip(await ocrImage(buf, 6), today);
   if (first.amount && first.date && first.ref) return first;
-  return mergeSlips(first, parseSlip(await ocrImage(buf, 4), today));
+  // วันที่ของแต่ละรอบเทียบกับเลขอ้างอิงของรอบนั้นแล้ว รวมผลแล้วเทียบอีกครั้ง (เลขอ้างอิงอาจได้จากอีกรอบ)
+  return checkDateWithRef(mergeSlips(first, parseSlip(await ocrImage(buf, 4), today)), today);
 }
 
 async function runTesseract(buf, psm) {
@@ -94,6 +95,27 @@ function validDate(y, m, d, today) {
   return iso;
 }
 
+const daysBefore = (iso, today) => (Date.parse(today) - Date.parse(iso)) / 86400000;
+
+// ชื่อเดือนที่ OCR อ่านสลับกันได้ (เจอจริง: "ธ.ค." อ่านเป็น "ส.ค." ตัว ธ กับ ส คล้ายกัน)
+const CONFUSABLE_MONTH = { 7: 11, 11: 7 }; // ส.ค. (index 7) ↔ ธ.ค. (index 11)
+const RECENT_DAYS = 45;
+
+/**
+ * วันที่จากชื่อเดือน: ถ้าเป็นเดือนที่สับสนได้ และวันที่ที่อ่านได้เก่ากว่า 45 วัน
+ * แต่ถ้าเป็นอีกเดือนจะอยู่ใน 45 วันล่าสุด → ใช้อีกเดือน (สลิปส่วนใหญ่ส่งไม่นานหลังโอน)
+ */
+function namedDate(y, mi, d, today) {
+  const iso = validDate(y, mi + 1, d, today);
+  const alt = CONFUSABLE_MONTH[mi];
+  if (alt === undefined) return iso;
+  // เดือนอื่นอาจตกไปปีก่อน (เช่น อ่าน "ธ.ค." ในเดือนสิงหาคม → ธ.ค. ปีที่แล้วเก่าเกินไป ส.ค. ปีนี้ใกล้กว่า)
+  const alts = [validDate(y, alt + 1, d, today), validDate(y - 1, alt + 1, d, today)].filter(Boolean);
+  const best = alts.find((a) => daysBefore(a, today) <= RECENT_DAYS);
+  if (best && (!iso || daysBefore(iso, today) > RECENT_DAYS)) return best;
+  return iso;
+}
+
 function findDate(text, today) {
   const thisYear = Number(today.slice(0, 4));
   // "2 ธ.ค. 69", "02 ธ.ค. 2569", "2 ธันวาคม 2569", "02 Dec 2025"
@@ -101,7 +123,10 @@ function findDate(text, today) {
   for (const m of text.matchAll(named)) {
     const mi = monthIndex(m[2]);
     if (mi < 0) continue;
-    const iso = validDate(toYear(m[3], thisYear), mi + 1, Number(m[1]), today);
+    // ชื่อเดือนภาษาอังกฤษไม่สับสนแบบนี้ ใช้ตามที่อ่านได้
+    const iso = /[A-Za-z]/.test(m[2])
+      ? validDate(toYear(m[3], thisYear), mi + 1, Number(m[1]), today)
+      : namedDate(toYear(m[3], thisYear), mi, Number(m[1]), today);
     if (iso) return iso;
   }
   // "02/12/2569", "02-12-25"
@@ -157,17 +182,42 @@ function findAmount(lines) {
 const REF_LABEL =
   /(เลขที่รายการ|รหัสอ้างอิง|เลขอ้างอิง|หมายเลขอ้างอิง|เลขที่อ้างอิง|transaction\s*(?:id|no\.?|ref\.?)|ref(?:erence)?\.?\s*(?:no\.?|number|id)?)\s*[:：]?/i;
 
-function findRef(lines) {
+/** เลขอ้างอิงที่ขึ้นต้นด้วยวันที่ทำรายการ (เช่น "20261205..." หลายธนาคารเป็นแบบนี้) → "2026-12-05" */
+export function refDate(ref, today = now().date) {
+  const m = String(ref || '').match(/^(20\d{2})(\d{2})(\d{2})/);
+  return m ? validDate(Number(m[1]), Number(m[2]), Number(m[3]), today) : null;
+}
+
+// เลขอ้างอิงที่ขึ้นต้นด้วยวันที่จริงยาว 20 ตัวขึ้นไป ถ้าสั้นกว่านี้ = OCR อ่านได้แค่ส่วนหน้า
+// (เจอจริง: ได้แค่ 9 หลัก "YYYYMMDD" + 1 ตัว สลิปคนละใบในวันเดียวกันจะได้เลขเดียวกัน ถูกมองว่าซ้ำ)
+const MIN_DATED_REF = 16;
+
+function findRef(lines, today) {
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i].match(REF_LABEL);
     if (!m) continue;
     // K PLUS: เลขอ้างอิงอยู่ใต้หัวข้อ 2 บรรทัด (มีคำว่า "สแกน" คั่น)
     for (const s of [lines[i].slice(m.index + m[0].length), lines[i + 1] || '', lines[i + 2] || '']) {
       const code = s.replace(/\s+/g, '').match(/[A-Za-z0-9]{8,40}/);
-      if (code && /\d{4}/.test(code[0])) return code[0];
+      if (!code || !/\d{4}/.test(code[0])) continue;
+      if (refDate(code[0], today) && code[0].length < MIN_DATED_REF) return null; // ถูกตัด ไม่ใช้ (รอบ psm 4 อาจอ่านได้เต็ม)
+      return code[0];
     }
   }
   return null;
+}
+
+/**
+ * เทียบวันที่ที่อ่านได้กับวันที่ในเลขอ้างอิง (ตัวเลขใน OCR แม่นกว่าชื่อเดือนภาษาไทย)
+ * - อ่านวันที่ไม่ได้ → ใช้วันที่จากเลขอ้างอิง
+ * - วันตรงกันแต่เดือนหรือปีต่าง (อ่านชื่อเดือน/ปีผิด) → ใช้วันที่จากเลขอ้างอิง
+ * - ต่างกันแบบอื่น (เช่น โอนตอนเที่ยงคืน วันในเลขอ้างอิงคลาดไป 1 วัน) → ใช้ที่อ่านได้ตามเดิม
+ */
+export function checkDateWithRef(slip, today = now().date) {
+  const rd = refDate(slip.ref, today);
+  if (!rd || rd === slip.date) return slip;
+  if (!slip.date || slip.date.slice(8) === rd.slice(8)) return { ...slip, date: rd };
+  return slip;
 }
 
 // คำนำหน้าชื่อบุคคล/ร้าน ใช้เดาบรรทัดชื่อในสลิปที่ไม่มีหัวข้อ (เช่น K PLUS)
@@ -223,11 +273,11 @@ export function parseSlip(text, today = now().date) {
     }
   }
 
-  return {
+  return checkDateWithRef({
     amount: findAmount(lines),
     date: findDate(lines.join('\n'), today),
-    ref: findRef(lines),
+    ref: findRef(lines, today),
     receiver,
     sender,
-  };
+  }, today);
 }
