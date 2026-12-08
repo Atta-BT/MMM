@@ -32,8 +32,9 @@
 | `src/time.js` | วันเวลาตามโซน `Asia/Bangkok` (`now()`, `monthLabel()`, `fmt()`) |
 | `src/log.js` | `log.info/warn/error` มีเวลาไทยนำหน้า (ใช้แทน `console.*`) |
 | `test/` | เทสต์อัตโนมัติ (`node --test`) ตัวช่วยเปิด server ทดสอบอยู่ใน `test/helpers.js` |
-| `public/index.html` | หน้าเว็บหลักไฟล์เดียว (HTML + CSS + vanilla JS) |
-| `public/login.html` | หน้าเข้าสู่ระบบ (session cookie `sid`, ตาราง `sessions` เก็บแค่ hash, `login_attempts` กันเดารหัส) |
+| `public/index.html` + `app.js` + `styles.css` | หน้าเว็บหลัก (โครง HTML / vanilla JS / CSS) ไม่ฝัง `<script>` `<style>` ในหน้า (เตรียมทำ CSP) |
+| `public/login.html` + `login.js` + `login.css` | หน้าเข้าสู่ระบบ (session cookie `sid`, ตาราง `sessions` เก็บแค่ hash, `login_attempts` กันเดารหัส) |
+| ไฟล์ static ใน `public/` | `server.js` ส่งให้โดยไม่ต้องล็อกอิน เฉพาะนามสกุล .js .css .svg .png .ico .webmanifest (ไม่ส่ง .html ทางนี้) ใช้ ETag + `no-cache` แก้ไฟล์แล้วเบราว์เซอร์ได้ของใหม่ทันที |
 | `scripts/` | backup, reset-password |
 | `windows/` | สคริปต์ติดตั้งและรันบน Windows |
 

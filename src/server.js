@@ -1,5 +1,6 @@
 import './preflight.js'; // ตรวจ .env ก่อนส่วนอื่นเริ่มทำงาน (ต้องอยู่บรรทัดแรก)
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -143,8 +144,54 @@ function sendPage(res, file) {
     'Cache-Control': 'no-cache',
     'X-Frame-Options': 'DENY', // ห้ามเว็บอื่นเอาไปซ้อนใน iframe
     'Referrer-Policy': 'same-origin',
+    'X-Content-Type-Options': 'nosniff',
   });
   res.end(html);
+}
+
+// ---------- ไฟล์ประกอบหน้าเว็บ (app.js, styles.css ฯลฯ) ----------
+// ส่งเฉพาะนามสกุลที่รู้จัก (ไม่ส่ง .html ทางนี้ หน้าเว็บต้องผ่าน route ที่ตรวจการล็อกอิน)
+const STATIC_TYPES = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+};
+// ชื่อไฟล์/โฟลเดอร์: ตัวอักษรอังกฤษ ตัวเลข - _ . ห้ามขึ้นต้นด้วยจุด (กัน .. และไฟล์ซ่อน) ห้ามมี % หรือ \
+const STATIC_PATH_RE = /^(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$/;
+
+function staticFile(p) {
+  if (!STATIC_PATH_RE.test(p) || p.includes('..')) return null;
+  const type = STATIC_TYPES[path.extname(p).toLowerCase()];
+  if (!type) return null;
+  const file = path.resolve(PUBLIC_DIR, '.' + p);
+  if (!file.startsWith(path.resolve(PUBLIC_DIR) + path.sep)) return null; // กันหลุดออกนอก public อีกชั้น
+  return { file, type };
+}
+
+/** ส่งไฟล์ static: เบราว์เซอร์ต้องถามทุกครั้ง (no-cache) แต่ถ้าไม่เปลี่ยนตอบ 304 ไม่ต้องโหลดใหม่ */
+async function sendStatic(req, res, { file, type }) {
+  let data;
+  try {
+    data = await fs.promises.readFile(file);
+  } catch {
+    return send(res, 404, 'not found');
+  }
+  const etag = '"' + crypto.createHash('sha1').update(data).digest('base64url').slice(0, 20) + '"';
+  const headers = {
+    'Content-Type': type,
+    'Cache-Control': 'no-cache',
+    ETag: etag,
+    'X-Content-Type-Options': 'nosniff',
+  };
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304, headers);
+    return res.end();
+  }
+  res.writeHead(200, { ...headers, 'Content-Length': data.length });
+  res.end(req.method === 'HEAD' ? undefined : data);
 }
 
 function redirect(res, location) {
@@ -289,6 +336,12 @@ async function route(req, res) {
     try { body = JSON.parse(raw.toString('utf8')); } catch { return; }
     handleWebhook(body);
     return;
+  }
+
+  // ไฟล์ประกอบหน้าเว็บ ไม่มีข้อมูลผู้ใช้ จึงไม่ต้องล็อกอิน (หน้าเข้าสู่ระบบก็ใช้)
+  if ((method === 'GET' || method === 'HEAD') && !p.startsWith('/api/')) {
+    const asset = staticFile(p);
+    if (asset) return sendStatic(req, res, asset);
   }
 
   // ---------- ทุกอย่างที่เหลือต้องล็อกอิน ----------
