@@ -60,12 +60,26 @@
 
   <!-- ================= จดรายการ ================= -->
   <section class="view" id="view-add" hidden>
-    <section class="card">
+    <div class="add-top">
+      <div class="seg" role="radiogroup" aria-label="วิธีจด">
+        <button type="button" role="radio" data-addmode="quick">⚡ พิมพ์ด่วน</button>
+        <button type="button" role="radio" data-addmode="full">📝 กรอกเอง</button>
+      </div>
+    </div>
+
+    <section class="card" id="frequentCard" hidden>
+      <h2>ใช้บ่อย</h2>
+      <div class="chips" id="frequent"></div>
+    </section>
+
+    <!-- พิมพ์ด่วนแบบ LINE -->
+    <section class="card" id="quickCard">
       <form class="quick" id="quickForm">
         <input type="text" id="quickText" placeholder="เช่น ข้าว 60" autocomplete="off" required>
         <input type="date" id="quickDate" title="วันที่">
         <button class="primary" type="submit">บันทึก</button>
       </form>
+      <div class="preview" id="quickPreview" aria-live="polite"></div>
       <div class="msg" id="quickMsg"></div>
       <div class="hint">ใส่ <b>+</b> ข้างหน้าถ้าเป็นรายรับ · ใส่ <b>#หมวด</b> ถ้าอยากกำหนดหมวดเอง</div>
       <div class="examples" id="examples">
@@ -73,6 +87,36 @@
         <button type="button">กาแฟ 65 #อาหาร</button>
         <button type="button">+เงินเดือน 30000</button>
       </div>
+    </section>
+
+    <!-- กรอกเอง: ประเภท จำนวนเงิน (แป้นตัวเลข) หมวด รายละเอียด วันที่ -->
+    <section class="card" id="fullCard" hidden>
+      <form class="full-form" id="fullForm" novalidate>
+        <div class="seg type-seg" role="radiogroup" aria-label="ประเภท">
+          <button type="button" role="radio" data-ntype="expense">รายจ่าย</button>
+          <button type="button" role="radio" data-ntype="income">รายรับ</button>
+        </div>
+        <label class="amount-box" id="nAmountBox">
+          <span class="sr-only">จำนวนเงิน (บาท)</span>
+          <input id="nAmount" type="text" inputmode="none" autocomplete="off" placeholder="0" aria-label="จำนวนเงิน (บาท)">
+          <span class="unit">บาท</span>
+        </label>
+        <div class="cat-grid" id="nCats" role="radiogroup" aria-label="หมวด"></div>
+        <div class="hint" id="nCatHint"></div>
+        <div class="form-row">
+          <input type="text" id="nNote" maxlength="200" autocomplete="off" placeholder="รายละเอียด เช่น ข้าวมันไก่ (ไม่ใส่ก็ได้)" aria-label="รายละเอียด">
+          <input type="date" id="nDate" aria-label="วันที่">
+        </div>
+        <div class="keypad" id="nPad" aria-label="แป้นตัวเลข">
+          <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button>
+          <button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button>
+          <button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button>
+          <button type="button" data-key=".">.</button><button type="button" data-key="0">0</button>
+          <button type="button" data-key="back" aria-label="ลบตัวเลขตัวท้าย">⌫</button>
+        </div>
+        <button class="primary save" type="submit" id="nSave">บันทึก</button>
+        <div class="msg err" id="nMsg"></div>
+      </form>
     </section>
     <section class="card">
       <div class="row-between"><h2>วันนี้</h2><span class="muted small" id="todayTotal"></span></div>

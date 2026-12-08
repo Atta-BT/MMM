@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as repo from './db.js';
 import { parseEntry } from './parser.js';
-import { ALL_CATEGORIES, DEFAULT_ICON, publicCategories } from './categories.js';
+import { ALL_CATEGORIES, DEFAULT_ICON, publicCategories, icon as categoryIcon } from './categories.js';
 import { verifySignature, handleWebhook, startReminders } from './bot.js';
 import { now } from './time.js';
 import { log } from './log.js';
@@ -204,6 +204,15 @@ function keepDeleted(row) {
   for (const [k, v] of deleted) if (v.until < t) deleted.delete(k);
   while (deleted.size >= UNDO_MAX) deleted.delete(deleted.keys().next().value); // ทิ้งอันเก่าสุด
   deleted.set(`${row.user_id}:${row.id}`, { row, until: t + UNDO_MS });
+}
+
+/** แปลงข้อความแบบพิมพ์ด่วน + วันที่ที่เลือก → { type, amount, note, category, date } หรือ null */
+function quickEntry(b) {
+  const text = String(b?.text ?? '').slice(0, 500);
+  const e = parseEntry(text);
+  if (!e) return null;
+  const date = b.date && DATE_RE.test(b.date) ? b.date : now(e.dateOffset).date;
+  return { type: e.type, amount: e.amount, note: e.note, category: e.category, date };
 }
 
 function redirect(res, location) {
@@ -521,11 +530,22 @@ async function route(req, res) {
 
   // พิมพ์แบบเดียวกับใน LINE เช่น "ข้าว 60"
   if (p === '/api/quick' && method === 'POST') {
-    const b = await readJson(req);
-    const e = parseEntry(b.text);
+    const e = quickEntry(await readJson(req));
     if (!e) return send(res, 400, { error: 'อ่านไม่ออก ลองพิมพ์ เช่น "ข้าว 60"' });
-    const date = b.date && DATE_RE.test(b.date) ? b.date : now(e.dateOffset).date;
-    return send(res, 201, repo.addTx(uid, { ...e, date, source: 'web' }));
+    return send(res, 201, repo.addTx(uid, { ...e, source: 'web' }));
+  }
+
+  // ตัวอย่างผลการอ่านขณะพิมพ์ (ไม่บันทึก) ใช้ตัวแปลงเดียวกับ /api/quick ผลจึงตรงกับที่จะบันทึก
+  // ใช้ POST เพื่อไม่ให้ข้อความที่พิมพ์ไปอยู่ใน URL / log ของ Caddy
+  if (p === '/api/parse' && method === 'POST') {
+    const e = quickEntry(await readJson(req));
+    if (!e) return send(res, 200, { ok: false });
+    return send(res, 200, { ok: true, ...e, icon: categoryIcon(e.category) });
+  }
+
+  // ปุ่มลัด "ใช้บ่อย" ในหน้าจดรายการ
+  if (p === '/api/frequent' && method === 'GET') {
+    return send(res, 200, repo.frequentTx(uid).map((t) => ({ ...t, icon: categoryIcon(t.category) })));
   }
 
   let m = p.match(/^\/api\/transactions\/(\d+)$/);

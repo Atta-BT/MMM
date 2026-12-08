@@ -393,6 +393,29 @@ export function restoreTx(userId, row) {
   return changed ? getTx(userId, row.id) : null;
 }
 
+/**
+ * รายการที่จดบ่อย (ปุ่มลัดในหน้าจดรายการ): กลุ่มตาม ประเภท + รายละเอียด + หมวด
+ * นับเฉพาะ days วันล่าสุด ต้องจดอย่างน้อย minCount ครั้ง ไม่นับบิล (มีปุ่มจ่ายของตัวเอง)
+ * amount = ยอดของครั้งล่าสุด
+ */
+export function frequentTx(userId, { limit = 5, days = 90, minCount = 2 } = {}) {
+  return db
+    .prepare(
+      `SELECT g.type, g.note, g.category, g.n AS count, t.amount
+       FROM (
+         SELECT type, note, category, COUNT(*) AS n, MAX(id) AS last_id
+         FROM transactions
+         WHERE user_id = ? AND date >= ? AND note != '' AND source != 'bill'
+         GROUP BY type, note, category
+         HAVING COUNT(*) >= ?
+       ) g
+       JOIN transactions t ON t.id = g.last_id AND t.user_id = ?
+       ORDER BY g.n DESC, g.last_id DESC
+       LIMIT ?`
+    )
+    .all(userId, now(-days).date, minCount, userId, limit);
+}
+
 /** รายการล่าสุดตามลำดับที่จด (ใหม่สุดก่อน) */
 export function recentTx(userId, limit = 10) {
   return db.prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT ?').all(userId, limit);

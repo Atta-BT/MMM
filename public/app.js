@@ -1,6 +1,7 @@
 const TZ = 'Asia/Bangkok';
 // ไอคอนหมวดได้จาก GET /api/categories (ข้อมูลหมวดอยู่ที่ src/categories.js ที่เดียว)
 let ICON = {};
+let CATS = []; // [{ name, icon, type }] จาก /api/categories
 const icon = (cat) => ICON[cat] || '📌';
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => Number(n).toLocaleString('th-TH', { maximumFractionDigits: 2 });
@@ -170,7 +171,7 @@ function dayName(date) {
 // ================= หน้า (เปลี่ยนด้วย #hash เพื่อให้ปุ่มย้อนกลับของมือถือใช้ได้) =================
 const VIEWS = {
   home:    { title: '💰 เงินของฉัน', load: loadHome },
-  add:     { title: '➕ จดรายการ', load: loadToday, skel: '#todayList' },
+  add:     { title: '➕ จดรายการ', load: loadAdd, skel: '#todayList' },
   tx:      { title: '📋 รายการ', load: loadTx, month: true, skel: '#txList' },
   summary: { title: '📊 สรุป', load: loadSummary, month: true, skel: '#cats' },
   bills:   { title: '🧾 บิลรายเดือน', load: loadBills, skel: '#bills' },
@@ -194,7 +195,7 @@ function route() {
   window.scrollTo(0, 0);
   if (VIEWS[v].skel) $(VIEWS[v].skel).innerHTML = skeleton(); // ไม่โชว์ข้อมูลเก่าระหว่างโหลด
   refresh();
-  if (v === 'add') setTimeout(() => $('#quickText').focus(), 50);
+  if (v === 'add') setTimeout(() => (addMode === 'quick' ? $('#quickText') : $('#nAmount')).focus(), 50);
 }
 
 async function refresh() {
@@ -477,7 +478,217 @@ $('#examples').onclick = (ev) => {
   if (ev.target.tagName !== 'BUTTON') return;
   $('#quickText').value = ev.target.textContent;
   $('#quickText').focus();
+  updatePreview();
 };
+
+// ---------- พิมพ์ด่วน: ตัวอย่างผลการอ่านขณะพิมพ์ ----------
+let previewTimer;
+let previewSeq = 0;
+const quickDateValue = () => ($('#quickDate').value !== todayStr() ? $('#quickDate').value : undefined);
+const whenLabel = (date) => (date === todayStr() ? 'วันนี้' : dayName(date));
+
+async function updatePreview() {
+  const text = $('#quickText').value.trim();
+  const box = $('#quickPreview');
+  const seq = ++previewSeq;
+  if (!text) { box.textContent = ''; box.className = 'preview'; return; }
+  let r;
+  try {
+    r = await api('/api/parse', { method: 'POST', body: JSON.stringify({ text, date: quickDateValue() }) });
+  } catch { return; } // ดูตัวอย่างไม่ได้ ก็ยังกดบันทึกได้ตามปกติ
+  if (seq !== previewSeq) return; // มีคำขอใหม่กว่าแล้ว
+  if (!r.ok) {
+    box.className = 'preview bad';
+    box.textContent = 'ยังอ่านไม่ออก ต้องมีชื่อและจำนวนเงิน เช่น ข้าว 60';
+    return;
+  }
+  box.className = 'preview';
+  box.innerHTML = `→ ${esc(r.icon)} <b>${esc(r.category)}</b>${r.note ? ' · ' + esc(r.note) : ''} · ` +
+    `<span class="amt ${r.type}">${r.type === 'income' ? '+' : '-'}${fmt(r.amount)} บาท</span> · ${whenLabel(r.date)}`;
+}
+$('#quickText').addEventListener('input', () => {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(updatePreview, 250);
+});
+$('#quickDate').addEventListener('change', updatePreview);
+
+// ---------- เลือกวิธีจด: พิมพ์ด่วน / กรอกเอง (จำไว้ในเครื่อง) ----------
+let addMode = (() => { try { return localStorage.getItem('addMode') === 'full' ? 'full' : 'quick'; } catch { return 'quick'; } })();
+
+function setAddMode(mode, { remember = true } = {}) {
+  addMode = mode === 'full' ? 'full' : 'quick';
+  if (remember) try { localStorage.setItem('addMode', addMode); } catch {}
+  $('#quickCard').hidden = addMode !== 'quick';
+  $('#fullCard').hidden = addMode !== 'full';
+  document.querySelectorAll('[data-addmode]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.addmode === addMode)));
+  if (addMode === 'full') renderFull();
+}
+document.querySelectorAll('[data-addmode]').forEach((b) => b.addEventListener('click', () => {
+  setAddMode(b.dataset.addmode);
+  (addMode === 'quick' ? $('#quickText') : $('#nAmount')).focus();
+}));
+
+// ---------- กรอกเอง ----------
+const full = { type: 'expense', category: null, picked: false, guessed: null };
+
+/** กดแป้นตัวเลข: ทศนิยมไม่เกิน 2 ตำแหน่ง ไม่เกิน 9 หลัก (ต่ำกว่า 1,000 ล้าน) */
+function applyKey(cur, k) {
+  if (k === 'back') return cur.slice(0, -1);
+  if (k === '.') return cur.includes('.') ? cur : (cur || '0') + '.';
+  if (!/^\d$/.test(k)) return cur;
+  if (cur === '0') cur = '';
+  const [int, dec] = (cur + k).split('.');
+  if (dec !== undefined && dec.length > 2) return cur;
+  if (int.length > 9) return cur;
+  return cur + k;
+}
+/** พิมพ์จากคีย์บอร์ดเอง: เหลือเฉพาะตัวเลขและจุดตามกฎเดียวกับแป้น */
+const cleanAmount = (s) => [...String(s).replace(/,/g, '')].reduce(applyKey, '');
+
+function fullCategories() {
+  return CATS.filter((c) => c.type === full.type);
+}
+
+function renderFull() {
+  document.querySelectorAll('[data-ntype]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.ntype === full.type)));
+  $('#nAmountBox').className = 'amount-box ' + full.type;
+  const cats = fullCategories();
+  if (full.category && !cats.some((c) => c.name === full.category)) { full.category = null; full.picked = false; }
+  if (!full.category && cats.length === 1) full.category = cats[0].name; // รายรับมีหมวดเดียว
+  $('#nCats').innerHTML = cats.map((c) => `<button type="button" role="radio" data-ncat="${esc(c.name)}"
+    aria-checked="${c.name === full.category}"><span class="ic">${esc(c.icon)}</span>${esc(c.name)}</button>`).join('');
+  $('#nCatHint').textContent = !full.picked && full.category && full.category === full.guessed && cats.length > 1
+    ? `เดาหมวดจากรายละเอียดให้แล้ว (${full.category}) กดเปลี่ยนได้` : '';
+  const amt = Number($('#nAmount').value);
+  $('#nSave').textContent = amt > 0 ? `บันทึก${full.type === 'income' ? 'รายรับ' : 'รายจ่าย'} ${fmt(amt)} บาท` : 'บันทึก';
+}
+
+function resetFull({ keepDate = true } = {}) {
+  $('#nAmount').value = '';
+  $('#nNote').value = '';
+  if (!keepDate || !$('#nDate').value) $('#nDate').value = todayStr();
+  full.category = null; full.picked = false; full.guessed = null;
+  $('#nMsg').textContent = '';
+  renderFull();
+}
+
+$('#nPad').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-key]');
+  if (!b) return;
+  $('#nAmount').value = applyKey($('#nAmount').value, b.dataset.key);
+  $('#nMsg').textContent = '';
+  renderFull();
+});
+$('#nAmount').addEventListener('input', () => {
+  const v = cleanAmount($('#nAmount').value);
+  if (v !== $('#nAmount').value) $('#nAmount').value = v;
+  renderFull();
+});
+document.querySelectorAll('[data-ntype]').forEach((b) => b.addEventListener('click', () => {
+  full.type = b.dataset.ntype;
+  guessFromNote();
+  renderFull();
+}));
+$('#nCats').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-ncat]');
+  if (!b) return;
+  full.category = b.dataset.ncat;
+  full.picked = true;
+  renderFull();
+});
+
+// เดาหมวดจากรายละเอียด (ใช้ตัวแปลงเดียวกับพิมพ์ด่วน) จนกว่าผู้ใช้จะเลือกหมวดเอง
+let guessTimer;
+let guessSeq = 0;
+async function guessFromNote() {
+  if (full.picked) return;
+  const note = $('#nNote').value.trim().replace(/#/g, '');
+  const seq = ++guessSeq;
+  if (!note || full.type !== 'expense') {
+    full.guessed = null;
+    if (full.type === 'expense') full.category = null;
+    renderFull();
+    return;
+  }
+  let r;
+  try { r = await api('/api/parse', { method: 'POST', body: JSON.stringify({ text: `-${note} 1` }) }); } catch { return; }
+  if (seq !== guessSeq || full.picked) return;
+  full.guessed = r.ok && r.type === 'expense' ? r.category : null;
+  full.category = full.guessed;
+  renderFull();
+}
+$('#nNote').addEventListener('input', () => {
+  clearTimeout(guessTimer);
+  guessTimer = setTimeout(guessFromNote, 300);
+});
+
+$('#fullForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const amount = Number($('#nAmount').value);
+  if (!(amount > 0)) {
+    $('#nMsg').textContent = 'ใส่จำนวนเงินก่อนครับ';
+    $('#nAmount').focus();
+    return;
+  }
+  const note = $('#nNote').value.trim();
+  const category = full.category || (full.type === 'income' ? 'รายรับ' : 'อื่นๆ');
+  const btn = $('#nSave');
+  btn.disabled = true;
+  try {
+    const tx = await api('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({ type: full.type, amount, category, note, date: $('#nDate').value || todayStr() }),
+    });
+    toast(`✅ บันทึกแล้ว: ${tx.note || tx.category} ${fmt(tx.amount)} บาท (${tx.category})`, {
+      action: {
+        label: 'เลิกทำ',
+        run: async () => {
+          await api(`/api/transactions/${tx.id}`, { method: 'DELETE' });
+          toast('ยกเลิกรายการนั้นแล้ว');
+          loadAdd();
+        },
+      },
+    });
+    resetFull();
+    $('#nAmount').focus();
+    loadAdd();
+  } catch (e) {
+    $('#nMsg').textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+// ---------- ใช้บ่อย: กดแล้วเติมฟอร์มกรอกเองให้ ตรวจแล้วกดบันทึก ----------
+let frequentList = [];
+async function loadFrequent() {
+  frequentList = await api('/api/frequent');
+  $('#frequentCard').hidden = !frequentList.length;
+  $('#frequent').innerHTML = frequentList.map((f, i) =>
+    `<button type="button" data-freq="${i}" title="จดไปแล้ว ${f.count} ครั้ง">${esc(f.icon)} ${esc(f.note)}<small>${f.type === 'income' ? '+' : ''}${fmt(f.amount)}</small></button>`).join('');
+}
+$('#frequent').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-freq]');
+  const f = b && frequentList[Number(b.dataset.freq)];
+  if (!f) return;
+  setAddMode('full', { remember: false });
+  full.type = f.type;
+  full.category = f.category;
+  full.picked = true;
+  $('#nAmount').value = cleanAmount(String(f.amount));
+  $('#nNote').value = f.note;
+  if (!$('#nDate').value) $('#nDate').value = todayStr();
+  $('#nMsg').textContent = '';
+  renderFull();
+  $('#fullCard').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  $('#nSave').focus();
+});
+
+async function loadAdd() {
+  setAddMode(addMode, { remember: false });
+  if (!$('#nDate').value) $('#nDate').value = todayStr();
+  await Promise.all([loadToday(), loadFrequent().catch(() => { $('#frequentCard').hidden = true; })]);
+}
 
 $('#quickForm').onsubmit = async (ev) => {
   ev.preventDefault();
@@ -491,8 +702,9 @@ $('#quickForm').onsubmit = async (ev) => {
     msg.className = 'msg ok';
     msg.textContent = `✅ บันทึกแล้ว: ${tx.note || tx.category} ${fmt(tx.amount)} บาท (${tx.category})${tx.date !== todayStr() ? ' · ' + dayName(tx.date) : ''}`;
     $('#quickText').value = '';
+    $('#quickPreview').textContent = '';
     $('#quickText').focus();
-    loadToday();
+    loadAdd();
   } catch (e) {
     msg.className = 'msg err';
     msg.textContent = e.message;
@@ -597,6 +809,7 @@ let editing = null;
 
 async function loadCategories() {
   const cats = await api('/api/categories'); // [{ name, icon, type }]
+  CATS = cats;
   ICON = Object.fromEntries(cats.map((c) => [c.name, c.icon]));
   $('#catList').innerHTML = cats.map((c) => `<option value="${esc(c.name)}">`).join('');
   const sel = $('#fCat');
