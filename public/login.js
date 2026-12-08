@@ -40,3 +40,8 @@ $('#loginForm').onsubmit = async (ev) => {
     $('#submit').disabled = false;
   }
 };
+
+// ติดตั้งเป็นแอปได้ + เปิดหน้าเว็บตอนไม่มีเน็ตได้ (sw.js เก็บเฉพาะไฟล์หน้าเว็บ ไม่เก็บข้อมูล)
+if ('serviceWorker' in navigator) {
+  addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}

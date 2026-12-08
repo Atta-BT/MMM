@@ -14,7 +14,12 @@ let month = thisMonth();
 let me = null;
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  let res;
+  try {
+    res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  } catch {
+    throw new Error('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่ครับ');
+  }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) {
     location.replace('/login');
@@ -1130,6 +1135,7 @@ function renderAccount() {
   renderSettings();
   renderSessions();
   renderTheme();
+  renderInstall();
   $('#lineStatus').innerHTML = me.line_linked
     ? `✅ เชื่อม LINE แล้ว <button class="ghost" data-unlinkme>ยกเลิกการเชื่อม</button>`
     : `ยังไม่ได้เชื่อม LINE: เพิ่มเพื่อนบอทใน LINE แล้วพิมพ์ <code>เชื่อม ${esc(me.link_code)}</code>`;
@@ -1279,6 +1285,54 @@ $('#userForm').onsubmit = async (ev) => {
     loadUsers();
   } catch (e) { showError(e); }
 };
+
+// ================= ติดตั้งเป็นแอป (PWA) =================
+const UA = navigator.userAgent;
+const IS_IOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_ANDROID = /Android/i.test(UA);
+const IN_LINE = /\bLine\//i.test(UA); // เบราว์เซอร์ในแอป LINE ติดตั้งไม่ได้
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let installEvent = null; // Chrome/Edge บน Android และคอมฯ ให้กดติดตั้งจากปุ่มในหน้าได้
+
+function renderInstall() {
+  const status = $('#installStatus');
+  $('#installBtn').hidden = !installEvent;
+  if (isStandalone()) {
+    status.textContent = '✅ ตอนนี้เปิดจากแอปบนหน้าจออยู่แล้ว';
+    $('#installSteps').hidden = true;
+    return;
+  }
+  $('#installSteps').hidden = false;
+  if (IN_LINE) status.textContent = '⚠️ ตอนนี้เปิดอยู่ในแอป LINE ซึ่งติดตั้งไม่ได้ กดปุ่ม ⋮ หรือ ⋯ มุมขวาบน เลือก "เปิดในเบราว์เซอร์" แล้วทำตามขั้นตอนด้านล่าง';
+  else if (installEvent) status.textContent = 'กดปุ่มด้านล่างเพื่อติดตั้งได้เลย หรือทำตามขั้นตอนของเครื่อง';
+  else status.textContent = 'ทำตามขั้นตอนของเครื่องที่ใช้:';
+  document.querySelectorAll('#installSteps [data-os]').forEach((el) => {
+    el.classList.toggle('mine', (IS_IOS && el.dataset.os === 'ios') || (IS_ANDROID && el.dataset.os === 'android'));
+  });
+}
+addEventListener('beforeinstallprompt', (ev) => {
+  ev.preventDefault();
+  installEvent = ev;
+  renderInstall();
+});
+addEventListener('appinstalled', () => {
+  installEvent = null;
+  toast('ติดตั้งแอปแล้ว เปิดได้จากหน้าจอหลักครับ');
+  renderInstall();
+});
+$('#installBtn').onclick = async () => {
+  if (!installEvent) return;
+  const ev = installEvent;
+  installEvent = null;
+  ev.prompt();
+  await ev.userChoice.catch(() => {});
+  renderInstall();
+};
+
+// ติดตั้งเป็นแอปได้ + เปิดหน้าเว็บตอนไม่มีเน็ตได้ (sw.js เก็บเฉพาะไฟล์หน้าเว็บ ไม่เก็บข้อมูล)
+if ('serviceWorker' in navigator) {
+  addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
 
 // ================= เริ่มต้น =================
 (async () => {

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- ไอคอนแอป "เงินของฉัน": กระเป๋าสตางค์บนพื้นไล่สีเดียวกับการ์ดหน้าแรก
+       ต้นฉบับของ public/icon-*.png และ apple-touch-icon.png (สร้างใหม่ด้วย: node scripts/make-icons.js)
+       data-mask="1" = แบบ maskable (พื้นเต็มกรอบ ย่อรูปให้อยู่ในวงกลมปลอดภัย 80%) -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f6fde"/>
+      <stop offset="1" stop-color="#5b4fd6"/>
+    </linearGradient>
+  </defs>
+  <rect id="plate" width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g id="art">
+    <!-- ธนบัตรที่โผล่จากกระเป๋า -->
+    <rect x="132" y="116" width="236" height="120" rx="22" fill="#ffffff" opacity=".45" transform="rotate(-8 250 176)"/>
+    <rect x="150" y="132" width="236" height="110" rx="22" fill="#ffffff" opacity=".7" transform="rotate(4 268 187)"/>
+    <!-- ตัวกระเป๋า -->
+    <rect x="96" y="184" width="320" height="216" rx="44" fill="#ffffff"/>
+    <!-- ที่ปิดกระเป๋า -->
+    <rect x="290" y="250" width="126" height="84" rx="26" fill="#dbe5fb"/>
+    <circle cx="336" cy="292" r="16" fill="#2f6fde"/>
+  </g>
+</svg>

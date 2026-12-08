@@ -503,6 +503,9 @@ docker compose exec app node --disable-warning=ExperimentalWarning scripts/reset
 - เพิ่มบิลและกด "จ่ายแล้ว" ได้จากหน้าเว็บ
 - กด **ดาวน์โหลด CSV** เพื่อเปิดใน Excel หรือ Google Sheets (อ่านภาษาไทยได้) ไฟล์ใช้ตัวกรองเดียวกับที่เลือกอยู่
 - เลือกธีม **สว่าง / มืด / ตามเครื่อง** ได้ที่หน้า **บัญชีของฉัน** (จำไว้ในเครื่องนั้น)
+- **ติดตั้งเป็นแอปบนมือถือ** ได้ (ดูขั้นตอนในหน้า **บัญชีของฉัน**): iPhone ใช้ Safari → ปุ่มแชร์ → "เพิ่มไปยังหน้าจอโฮม" / Android ใช้ Chrome → ⋮ → "ติดตั้งแอป" เปิดจากในแอป LINE ติดตั้งไม่ได้ ต้องเปิดในเบราว์เซอร์ก่อน
+  - แอปเปิดเต็มจอ กดไอคอนค้างมีทางลัด จดรายการ / รายการ / สรุป (Android)
+  - ไม่มีเน็ตก็ยังเปิดหน้าแอปได้ แต่ดูหรือจดข้อมูลไม่ได้ (ข้อมูลไม่ถูกเก็บไว้ในเครื่อง)
 
 ---
 
@@ -697,14 +700,19 @@ money-bot/
 │   ├── index.html     # หน้าเว็บหลัก (โครง HTML)
 │   ├── app.js         # โค้ดหน้าเว็บหลัก
 │   ├── styles.css     # หน้าตาหน้าเว็บหลัก
-│   └── login.*        # หน้าเข้าสู่ระบบ (html, js, css)
+│   ├── login.*        # หน้าเข้าสู่ระบบ (html, js, css)
+│   ├── theme.js       # ตั้งธีมสว่าง/มืดก่อนโหลดหน้า
+│   ├── manifest.webmanifest, sw.js  # ติดตั้งเป็นแอป (sw.js เก็บเฉพาะไฟล์หน้าเว็บ ไม่เก็บข้อมูล)
+│   └── icon-*.png, apple-touch-icon.png  # ไอคอนแอป (สร้างจาก assets/app-icon.svg)
 ├── scripts/
 │   ├── backup.js         # สำรองข้อมูล (ใช้ได้ทั้ง Windows/Linux)
 │   ├── reset-password.js # ตั้งรหัสผ่านใหม่ตอนลืม
-│   └── setup-richmenu.js # ตั้งเมนูการ์ดด้านล่างแชต LINE
+│   ├── setup-richmenu.js # ตั้งเมนูการ์ดด้านล่างแชต LINE
+│   └── make-icons.js     # สร้างไอคอนแอป PNG จาก assets/app-icon.svg (ต้องมี Chrome หรือ Edge)
 ├── assets/
 │   ├── richmenu.html  # ต้นฉบับรูปเมนู LINE
-│   └── richmenu.png   # รูปเมนู LINE (2500x1686)
+│   ├── richmenu.png   # รูปเมนู LINE (2500x1686)
+│   └── app-icon.svg   # ต้นฉบับไอคอนแอป
 ├── test/              # เทสต์อัตโนมัติ (npm test)
 ├── windows/           # ไฟล์สำหรับรันบน Windows (ดู README-WINDOWS.md)
 ├── Dockerfile

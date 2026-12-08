@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2f6fde">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="เงินของฉัน">
 <title>เงินของฉัน</title>
 <script src="/theme.js"></script>
 <link rel="stylesheet" href="/styles.css">
@@ -266,6 +272,31 @@
     <section class="card">
       <h2>LINE</h2>
       <div id="lineStatus"></div>
+    </section>
+    <section class="card" id="installCard">
+      <h2>📱 ติดตั้งเป็นแอปบนมือถือ</h2>
+      <div class="small" id="installStatus"></div>
+      <button type="button" class="primary install-btn" id="installBtn" hidden>ติดตั้งแอป</button>
+      <div class="install-steps" id="installSteps">
+        <div class="step" data-os="ios">
+          <b>iPhone / iPad (Safari)</b>
+          <ol>
+            <li>เปิดเว็บนี้ใน <b>Safari</b></li>
+            <li>กดปุ่ม <b>แชร์</b> (สี่เหลี่ยมมีลูกศรชี้ขึ้น)</li>
+            <li>เลื่อนลงแล้วกด <b>เพิ่มไปยังหน้าจอโฮม</b></li>
+            <li>กด <b>เพิ่ม</b></li>
+          </ol>
+        </div>
+        <div class="step" data-os="android">
+          <b>Android (Chrome)</b>
+          <ol>
+            <li>เปิดเว็บนี้ใน <b>Chrome</b></li>
+            <li>กดเมนู <b>⋮</b> มุมขวาบน</li>
+            <li>กด <b>ติดตั้งแอป</b> หรือ <b>เพิ่มลงในหน้าจอหลัก</b></li>
+          </ol>
+        </div>
+      </div>
+      <div class="hint">แอปจะอยู่บนหน้าจอหลักและเปิดเต็มจอ ข้อมูลยังอยู่ที่ server เหมือนเดิม เปิดแอปครั้งแรกอาจต้องเข้าสู่ระบบอีกครั้ง (ติ๊ก "จำฉันไว้")</div>
     </section>
     <section class="card">
       <h2>การเข้าสู่ระบบ</h2>

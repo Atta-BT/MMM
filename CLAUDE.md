@@ -36,7 +36,8 @@
 | `public/theme.js` | ตั้งธีมสว่าง/มืดจาก localStorage ก่อนโหลด CSS (ทุกหน้าต้องใส่ก่อน `<link rel="stylesheet">`) |
 | `public/login.html` + `login.js` + `login.css` | หน้าเข้าสู่ระบบ (session cookie `sid`, ตาราง `sessions` เก็บแค่ hash, `login_attempts` กันเดารหัส) |
 | ไฟล์ static ใน `public/` | `server.js` ส่งให้โดยไม่ต้องล็อกอิน เฉพาะนามสกุล .js .css .svg .png .ico .webmanifest (ไม่ส่ง .html ทางนี้) ใช้ ETag + `no-cache` แก้ไฟล์แล้วเบราว์เซอร์ได้ของใหม่ทันที |
-| `scripts/` | backup, reset-password |
+| `public/sw.js` + `manifest.webmanifest` | ติดตั้งเป็นแอป: sw เก็บเฉพาะไฟล์หน้าเว็บ (ขอจาก server ก่อนเสมอ ใช้ที่เก็บเมื่อเน็ตหลุด) **ห้ามเก็บ `/api/*`** แก้วิธีเก็บแล้วเปลี่ยนชื่อ `CACHE` |
+| `scripts/` | backup, reset-password, setup-richmenu, make-icons (ไอคอนแอปจาก `assets/app-icon.svg`) |
 | `windows/` | สคริปต์ติดตั้งและรันบน Windows |
 
 ## กฎที่ต้องทำตาม
