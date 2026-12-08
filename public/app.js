@@ -4,7 +4,9 @@ let ICON = {};
 let CATS = []; // [{ name, icon, type }] จาก /api/categories
 const icon = (cat) => ICON[cat] || '📌';
 const $ = (s) => document.querySelector(s);
-const fmt = (n) => Number(n).toLocaleString('th-TH', { maximumFractionDigits: 2 });
+// ภาษาไทย ปฏิทินพุทธ (ปี พ.ศ.) ตัวเลขอารบิก: เขียนไว้ชัดๆ ทุกเบราว์เซอร์จะได้แสดงเหมือนกัน
+const TH = 'th-TH-u-ca-buddhist-nu-latn';
+const fmt = (n) => Number(n).toLocaleString(TH, { maximumFractionDigits: 2 });
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const todayStr = () => new Date().toLocaleDateString('sv-SE', { timeZone: TZ });
 const thisMonth = () => todayStr().slice(0, 7);
@@ -156,6 +158,7 @@ function setTheme(t) {
   } catch {}
   if (t === 'system') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = t;
+  window.applyThemeColor?.(t);
   renderTheme();
 }
 function renderTheme() {
@@ -163,14 +166,41 @@ function renderTheme() {
   document.querySelectorAll('[data-theme-set]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.themeSet === t)));
 }
 
-function monthName(mo) {
-  const [y, m] = mo.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('th-TH', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+/** "YYYY-MM-DD" หรือ "YYYY-MM" -> ข้อความวันที่ไทย ปี พ.ศ. (ทุกวันที่ในหน้าเว็บผ่านฟังก์ชันนี้) */
+function thDate(date, opts) {
+  const [y, m, d = 15] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(TH, { ...opts, timeZone: 'UTC' });
 }
 
-function dayName(date) {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** "ธันวาคม 2569" */
+const monthName = (mo) => thDate(mo, { month: 'long', year: 'numeric' });
+
+/** "จ. 8 ธ.ค." ปีนี้ / "จ. 8 ธ.ค. 2568" ปีอื่น (ใส่ปี พ.ศ. เมื่อไม่ใช่ปีนี้) */
+function dayName(date, withYear = date.slice(0, 4) !== todayStr().slice(0, 4)) {
+  return thDate(date, { weekday: 'short', day: 'numeric', month: 'short', ...(withYear && { year: 'numeric' }) });
+}
+
+// ช่องเลือกวันที่ของเบราว์เซอร์แสดงปีตามการตั้งค่าเครื่อง (บางเครื่องเป็น ค.ศ.)
+// จึงเขียนวันที่ปี พ.ศ. กำกับไว้ใต้ช่อง: ช่อง #x แสดงที่ #xBe, ช่วงวันที่ในตัวกรองแสดงที่ #fRangeBe
+function renderDateHint(input) {
+  if (input.id === 'fFrom' || input.id === 'fTo') {
+    const from = $('#fFrom').value;
+    const to = $('#fTo').value;
+    $('#fRangeBe').textContent = from && to ? `📅 ${dayName(from, true)} – ${dayName(to, true)}`
+      : from ? `📅 ตั้งแต่ ${dayName(from, true)}` : to ? `📅 ถึง ${dayName(to, true)}` : '';
+    return;
+  }
+  const out = document.getElementById(input.id + 'Be');
+  if (!out) return;
+  const v = input.value;
+  out.textContent = v ? `📅 ${v === todayStr() ? 'วันนี้ · ' : ''}${dayName(v, true)}` : '';
+}
+function setDate(sel, value) {
+  $(sel).value = value;
+  renderDateHint($(sel));
+}
+for (const type of ['input', 'change']) {
+  document.addEventListener(type, (ev) => { if (ev.target.type === 'date') renderDateHint(ev.target); });
 }
 
 // ================= หน้า (เปลี่ยนด้วย #hash เพื่อให้ปุ่มย้อนกลับของมือถือใช้ได้) =================
@@ -292,7 +322,7 @@ function txRow(t) {
     <div>${icon(t.category)}</div>
     <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : t.source === 'slip' ? ' · สลิป' : ''}</div></div>
     <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
-    <button class="ghost edit" data-edit="${t.id}" title="แก้ไข" aria-label="แก้ไข">✎</button>
+    <span class="edit" aria-hidden="true">✎</span>
   </div>`;
 }
 
@@ -337,12 +367,6 @@ function txQuery() {
 const filtersActive = () =>
   !!($('#fQ').value.trim() || $('#fType').value || $('#fCat').value || $('#fRange').value !== 'month');
 
-/** หัววัน: ปีอื่นใส่ปีด้วย (ตอนดูหลายเดือน/ทั้งหมด) */
-function dayHead(date) {
-  const name = dayName(date);
-  return date.slice(0, 4) === thisMonth().slice(0, 4) ? name : `${name} ${Number(date.slice(0, 4)) + 543}`;
-}
-
 function renderTx() {
   const { items, total } = txState;
   $('#txCount').textContent = total ? `${fmt(total.count)} รายการ` : 'รายการ';
@@ -366,7 +390,7 @@ function renderTx() {
   el.innerHTML = Object.entries(groups).map(([date, txs]) => {
     const exp = sumExpense(txs);
     return `<div class="day-group">
-      <div class="day-head"><span>${dayHead(date)}</span><span>${exp ? 'จ่าย ' + fmt(exp) : ''}</span></div>
+      <div class="day-head"><span>${dayName(date)}</span><span>${exp ? 'จ่าย ' + fmt(exp) : ''}</span></div>
       ${txs.map(txRow).join('')}
     </div>`;
   }).join('');
@@ -409,11 +433,10 @@ $('#txMore').onclick = async () => {
 };
 
 // ================= สรุป / รายงาน =================
-const MONTH_SHORT = (mo) => {
-  const [y, m] = mo.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('th-TH', { month: 'short', timeZone: 'UTC' });
-};
-const beYear = (mo) => String(Number(mo.slice(0, 4)) + 543).slice(2); // "69"
+const MONTH_SHORT = (mo) => thDate(mo, { month: 'short' }); // "ธ.ค."
+// "69" (พ.ศ.) ขอปีอย่างเดียวจะได้ "พ.ศ. 69" จึงหยิบเฉพาะตัวเลขปี
+const beYear = (mo) => new Intl.DateTimeFormat(TH, { year: '2-digit', timeZone: 'UTC' })
+  .formatToParts(new Date(`${mo}-15T00:00:00Z`)).find((p) => p.type === 'year').value;
 const pct = (cur, prev) => (prev ? ((cur - prev) / prev) * 100 : null);
 
 /** "▲ 12%" / "▼ 8%" / "เท่าเดิม" (รายจ่ายเพิ่ม = up สีแดง, ลด = down สีเขียว) */
@@ -646,6 +669,10 @@ function renderDaily(s) {
     html += `<div class="${cls}" style="height:${v ? Math.max(3, v / max * 100) : 1}%" title="${d}: ${fmt(v)} บาท"></div>`;
   }
   $('#daily').innerHTML = html;
+  const top = Object.entries(byDay).sort((a, b) => b[1] - a[1])[0];
+  $('#daily').setAttribute('aria-label', top
+    ? `กราฟรายจ่ายรายวัน ${monthName(month)} จ่ายมากสุดวันที่ ${top[0]} ${fmt(top[1])} บาท`
+    : `กราฟรายจ่ายรายวัน ${monthName(month)} ยังไม่มีรายจ่าย`);
   $('#dailyMid').textContent = Math.ceil(days / 2);
   $('#dailyEnd').textContent = days;
 }
@@ -662,7 +689,7 @@ function renderTop(list) {
       <div class="rank">${i + 1}</div>
       <div><div class="note">${icon(t.category)} ${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)} · ${dayName(t.date)}</div></div>
       <div class="amt expense">-${fmt(t.amount)}</div>
-      <button class="ghost edit" data-edit="${t.id}" title="แก้ไข" aria-label="แก้ไข">✎</button>
+      <span class="edit" aria-hidden="true">✎</span>
     </div>`;
   }).join('');
 }
@@ -683,16 +710,16 @@ async function loadBills() {
     else if (b.daysLeft <= 3) badge = `<span class="badge soon">อีก ${b.daysLeft} วัน</span>`;
     else badge = `<span class="badge">วันที่ ${b.dueDay}</span>`;
     return `<div class="bill">
-      <div><b>${esc(b.name)}</b> <span class="small muted">· ${fmt(b.amount)} บาท</span></div>
-      ${badge}
-      ${b.paid ? '<span></span>' : `<button data-pay="${b.id}" data-amount="${b.amount}" data-name="${esc(b.name)}">💸 จ่าย</button>`}
-      <button class="ghost" data-delbill="${b.id}" data-name="${esc(b.name)}" title="ลบบิล" aria-label="ลบบิล">✕</button>
+      <div class="bill-name"><b>${esc(b.name)}</b>${badge}</div>
+      <div class="amt">${fmt(b.amount)}</div>
+      ${b.paid ? '<span></span>' : `<button data-pay="${b.id}" data-amount="${b.amount}" data-name="${esc(b.name)}" aria-label="จ่าย ${esc(b.name)}">💸 จ่าย</button>`}
+      <button class="ghost" data-delbill="${b.id}" data-name="${esc(b.name)}" title="ลบบิล" aria-label="ลบบิล ${esc(b.name)}">✕</button>
     </div>`;
   }).join('');
 }
 
 // ================= ฟอร์มจดรายการ =================
-$('#quickDate').value = todayStr();
+setDate('#quickDate', todayStr());
 
 $('#examples').onclick = (ev) => {
   if (ev.target.tagName !== 'BUTTON') return;
@@ -786,7 +813,7 @@ function renderFull() {
 function resetFull({ keepDate = true } = {}) {
   $('#nAmount').value = '';
   $('#nNote').value = '';
-  if (!keepDate || !$('#nDate').value) $('#nDate').value = todayStr();
+  if (!keepDate || !$('#nDate').value) setDate('#nDate', todayStr());
   full.category = null; full.picked = false; full.guessed = null;
   $('#nMsg').textContent = '';
   renderFull();
@@ -897,7 +924,7 @@ $('#frequent').addEventListener('click', (ev) => {
   full.picked = true;
   $('#nAmount').value = cleanAmount(String(f.amount));
   $('#nNote').value = f.note;
-  if (!$('#nDate').value) $('#nDate').value = todayStr();
+  if (!$('#nDate').value) setDate('#nDate', todayStr());
   $('#nMsg').textContent = '';
   renderFull();
   $('#fullCard').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -906,7 +933,7 @@ $('#frequent').addEventListener('click', (ev) => {
 
 async function loadAdd() {
   setAddMode(addMode, { remember: false });
-  if (!$('#nDate').value) $('#nDate').value = todayStr();
+  if (!$('#nDate').value) setDate('#nDate', todayStr());
   await Promise.all([loadToday(), loadFrequent().catch(() => { $('#frequentCard').hidden = true; })]);
 }
 
@@ -1046,7 +1073,7 @@ function openEdit(tx) {
   $('#eAmount').value = tx.amount;
   $('#eNote').value = tx.note;
   $('#eCategory').value = tx.category;
-  $('#eDate').value = tx.date;
+  setDate('#eDate', tx.date);
   $('#editInfo').textContent = editInfo(tx);
   $('#editMsg').textContent = '';
   $('#editDlg').showModal();
@@ -1088,6 +1115,36 @@ $('#editDelete').onclick = async () => {
     $('#editMsg').textContent = e.message;
   }
 };
+
+// แป้นพิมพ์: กลุ่มตัวเลือก (role=radiogroup) ใช้ลูกศรเลือก และ Tab เข้ามาที่ตัวที่เลือกอยู่ตัวเดียว
+function syncRadioTabs(group) {
+  const items = [...group.querySelectorAll('[role=radio]')];
+  const sel = items.find((b) => b.getAttribute('aria-checked') === 'true') || items[0];
+  items.forEach((b) => { b.tabIndex = b === sel ? 0 : -1; });
+}
+document.querySelectorAll('[role=radiogroup]').forEach(syncRadioTabs);
+new MutationObserver((list) => {
+  const groups = new Set();
+  for (const m of list) {
+    const g = (m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('[role=radiogroup]');
+    if (g) groups.add(g);
+  }
+  groups.forEach(syncRadioTabs);
+}).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-checked'] });
+document.addEventListener('keydown', (ev) => {
+  const btn = ev.target.closest?.('[role=radio]');
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
+  if (!btn || (!step && ev.key !== 'Home' && ev.key !== 'End')) return;
+  const group = btn.closest('[role=radiogroup]');
+  const items = [...group.querySelectorAll('[role=radio]')].filter((b) => !b.hidden && !b.disabled);
+  const i = items.indexOf(btn);
+  const next = ev.key === 'Home' ? items[0] : ev.key === 'End' ? items.at(-1) : items[(i + step + items.length) % items.length];
+  ev.preventDefault();
+  next.focus();
+  next.click();
+  // บางกลุ่ม (หมวด) วาดปุ่มใหม่ทั้งหมดหลังเลือก: ย้ายโฟกัสไปปุ่มที่เลือกในชุดใหม่
+  if (!next.isConnected) group.querySelector('[role=radio][aria-checked="true"]')?.focus();
+});
 
 // แป้นพิมพ์: Enter / Space บนแถวรายการ = เปิดแก้ไข
 document.addEventListener('keydown', (ev) => {
@@ -1234,7 +1291,7 @@ async function loadUsers() {
         <button data-renameuser="${u.id}" data-name="${esc(u.name)}">เปลี่ยนชื่อ</button>
         <button data-resetpw="${u.id}" data-name="${esc(u.name)}">ตั้งรหัสใหม่</button>
         ${u.line_linked ? `<button data-unlink="${u.id}" data-name="${esc(u.name)}">ยกเลิก LINE</button>` : `<button data-newcode="${u.id}">เปลี่ยนรหัสเชื่อม</button>`}
-        ${u.id !== me.id ? `<button class="ghost" data-deluser="${u.id}" data-name="${esc(u.name)}" title="ลบผู้ใช้">✕</button>` : ''}
+        ${u.id !== me.id ? `<button class="ghost" data-deluser="${u.id}" data-name="${esc(u.name)}" title="ลบผู้ใช้" aria-label="ลบผู้ใช้ ${esc(u.name)}">✕</button>` : ''}
       </div>
     </div>`).join('');
 }

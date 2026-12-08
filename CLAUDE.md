@@ -29,10 +29,10 @@
 | `src/migrations.js` | โครงสร้างตารางแบบมีเลขเวอร์ชัน (`schema_migrations`) เพิ่มของใหม่ต่อท้ายเท่านั้น สำรอง DB อัตโนมัติก่อนรัน |
 | `src/db.js` | เปิด DB + เรียก `migrate()`, ฟังก์ชันเข้าถึงข้อมูลทั้งหมด, hash รหัสผ่าน (scrypt) |
 | `src/config.js` | ตรวจค่า `.env` ตอนเปิดระบบ (`src/preflight.js` เรียกเป็นอันแรกใน server.js) เพิ่ม env ใหม่ต้องเพิ่มการตรวจที่นี่ |
-| `src/time.js` | วันเวลาตามโซน `Asia/Bangkok` (`now()`, `monthLabel()`, `fmt()`) |
+| `src/time.js` | วันเวลาตามโซน `Asia/Bangkok` (`now()`, `monthLabel()`, `shortDate()`, `thaiDate()`, `fmt()`) แสดงวันที่ปี พ.ศ. ด้วย `TH_LOCALE` เท่านั้น ห้ามใช้ `'th-TH'` เปล่าๆ หรือบวก 543 เอง |
 | `src/log.js` | `log.info/warn/error` มีเวลาไทยนำหน้า (ใช้แทน `console.*`) |
 | `test/` | เทสต์อัตโนมัติ (`node --test`) ตัวช่วยเปิด server ทดสอบอยู่ใน `test/helpers.js` |
-| `public/index.html` + `app.js` + `styles.css` | หน้าเว็บหลัก (โครง HTML / vanilla JS / CSS) ไม่ฝัง `<script>` `<style>` ในหน้า (เตรียมทำ CSP) แจ้งผลใช้ `toast()` ถาม/ยืนยันใช้ `ask()` `confirmBox()` ห้ามใช้ alert/confirm/prompt |
+| `public/index.html` + `app.js` + `styles.css` | หน้าเว็บหลัก (โครง HTML / vanilla JS / CSS) ไม่ฝัง `<script>` `<style>` ในหน้า (เตรียมทำ CSP) แจ้งผลใช้ `toast()` ถาม/ยืนยันใช้ `ask()` `confirmBox()` ห้ามใช้ alert/confirm/prompt วันที่ใช้ `thDate()`/`dayName()` ตั้งค่าช่องวันที่ด้วย `setDate()` ช่องกรอกใหม่ต้องมีป้ายชื่อ (aria-label หรือ `<label>`) |
 | `public/theme.js` | ตั้งธีมสว่าง/มืดจาก localStorage ก่อนโหลด CSS (ทุกหน้าต้องใส่ก่อน `<link rel="stylesheet">`) |
 | `public/login.html` + `login.js` + `login.css` | หน้าเข้าสู่ระบบ (session cookie `sid`, ตาราง `sessions` เก็บแค่ hash, `login_attempts` กันเดารหัส) |
 | ไฟล์ static ใน `public/` | `server.js` ส่งให้โดยไม่ต้องล็อกอิน เฉพาะนามสกุล .js .css .svg .png .ico .webmanifest (ไม่ส่ง .html ทางนี้) ใช้ ETag + `no-cache` แก้ไฟล์แล้วเบราว์เซอร์ได้ของใหม่ทันที |

@@ -45,13 +45,25 @@ export function prevMonth(month) {
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
 }
 
+// ภาษาไทย ปฏิทินพุทธ (ปี พ.ศ.) ตัวเลขอารบิก: เขียนไว้ชัดๆ ไม่ขึ้นกับค่าเริ่มต้นของเครื่อง
+export const TH_LOCALE = 'th-TH-u-ca-buddhist-nu-latn';
+
+/** "YYYY-MM-DD" หรือ "YYYY-MM" -> ข้อความวันที่ไทย ปี พ.ศ. ตาม opts ของ toLocaleDateString */
+export function thaiDate(date, opts) {
+  const [y, m, d = 15] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(TH_LOCALE, { ...opts, timeZone: 'UTC' });
+}
+
 /** "2026-12" -> "ธันวาคม 2569" */
 export function monthLabel(month) {
-  const [y, m] = month.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('th-TH', {
-    month: 'long', year: 'numeric', timeZone: 'UTC',
-  });
+  return thaiDate(month, { month: 'long', year: 'numeric' });
+}
+
+/** "2026-12-08" -> "8 ธ.ค." (ปีนี้) / "8 ธ.ค. 2568" (ปีอื่น ใส่ปี พ.ศ.) */
+export function shortDate(date) {
+  const otherYear = date.slice(0, 4) !== now().date.slice(0, 4);
+  return thaiDate(date, { day: 'numeric', month: 'short', ...(otherYear && { year: 'numeric' }) });
 }
 
 export const fmt = (n) =>
-  Number(n).toLocaleString('th-TH', { maximumFractionDigits: 2 });
+  Number(n).toLocaleString(TH_LOCALE, { maximumFractionDigits: 2 });

@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#2f6fde">
+<meta name="theme-color" content="#2f6fde" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12161b" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -81,13 +82,14 @@
     <!-- พิมพ์ด่วนแบบ LINE -->
     <section class="card" id="quickCard">
       <form class="quick" id="quickForm">
-        <input type="text" id="quickText" placeholder="เช่น ข้าว 60" autocomplete="off" required>
-        <input type="date" id="quickDate" title="วันที่">
+        <input type="text" id="quickText" placeholder="เช่น ข้าว 60" autocomplete="off" required aria-label="พิมพ์รายการ เช่น ข้าว 60" aria-describedby="quickHint">
+        <input type="date" id="quickDate" aria-label="วันที่">
         <button class="primary" type="submit">บันทึก</button>
       </form>
+      <div class="be-date" id="quickDateBe" aria-hidden="true"></div>
       <div class="preview" id="quickPreview" aria-live="polite"></div>
       <div class="msg" id="quickMsg"></div>
-      <div class="hint">ใส่ <b>+</b> ข้างหน้าถ้าเป็นรายรับ · ใส่ <b>#หมวด</b> ถ้าอยากกำหนดหมวดเอง</div>
+      <div class="hint" id="quickHint">ใส่ <b>+</b> ข้างหน้าถ้าเป็นรายรับ · ใส่ <b>#หมวด</b> ถ้าอยากกำหนดหมวดเอง</div>
       <div class="examples" id="examples">
         <button type="button">ข้าว 60</button>
         <button type="button">กาแฟ 65 #อาหาร</button>
@@ -113,11 +115,12 @@
           <input type="text" id="nNote" maxlength="200" autocomplete="off" placeholder="รายละเอียด เช่น ข้าวมันไก่ (ไม่ใส่ก็ได้)" aria-label="รายละเอียด">
           <input type="date" id="nDate" aria-label="วันที่">
         </div>
-        <div class="keypad" id="nPad" aria-label="แป้นตัวเลข">
+        <div class="be-date" id="nDateBe" aria-hidden="true"></div>
+        <div class="keypad" id="nPad" role="group" aria-label="แป้นตัวเลข">
           <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button>
           <button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button>
           <button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button>
-          <button type="button" data-key=".">.</button><button type="button" data-key="0">0</button>
+          <button type="button" data-key="." aria-label="จุดทศนิยม">.</button><button type="button" data-key="0">0</button>
           <button type="button" data-key="back" aria-label="ลบตัวเลขตัวท้าย">⌫</button>
         </div>
         <button class="primary save" type="submit" id="nSave">บันทึก</button>
@@ -133,7 +136,7 @@
   <!-- ================= รายการ ================= -->
   <section class="view" id="view-tx" hidden>
     <section class="card filters">
-      <input type="search" id="fQ" placeholder="🔍 ค้นหา เช่น ข้าว, กาแฟ, ค่าเน็ต" maxlength="100" autocomplete="off">
+      <input type="search" id="fQ" placeholder="🔍 ค้นหา เช่น ข้าว, กาแฟ, ค่าเน็ต" maxlength="100" autocomplete="off" aria-label="ค้นหารายการ">
       <div class="filter-row">
         <select id="fRange" aria-label="ช่วงเวลา">
           <option value="month">รายเดือน</option>
@@ -152,6 +155,7 @@
       <div class="filter-row" id="fCustom" hidden>
         <input type="date" id="fFrom" aria-label="ตั้งแต่วันที่"> <span class="muted">ถึง</span> <input type="date" id="fTo" aria-label="ถึงวันที่">
       </div>
+      <div class="be-date" id="fRangeBe" aria-hidden="true"></div>
       <div class="row-between filter-foot">
         <span class="small" id="fTotals"></span>
         <button type="button" class="ghost small" id="fClear" hidden>ล้างตัวกรอง</button>
@@ -207,8 +211,8 @@
       </section>
       <section class="card">
         <h2>รายจ่ายรายวัน</h2>
-        <div class="daily" id="daily"></div>
-        <div class="daily-axis"><span>1</span><span id="dailyMid"></span><span id="dailyEnd"></span></div>
+        <div class="daily" id="daily" role="img" aria-label="กราฟรายจ่ายรายวัน"></div>
+        <div class="daily-axis" aria-hidden="true"><span>1</span><span id="dailyMid"></span><span id="dailyEnd"></span></div>
       </section>
     </div>
 
@@ -226,9 +230,9 @@
     <section class="card">
       <h2>+ เพิ่มบิล</h2>
       <form class="bill-form" id="billForm">
-        <input id="billName" placeholder="ชื่อบิล เช่น ค่าเน็ต" required>
-        <input id="billAmount" type="number" step="0.01" min="0.01" placeholder="จำนวนเงิน" required>
-        <input id="billDay" type="number" min="1" max="31" placeholder="ครบกำหนดวันที่" required>
+        <input id="billName" placeholder="ชื่อบิล เช่น ค่าเน็ต" maxlength="50" required aria-label="ชื่อบิล">
+        <input id="billAmount" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="จำนวนเงิน" required aria-label="จำนวนเงิน (บาท)">
+        <input id="billDay" type="number" min="1" max="31" inputmode="numeric" placeholder="ครบกำหนดวันที่" required aria-label="ครบกำหนดทุกวันที่ (1-31)">
         <button class="primary" type="submit">เพิ่มบิล</button>
       </form>
       <div class="hint">ระบบจะเตือนใน LINE ก่อนครบกำหนด (ตั้งจำนวนวันได้ที่หน้า "บัญชี")</div>
@@ -240,7 +244,7 @@
     <section class="card">
       <h2>ชื่อที่แสดง</h2>
       <form class="form-row" id="nameForm">
-        <input type="text" id="meName" maxlength="50" required>
+        <input type="text" id="meName" maxlength="50" required aria-label="ชื่อที่แสดง">
         <button type="submit">บันทึกชื่อ</button>
       </form>
       <div class="msg" id="nameMsg"></div>
@@ -309,8 +313,8 @@
     <section class="card">
       <h2>เปลี่ยนรหัสผ่าน</h2>
       <form class="form-row" id="pwForm">
-        <input type="password" id="pwCurrent" placeholder="รหัสผ่านเดิม" autocomplete="current-password" required>
-        <input type="password" id="pwNew" placeholder="รหัสผ่านใหม่ (8 ตัวขึ้นไป)" autocomplete="new-password" minlength="8" required>
+        <input type="password" id="pwCurrent" placeholder="รหัสผ่านเดิม" autocomplete="current-password" required aria-label="รหัสผ่านเดิม">
+        <input type="password" id="pwNew" placeholder="รหัสผ่านใหม่ (8 ตัวขึ้นไป)" autocomplete="new-password" minlength="8" required aria-label="รหัสผ่านใหม่ (8 ตัวขึ้นไป)">
         <button type="submit">เปลี่ยนรหัสผ่าน</button>
       </form>
       <div class="msg" id="pwMsg"></div>
@@ -326,11 +330,11 @@
     <section class="card">
       <h2>+ เพิ่มผู้ใช้</h2>
       <form class="form-row" id="userForm">
-        <input type="text" id="uName" placeholder="ชื่อที่แสดง เช่น แม่" required>
-        <input type="text" id="uUsername" placeholder="ชื่อผู้ใช้ (a-z, 0-9)" pattern="[a-zA-Z0-9_.\-]{3,32}" required>
-        <input type="text" id="uPassword" placeholder="รหัสผ่าน" minlength="8" required>
+        <input type="text" id="uName" placeholder="ชื่อที่แสดง เช่น แม่" required aria-label="ชื่อที่แสดง">
+        <input type="text" id="uUsername" placeholder="ชื่อผู้ใช้ (a-z, 0-9)" pattern="[a-zA-Z0-9_.\-]{3,32}" required aria-label="ชื่อผู้ใช้ (a-z, 0-9)" autocapitalize="none" spellcheck="false">
+        <input type="text" id="uPassword" placeholder="รหัสผ่าน" minlength="8" required aria-label="รหัสผ่าน (8 ตัวขึ้นไป)" autocomplete="off">
         <button type="button" id="genPw">สุ่มรหัส</button>
-        <label class="small"><input type="checkbox" id="uAdmin"> ผู้ดูแล</label>
+        <label class="check small"><input type="checkbox" id="uAdmin"> ผู้ดูแล</label>
         <button class="primary" type="submit">เพิ่มผู้ใช้</button>
       </form>
       <div class="notice" id="userNotice" hidden></div>
@@ -359,6 +363,7 @@
     </label>
     <label>วันที่
       <input id="eDate" type="date" required>
+      <span class="be-date" id="eDateBe" aria-hidden="true"></span>
     </label>
     <div class="msg err" id="editMsg"></div>
     <div class="buttons">

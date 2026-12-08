@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import * as repo from './db.js';
 import { parseEntry, guessCategory } from './parser.js';
 import { ALL_CATEGORIES, EXPENSE_CATEGORIES, INCOME_CATEGORY, DEFAULT_CATEGORY, icon } from './categories.js';
-import { now, prevMonth, monthLabel, fmt, addDays } from './time.js';
+import { now, prevMonth, monthLabel, shortDate, fmt, addDays } from './time.js';
 import { todayBubble, summaryBubble, billsBubble } from './flex.js';
 import { readSlip, parseSlip } from './slip.js';
 import { log } from './log.js';
@@ -292,10 +292,6 @@ const round2 = (n) => Math.round(n * 100) / 100;
 const txLabel = (tx) =>
   `${icon(tx.category)} ${tx.note || tx.category} ${tx.type === 'income' ? '+' : ''}${fmt(tx.amount)} · ${tx.category}`;
 
-const shortDate = (date) => {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-};
 const txName = (tx) => tx.note || tx.category;
 
 /** ปุ่มใต้รายการที่เพิ่งจด: มีแค่ แก้ไข กับ ลบ */
