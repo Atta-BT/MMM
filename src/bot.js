@@ -7,6 +7,7 @@ import { todayBubble, summaryBubble, billsBubble } from './flex.js';
 import { readSlip, parseSlip } from './slip.js';
 import { log } from './log.js';
 import { parseRemindHour } from './config.js';
+import { RICH_MENU_TEXTS } from './richmenu.js';
 
 const SECRET = process.env.LINE_CHANNEL_SECRET || '';
 const TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN || '';
@@ -316,7 +317,8 @@ const DELETE_CMD = /^ลบ\s*(.*)$/;
 // ขั้นตอนแก้ไขที่รอผู้ใช้พิมพ์ค่าใหม่: userId -> { txId, field: 'amount' | 'note', exp }
 const pendingEdit = new Map();
 const EDIT_TTL = 10 * 60 * 1000;
-const MENU_WORDS = new Set(['วันนี้', 'สรุป', 'บิล', 'ช่วย']);
+// คำจากปุ่มเมนู: กดระหว่างรอค่าที่จะแก้ = เลิกแก้ แล้วทำตามเมนูนั้น
+const MENU_WORDS = new Set([...RICH_MENU_TEXTS, ...MENU.map((q) => q.text)]);
 
 function parseAmount(s) {
   const m = String(s).trim().match(/^([\d,]*\.?\d+)\s*(?:บาท|฿)?$/);
