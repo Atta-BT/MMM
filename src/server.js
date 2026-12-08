@@ -6,9 +6,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as repo from './db.js';
 import { parseEntry } from './parser.js';
-import { ALL_CATEGORIES, DEFAULT_ICON, publicCategories, icon as categoryIcon } from './categories.js';
+import { ALL_CATEGORIES, BILL_CATEGORY, DEFAULT_ICON, publicCategories, icon as categoryIcon } from './categories.js';
 import { verifySignature, handleWebhook, startReminders } from './bot.js';
-import { now } from './time.js';
+import { now, addMonths, daysInMonth } from './time.js';
 import { log } from './log.js';
 import { parseRemindHour } from './config.js';
 
@@ -204,6 +204,57 @@ function keepDeleted(row) {
   for (const [k, v] of deleted) if (v.until < t) deleted.delete(k);
   while (deleted.size >= UNDO_MAX) deleted.delete(deleted.keys().next().value); // ทิ้งอันเก่าสุด
   deleted.set(`${row.user_id}:${row.id}`, { row, until: t + UNDO_MS });
+}
+
+/**
+ * รายงานของเดือน (หน้าสรุป): 12 เดือนย้อนหลัง, หมวดเทียบเดือนก่อน, 10 รายจ่ายสูงสุด,
+ * เฉลี่ยต่อวันและคาดการณ์ยอดสิ้นเดือน (เฉพาะเดือนปัจจุบัน)
+ * คาดการณ์ = จ่ายแล้ว + ค่าใช้จ่ายทั่วไปเฉลี่ยต่อวัน × วันที่เหลือ + บิลที่ยังไม่จ่ายเดือนนี้
+ * ค่าใช้จ่ายทั่วไปไม่รวมบิล/ค่าที่พัก (จ่ายครั้งเดียวต่อเดือน ถ้าเอามาเฉลี่ยรายวัน คาดการณ์จะสูงเกินจริงมากตอนต้นเดือน)
+ */
+function buildReport(uid, month) {
+  const n = now();
+  // กราฟจบที่เดือนปัจจุบัน (เลื่อนดูเดือนก่อนๆ ภายใน 12 เดือน กราฟไม่ขยับ) ถ้าเลือกเดือนที่เก่ากว่าหรือในอนาคต กราฟจบที่เดือนนั้น
+  const end = month < addMonths(n.month, -11) || month > n.month ? month : n.month;
+  const first = addMonths(end, -11);
+  const rows = new Map(repo.monthlyTotals(uid, first, end).map((r) => [r.month, r]));
+  const monthly = Array.from({ length: 12 }, (_, i) => {
+    const m = addMonths(first, i);
+    const r = rows.get(m);
+    return { month: m, income: r?.income ?? 0, expense: r?.expense ?? 0 };
+  });
+
+  const cur = repo.summary(uid, month);
+  const before = repo.summary(uid, addMonths(month, -1));
+  const prevTotals = new Map(before.byCategory.map((c) => [c.category, c.total]));
+  const categories = cur.byCategory.map((c) => {
+    const p = prevTotals.get(c.category) ?? 0;
+    prevTotals.delete(c.category);
+    return { category: c.category, total: c.total, prev: p };
+  });
+  // หมวดที่เดือนก่อนมีแต่เดือนนี้ยังไม่มี ต่อท้าย (เห็นว่าลดลง)
+  for (const [category, p] of [...prevTotals].sort((a, b) => b[1] - a[1])) categories.push({ category, total: 0, prev: p });
+
+  const days = daysInMonth(month);
+  const daysPassed = month < n.month ? days : month === n.month ? Number(n.date.slice(8)) : 0;
+  const { expense } = cur;
+  const round2 = (v) => Math.round(v * 100) / 100;
+  const fixed = repo.fixedExpense(uid, month, BILL_CATEGORY);
+  const rate = daysPassed ? (expense - fixed) / daysPassed : null;
+  const isCurrent = month === n.month;
+  const unpaidBills = isCurrent
+    ? repo.listBills(uid).map((b) => repo.billStatus(b, n)).filter((b) => !b.paid).reduce((s, b) => s + b.amount, 0)
+    : 0;
+  const forecast = isCurrent && daysPassed ? round2(expense + rate * (days - daysPassed) + unpaidBills) : null;
+  const avgPerDay = rate === null ? null : round2(rate);
+
+  return {
+    month,
+    monthly,
+    categories,
+    top: repo.topExpenses(uid, month, 10),
+    pace: { days, daysPassed, expense, fixed, avgPerDay, unpaidBills, forecast, prevExpense: before.expense },
+  };
 }
 
 /** แปลงข้อความแบบพิมพ์ด่วน + วันที่ที่เลือก → { type, amount, note, category, date } หรือ null */
@@ -502,6 +553,11 @@ async function route(req, res) {
   if (!MONTH_RE.test(month)) return send(res, 400, { error: 'month ต้องเป็น YYYY-MM' });
 
   if (p === '/api/summary' && method === 'GET') return send(res, 200, repo.summary(uid, month));
+  if (p === '/api/report' && method === 'GET') {
+    const mm = Number(month.slice(5));
+    if (mm < 1 || mm > 12) return send(res, 400, { error: 'month ต้องเป็น YYYY-MM' });
+    return send(res, 200, buildReport(uid, month));
+  }
   // ไม่ใส่ limit → คืน array ทั้งหมด (แบบเดิม: เดือนนี้ถ้าไม่ระบุช่วงวันที่)
   // ใส่ limit → คืน { items, count, income, expense, has_more } ยอดรวมคิดจากผลค้นหาทั้งหมด
   if (p === '/api/transactions' && method === 'GET') {
@@ -639,7 +695,7 @@ async function route(req, res) {
       name: String(b.name).trim(),
       amount,
       due_day: day,
-      category: String(b.category || 'บิลและที่พัก').trim(),
+      category: String(b.category || BILL_CATEGORY).trim(),
     });
     return send(res, 201, bill);
   }

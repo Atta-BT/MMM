@@ -454,6 +454,41 @@ export function summary(userId, month) {
   return { month, income, expense, balance: income - expense, byCategory, daily };
 }
 
+/** รายรับ-รายจ่ายรายเดือน ตั้งแต่ fromMonth ถึง toMonth (เฉพาะเดือนที่มีรายการ) */
+export function monthlyTotals(userId, fromMonth, toMonth) {
+  return db
+    .prepare(
+      `SELECT substr(date, 1, 7) AS month,
+         COALESCE(SUM(CASE WHEN type = 'income' THEN amount END), 0) AS income,
+         COALESCE(SUM(CASE WHEN type = 'expense' THEN amount END), 0) AS expense
+       FROM transactions
+       WHERE user_id = ? AND date >= ? AND date <= ?
+       GROUP BY substr(date, 1, 7) ORDER BY month`
+    )
+    .all(userId, `${fromMonth}-01`, `${toMonth}-31`);
+}
+
+/** รายจ่ายประจำของเดือน (จ่ายบิล หรือหมวดบิลและที่พัก) ใช้แยกออกจากค่าใช้จ่ายรายวันในรายงาน */
+export function fixedExpense(userId, month, billCategory) {
+  return db
+    .prepare(
+      `SELECT COALESCE(SUM(amount), 0) AS total FROM transactions
+       WHERE user_id = ? AND substr(date, 1, 7) = ? AND type = 'expense' AND (source = 'bill' OR category = ?)`
+    )
+    .get(userId, month, billCategory).total;
+}
+
+/** รายจ่ายที่ยอดสูงสุดของเดือน */
+export function topExpenses(userId, month, limit = 10) {
+  return db
+    .prepare(
+      `SELECT * FROM transactions
+       WHERE user_id = ? AND substr(date, 1, 7) = ? AND type = 'expense'
+       ORDER BY amount DESC, id DESC LIMIT ?`
+    )
+    .all(userId, month, limit);
+}
+
 /** สรุปช่วงวันที่ from–to (รวมทั้งสองวัน) ใช้กับสรุปรายสัปดาห์ */
 export function rangeSummary(userId, from, to) {
   const totals = db

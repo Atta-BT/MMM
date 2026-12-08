@@ -34,6 +34,12 @@ export function daysInMonth(month) {
   return new Date(Date.UTC(y, m, 0)).getUTCDate();
 }
 
+/** เลื่อนเดือน: addMonths("2026-01", -1) → "2025-12" */
+export function addMonths(month, n) {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
+}
+
 export function prevMonth(month) {
   const [y, m] = month.split('-').map(Number);
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;

@@ -7,6 +7,8 @@
 export const INCOME_CATEGORY = 'รายรับ';
 export const DEFAULT_CATEGORY = 'อื่นๆ';
 export const DEFAULT_ICON = '📌';
+/** หมวดค่าใช้จ่ายประจำ (บิลใหม่ใช้หมวดนี้ และรายงานไม่นับเป็นค่าใช้จ่ายรายวัน) */
+export const BILL_CATEGORY = 'บิลและที่พัก';
 
 export const CATEGORIES = [
   {
@@ -29,7 +31,7 @@ export const CATEGORIES = [
     keywords: ['shopee', 'lazada', 'เสื้อ', 'กางเกง', 'รองเท้า', 'กระเป๋า', 'ของใช้', 'tiktok', 'ห้าง'],
   },
   {
-    name: 'บิลและที่พัก', icon: '🏠', type: 'expense',
+    name: BILL_CATEGORY, icon: '🏠', type: 'expense',
     keywords: [
       'ค่าไฟ', 'ค่าน้ำ', 'ค่าเน็ต', 'เน็ตบ้าน', 'ค่าโทร', 'ค่ามือถือ', 'ค่าเช่า', 'ค่าห้อง',
       'ค่าส่วนกลาง', 'ประกัน', 'บัตรเครดิต', 'ผ่อน',

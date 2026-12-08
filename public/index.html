@@ -168,18 +168,48 @@
       <div class="stat"><div class="label">รายจ่าย</div><div class="value expense" id="sExpense">0</div></div>
       <div class="stat"><div class="label">คงเหลือ</div><div class="value" id="sBalance">0</div></div>
     </div>
+
+    <section class="card" id="paceCard">
+      <h2>จังหวะการใช้เงิน</h2>
+      <div class="pace" id="pace"></div>
+      <div class="hint" id="paceHint"></div>
+    </section>
+
+    <section class="card">
+      <div class="row-between chart-head">
+        <h2 id="trendTitle">รายรับ-รายจ่าย 12 เดือน</h2>
+        <div class="legend" aria-hidden="true">
+          <span><i class="key income"></i>รายรับ</span><span><i class="key expense"></i>รายจ่าย</span>
+        </div>
+      </div>
+      <div class="muted small" id="trendSub"></div>
+      <div class="chart-wrap" id="trendWrap">
+        <svg id="trend" role="group" aria-labelledby="trendTitle"></svg>
+        <div class="tip" id="trendTip" role="status" hidden></div>
+      </div>
+      <details class="table-view">
+        <summary>ดูเป็นตาราง</summary>
+        <table><thead><tr><th>เดือน</th><th>รายรับ</th><th>รายจ่าย</th><th>คงเหลือ</th></tr></thead><tbody id="trendTable"></tbody></table>
+      </details>
+    </section>
+
     <div class="grid2">
       <section class="card">
         <h2>รายจ่ายแยกตามหมวด</h2>
+        <div class="muted small" style="margin:-8px 0 8px">เทียบกับเดือนก่อน</div>
         <div id="cats"></div>
       </section>
       <section class="card">
         <h2>รายจ่ายรายวัน</h2>
         <div class="daily" id="daily"></div>
         <div class="daily-axis"><span>1</span><span id="dailyMid"></span><span id="dailyEnd"></span></div>
-        <div class="hint" id="dailyAvg"></div>
       </section>
     </div>
+
+    <section class="card">
+      <h2>รายจ่ายสูงสุด 10 อันดับ</h2>
+      <div id="topList"></div>
+    </section>
   </section>
 
   <!-- ================= บิล ================= -->

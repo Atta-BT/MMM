@@ -2,16 +2,19 @@
   --bg: #f3f5f8; --card: #ffffff; --text: #1d232b; --muted: #6b7480; --line: #e5e8ec;
   --accent: #2f6fde; --income: #1f8a5b; --expense: #d0453f; --warn: #c98a00;
   --bar: #2f6fde; --radius: 16px;
+  --c-income: #0b8a7a; --c-expense: #d0453f; /* สีกราฟ: ผ่านการตรวจตาบอดสี (ΔE 10.6) */
 }
 :root { color-scheme: light; }
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --c-income: #1f9e93; --c-expense: #f2665a;
   --bg: #12161b; --card: #1b2028; --text: #e8ebef; --muted: #96a0ac; --line: #2b323c;
   --accent: #6b9cff; --income: #4cc38a; --expense: #ff7a72; --warn: #f0b43c; --bar: #6b9cff;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
+    --c-income: #1f9e93; --c-expense: #f2665a;
     --bg: #12161b; --card: #1b2028; --text: #e8ebef; --muted: #96a0ac; --line: #2b323c;
     --accent: #6b9cff; --income: #4cc38a; --expense: #ff7a72; --warn: #f0b43c; --bar: #6b9cff;
   }
@@ -97,6 +100,7 @@ a { color: var(--accent); }
 .daily div { flex: 1; background: var(--bar); border-radius: 3px 3px 0 0; min-height: 1px; opacity: .85; }
 .daily div.zero { background: var(--line); }
 .daily div.today { opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
+.daily div.today.zero { outline: none; background: var(--accent); } /* วันนี้ยังไม่มีรายจ่าย: ขีดสีที่ฐาน */
 .daily-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 4px; }
 .day-group { margin-top: 12px; }
 .day-group:first-child { margin-top: 0; }
@@ -217,6 +221,53 @@ button.danger-fill { background: var(--expense); border-color: var(--expense); c
 .keypad button:active { background: var(--line); }
 .full-form .save { padding: 14px; font-size: 17px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- หน้าสรุป / รายงาน ---------- */
+.pace { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.pace .label { color: var(--muted); font-size: 13px; }
+.pace .value { font-size: 22px; font-weight: 700; line-height: 1.3; }
+.pace .sub { color: var(--muted); font-size: 12px; }
+.up { color: var(--expense); } .down { color: var(--income); }
+.chart-head { flex-wrap: wrap; }
+.chart-head h2 { margin-bottom: 4px; }
+.legend { display: flex; gap: 12px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.key.income { background: var(--c-income); } .key.expense { background: var(--c-expense); }
+.chart-wrap { position: relative; margin-top: 8px; }
+.chart-wrap svg { display: block; width: 100%; overflow: visible; }
+.chart-wrap .grid { stroke: var(--line); stroke-width: 1; shape-rendering: crispEdges; }
+.chart-wrap .tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart-wrap .tick.sel { fill: var(--text); font-weight: 700; }
+.chart-wrap .bar-income { fill: var(--c-income); } .chart-wrap .bar-expense { fill: var(--c-expense); }
+.chart-wrap .band { fill: transparent; cursor: pointer; outline: none; }
+.chart-wrap .band-bg { fill: var(--bg); opacity: 0; }
+.chart-wrap .band-bg.sel { opacity: .9; }
+.chart-wrap .band-bg.hover { opacity: 1; fill: var(--line); }
+.tip { position: absolute; top: 0; z-index: 2; pointer-events: none; min-width: 150px; padding: 8px 10px; border-radius: 10px;
+  background: var(--card); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.15); font-size: 13px; }
+.tip .t-head { color: var(--muted); margin-bottom: 4px; }
+.tip .t-row { display: flex; align-items: center; gap: 8px; }
+.tip .t-row b { font-variant-numeric: tabular-nums; min-width: 64px; text-align: right; }
+.tip .t-row span { color: var(--muted); }
+.tip i { display: inline-block; width: 12px; height: 2px; border-radius: 1px; }
+.tip i.income { background: var(--c-income); } .tip i.expense { background: var(--c-expense); }
+.table-view { margin-top: 10px; font-size: 13px; }
+.table-view summary { cursor: pointer; color: var(--accent); }
+.table-view table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.table-view th, .table-view td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+.table-view th:first-child, .table-view td:first-child { text-align: left; }
+.table-view th { color: var(--muted); font-weight: 600; }
+.cmp-row { display: grid; grid-template-columns: minmax(90px, 120px) 1fr auto 64px; gap: 8px; align-items: center; margin: 8px 0; font-size: 14px; }
+.cmp-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-row .track { background: var(--line); border-radius: 6px; height: 10px; overflow: hidden; }
+.cmp-row .fill { background: var(--bar); height: 100%; border-radius: 0 4px 4px 0; }
+.cmp-row .amt { text-align: right; font-variant-numeric: tabular-nums; }
+.cmp-row .delta { text-align: right; font-size: 13px; line-height: 1.2; font-weight: 600; }
+.cmp-row .delta small { display: block; color: var(--muted); font-weight: 400; font-size: 11px; }
+.cmp-row .delta.same, .cmp-row .delta.new { color: var(--muted); }
+.cmp-row.gone { opacity: .6; }
+.tx .rank { color: var(--muted); font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* ---------- ปุ่มลอย + ---------- */
 .fab { position: fixed; z-index: 6; right: max(20px, env(safe-area-inset-right));

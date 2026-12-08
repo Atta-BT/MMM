@@ -403,29 +403,231 @@ $('#txMore').onclick = async () => {
   try { await loadTx(true); } catch (e) { toast('โหลดไม่สำเร็จ: ' + e.message, { type: 'err' }); } finally { btn.disabled = false; }
 };
 
-// ================= สรุป =================
+// ================= สรุป / รายงาน =================
+const MONTH_SHORT = (mo) => {
+  const [y, m] = mo.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('th-TH', { month: 'short', timeZone: 'UTC' });
+};
+const beYear = (mo) => String(Number(mo.slice(0, 4)) + 543).slice(2); // "69"
+const pct = (cur, prev) => (prev ? ((cur - prev) / prev) * 100 : null);
+
+/** "▲ 12%" / "▼ 8%" / "เท่าเดิม" (รายจ่ายเพิ่ม = up สีแดง, ลด = down สีเขียว) */
+function deltaHtml(cur, prev) {
+  if (!prev) return cur ? { cls: 'new', text: 'ใหม่' } : { cls: 'same', text: '–' };
+  const p = pct(cur, prev);
+  if (Math.abs(p) < 1) return { cls: 'same', text: 'เท่าเดิม' };
+  return { cls: p > 0 ? 'up' : 'down', text: `${p > 0 ? '▲' : '▼'} ${fmt(Math.abs(Math.round(p)))}%` };
+}
+
+let report = null;
+
 async function loadSummary() {
-  const s = await api(`/api/summary?month=${month}`);
+  const [s, r] = await Promise.all([api(`/api/summary?month=${month}`), api(`/api/report?month=${month}`)]);
+  report = r;
   $('#sIncome').textContent = fmt(s.income);
   $('#sExpense').textContent = fmt(s.expense);
   const b = $('#sBalance');
   b.textContent = fmt(s.balance);
   b.className = 'value ' + (s.balance >= 0 ? 'income' : 'expense');
 
-  const cats = $('#cats');
-  if (!s.byCategory.length) {
-    cats.innerHTML = emptyState(`ยังไม่มีรายจ่ายใน${monthName(month)}`, '', month === thisMonth() ? ADD_BUTTON : '');
-  }
-  else {
-    const max = s.byCategory[0].total;
-    cats.innerHTML = s.byCategory.map((c) => `
-      <div class="cat-row">
-        <div>${icon(c.category)} ${esc(c.category)}</div>
-        <div class="track"><div class="fill" style="width:${(c.total / max * 100).toFixed(1)}%"></div></div>
-        <div class="amt">${fmt(c.total)}</div>
-      </div>`).join('');
-  }
+  renderPace(r.pace);
+  renderTrend();
+  renderCategories(r.categories);
+  renderDaily(s);
+  renderTop(r.top);
+}
 
+// ---------- จังหวะการใช้เงิน: เฉลี่ยต่อวัน / คาดการณ์สิ้นเดือน / เทียบเดือนก่อน ----------
+function renderPace(p) {
+  $('#paceCard').hidden = !p.daysPassed; // เดือนในอนาคต
+  if (!p.daysPassed) return;
+  const tiles = [];
+  tiles.push({
+    label: 'ใช้ทั่วไปเฉลี่ยวันละ',
+    value: `${fmt(Math.round(p.avgPerDay))} บาท`,
+    sub: `จาก ${p.daysPassed} วัน${p.daysPassed < p.days ? 'ที่ผ่านมา' : ''} · ไม่รวมบิลและค่าที่พัก`,
+  });
+  if (p.forecast !== null) {
+    const left = p.days - p.daysPassed;
+    tiles.push({
+      label: 'คาดว่าทั้งเดือนจะจ่าย',
+      value: `${fmt(Math.round(p.forecast))} บาท`,
+      sub: `จ่ายแล้ว ${fmt(p.expense)}${left ? ` + อีก ${left} วัน` : ''}${p.unpaidBills ? ` + บิลที่ยังไม่จ่าย ${fmt(p.unpaidBills)}` : ''}`,
+    });
+  }
+  // เดือนนี้ยังไม่จบ: เอายอดคาดการณ์ไปเทียบกับทั้งเดือนก่อน (เทียบยอดที่จ่ายไปแล้วจะดูน้อยเกินจริง)
+  const base = p.forecast ?? p.expense;
+  const d = deltaHtml(base, p.prevExpense);
+  tiles.push({
+    label: p.forecast !== null ? 'คาดการณ์เทียบเดือนก่อน' : 'เทียบเดือนก่อน',
+    value: d.text, cls: d.cls,
+    sub: p.prevExpense ? `เดือนก่อนจ่าย ${fmt(p.prevExpense)} บาท` : 'เดือนก่อนไม่มีรายจ่าย',
+  });
+  $('#pace').innerHTML = tiles.map((t) => `<div><div class="label">${t.label}</div>
+    <div class="value ${t.cls || ''}">${t.value}</div><div class="sub">${t.sub}</div></div>`).join('');
+  const hints = [];
+  if (p.forecast !== null && p.daysPassed < 7) hints.push(`เพิ่งผ่านไป ${p.daysPassed} วัน ตัวเลขคาดการณ์ยังเปลี่ยนได้มาก`);
+  if (p.forecast !== null) hints.push('คาดการณ์ = ที่จ่ายแล้ว + ค่าใช้จ่ายทั่วไปเฉลี่ยต่อวัน × วันที่เหลือ + บิลที่ยังไม่จ่ายเดือนนี้');
+  $('#paceHint').textContent = hints.join(' · ');
+}
+
+// ---------- กราฟแท่งรายรับ-รายจ่าย 12 เดือน (SVG วาดเอง) ----------
+function niceAxis(max) {
+  if (max <= 0) return { top: 1000, step: 250, unit: 1, suffix: '' };
+  const raw = max / 4;
+  const pow = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((x) => x * pow).find((x) => x >= raw);
+  const top = Math.ceil(max / step) * step;
+  // ทั้งแกนใช้หน่วยเดียวกัน: เต็มถ้าไม่ถึงหมื่น, K ถ้าถึงหมื่น, M ถ้าถึงล้าน
+  const [unit, suffix] = top >= 1e6 ? [1e6, 'M'] : top >= 1e4 ? [1e3, 'K'] : [1, ''];
+  return { top, step, unit, suffix };
+}
+
+function barPath(x, y, w, h, r) {
+  if (h <= 0) return '';
+  r = Math.min(r, w / 2, h);
+  // มุมบนมน 4px ฐานเหลี่ยม
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+}
+
+function renderTrend() {
+  const svg = $('#trend');
+  const data = report.monthly;
+  const width = $('#trendWrap').clientWidth || 320;
+  const max = Math.max(0, ...data.flatMap((d) => [d.income, d.expense]));
+  const ax = niceAxis(max);
+  const tickText = (v) => (ax.unit === 1 || v === 0 ? fmt(v) : fmt(v / ax.unit) + ax.suffix);
+  const left = Math.max(28, 8 + 6.5 * tickText(ax.top).length);
+  const plotH = 170, top = 8, xAxisH = 34;
+  const height = top + plotH + xAxisH;
+  const plotW = width - left;
+  const band = plotW / data.length;
+  const barW = Math.max(3, Math.min(20, (band * 0.72 - 2) / 2));
+  const y = (v) => top + plotH - (v / ax.top) * plotH;
+  const showEvery = band >= 26 ? 1 : 2;
+
+  let out = '';
+  for (let v = 0; v <= ax.top + 1e-9; v += ax.step) {
+    const yy = Math.round(y(v)) + 0.5;
+    out += `<line class="grid" x1="${left}" x2="${width}" y1="${yy}" y2="${yy}"/>`;
+    out += `<text class="tick" x="${left - 6}" y="${yy + 4}" text-anchor="end">${esc(tickText(v))}</text>`;
+  }
+  let yearShown = false; // ปี พ.ศ. ใต้ป้ายเดือนแรกที่แสดง และใต้ ม.ค.
+  data.forEach((d, i) => {
+    const x0 = left + i * band;
+    const cx = x0 + band / 2;
+    const sel = d.month === month;
+    out += `<rect class="band-bg${sel ? ' sel' : ''}" data-bg="${i}" x="${x0 + 1}" y="${top}" width="${band - 2}" height="${plotH}" rx="6"/>`;
+    out += `<path class="bar-income" d="${barPath(cx - barW - 1, y(d.income), barW, y(0) - y(d.income), 4)}"/>`;
+    out += `<path class="bar-expense" d="${barPath(cx + 1, y(d.expense), barW, y(0) - y(d.expense), 4)}"/>`;
+    if (sel || i % showEvery === (data.length - 1) % showEvery) {
+      out += `<text class="tick${sel ? ' sel' : ''}" x="${cx}" y="${top + plotH + 16}" text-anchor="middle">${esc(MONTH_SHORT(d.month))}</text>`;
+      if (!yearShown || d.month.endsWith('-01')) {
+        yearShown = true;
+        out += `<text class="tick" x="${cx}" y="${top + plotH + 30}" text-anchor="middle">${beYear(d.month)}</text>`;
+      }
+    }
+    // พื้นที่กด/ชี้ = ทั้งช่องของเดือน (ใหญ่กว่าแท่ง) โฟกัสด้วยคีย์บอร์ดได้ กด Enter = ไปเดือนนั้น
+    out += `<rect class="band" data-i="${i}" x="${x0}" y="${top}" width="${band}" height="${plotH + xAxisH - 6}"
+      tabindex="0" role="button" aria-label="${esc(monthName(d.month))} รายรับ ${fmt(d.income)} รายจ่าย ${fmt(d.expense)} บาท"/>`;
+  });
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('height', height);
+  svg.innerHTML = out;
+
+  const sel = data.find((d) => d.month === month);
+  $('#trendSub').textContent = sel
+    ? `${monthName(month)}: รับ ${fmt(sel.income)} · จ่าย ${fmt(sel.expense)} บาท · แตะแท่งเพื่อดูเดือนนั้น`
+    : 'แตะแท่งเพื่อดูเดือนนั้น';
+  $('#trendTable').innerHTML = data.slice().reverse().map((d) => `<tr><td>${esc(monthName(d.month))}</td>
+    <td>${fmt(d.income)}</td><td>${fmt(d.expense)}</td><td>${fmt(d.income - d.expense)}</td></tr>`).join('');
+  trendLayout = { left, band, top, width };
+}
+
+let trendLayout = null;
+function showTrendTip(i) {
+  const d = report?.monthly[i];
+  if (!d || !trendLayout) return;
+  document.querySelectorAll('#trend .band-bg.hover').forEach((e) => e.classList.remove('hover'));
+  document.querySelector(`#trend [data-bg="${i}"]`)?.classList.add('hover');
+  const tip = $('#trendTip');
+  tip.replaceChildren();
+  const head = document.createElement('div');
+  head.className = 't-head';
+  head.textContent = monthName(d.month);
+  tip.append(head);
+  for (const [cls, label, v] of [['income', 'รายรับ', d.income], ['expense', 'รายจ่าย', d.expense], ['', 'คงเหลือ', d.income - d.expense]]) {
+    const row = document.createElement('div');
+    row.className = 't-row';
+    const key = document.createElement('i');
+    if (cls) key.className = cls;
+    const val = document.createElement('b');
+    val.textContent = fmt(v);
+    const name = document.createElement('span');
+    name.textContent = label;
+    row.append(key, val, name);
+    tip.append(row);
+  }
+  tip.hidden = false;
+  const { left, band, width } = trendLayout;
+  const cx = left + band * (i + 0.5);
+  const w = tip.offsetWidth;
+  // วางข้างแท่ง ไม่บังแท่งที่กำลังดู และไม่ล้นกรอบ
+  let x = cx + band / 2 + 6;
+  if (x + w > width) x = cx - band / 2 - 6 - w;
+  tip.style.left = Math.max(0, x) + 'px';
+}
+function hideTrendTip() {
+  $('#trendTip').hidden = true;
+  document.querySelectorAll('#trend .band-bg.hover').forEach((e) => e.classList.remove('hover'));
+}
+$('#trend').addEventListener('pointermove', (ev) => {
+  const b = ev.target.closest?.('.band');
+  if (b) showTrendTip(Number(b.dataset.i));
+});
+$('#trend').addEventListener('pointerleave', hideTrendTip);
+$('#trend').addEventListener('focusin', (ev) => { if (ev.target.dataset?.i) showTrendTip(Number(ev.target.dataset.i)); });
+$('#trend').addEventListener('focusout', hideTrendTip);
+function pickTrendMonth(target) {
+  const d = report?.monthly[Number(target?.dataset?.i)];
+  if (!d || d.month === month) return;
+  month = d.month;
+  hideTrendTip();
+  refresh();
+}
+$('#trend').addEventListener('click', (ev) => pickTrendMonth(ev.target.closest('.band')));
+$('#trend').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pickTrendMonth(ev.target); }
+});
+// วาดใหม่เมื่อความกว้างเปลี่ยน (หมุนจอ / ปรับขนาดหน้าต่าง)
+let trendW = 0;
+new ResizeObserver(() => {
+  const w = $('#trendWrap').clientWidth;
+  if (report && w && w !== trendW && current === 'summary') { trendW = w; renderTrend(); }
+}).observe($('#trendWrap'));
+
+// ---------- หมวด: เดือนนี้ เทียบเดือนก่อน ----------
+function renderCategories(list) {
+  const cats = $('#cats');
+  if (!list.some((c) => c.total > 0)) {
+    cats.innerHTML = emptyState(`ยังไม่มีรายจ่ายใน${monthName(month)}`, '', month === thisMonth() ? ADD_BUTTON : '');
+    return;
+  }
+  const max = Math.max(...list.map((c) => c.total));
+  cats.innerHTML = list.map((c) => {
+    const d = deltaHtml(c.total, c.prev);
+    const was = c.prev ? `จาก ${fmt(c.prev)}` : 'เดือนก่อนไม่มี';
+    return `<div class="cmp-row${c.total ? '' : ' gone'}">
+      <div class="name">${icon(c.category)} ${esc(c.category)}</div>
+      <div class="track"><div class="fill" style="width:${(c.total / max * 100).toFixed(1)}%"></div></div>
+      <div class="amt">${fmt(c.total)}</div>
+      <div class="delta ${d.cls}">${d.text}<small>${was}</small></div>
+    </div>`;
+  }).join('');
+}
+
+// ---------- รายจ่ายรายวัน ----------
+function renderDaily(s) {
   const [y, m] = month.split('-').map(Number);
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const byDay = Object.fromEntries(s.daily.map((d) => [Number(d.date.slice(8)), d.total]));
@@ -441,10 +643,23 @@ async function loadSummary() {
   $('#daily').innerHTML = html;
   $('#dailyMid').textContent = Math.ceil(days / 2);
   $('#dailyEnd').textContent = days;
+}
 
-  const isCurrent = month === today.slice(0, 7);
-  const passed = isCurrent ? Number(today.slice(8)) : days;
-  $('#dailyAvg').textContent = s.expense ? `เฉลี่ยวันละ ${fmt(s.expense / passed)} บาท` : '';
+// ---------- 10 รายจ่ายสูงสุด (กดเพื่อแก้ไขได้) ----------
+function renderTop(list) {
+  if (!list.length) {
+    $('#topList').innerHTML = emptyState('ยังไม่มีรายจ่ายเดือนนี้');
+    return;
+  }
+  $('#topList').innerHTML = list.map((t, i) => {
+    txById.set(String(t.id), t);
+    return `<div class="tx" data-edit="${t.id}" role="button" tabindex="0" title="แตะเพื่อแก้ไขหรือลบ">
+      <div class="rank">${i + 1}</div>
+      <div><div class="note">${icon(t.category)} ${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)} · ${dayName(t.date)}</div></div>
+      <div class="amt expense">-${fmt(t.amount)}</div>
+      <button class="ghost edit" data-edit="${t.id}" title="แก้ไข" aria-label="แก้ไข">✎</button>
+    </div>`;
+  }).join('');
 }
 
 // ================= บิล =================
