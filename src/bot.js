@@ -9,6 +9,7 @@ import { log } from './log.js';
 import { parseRemindHour } from './config.js';
 import { RICH_MENU_TEXTS } from './richmenu.js';
 import { budgetAlerts } from './budget.js';
+import { findAccount, parseTransfer, cleanAccountName, guessAccountType, ACCOUNT_TYPES, MAX_ACCOUNTS } from './accounts.js';
 
 const SECRET = process.env.LINE_CHANNEL_SECRET || '';
 const TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN || '';
@@ -195,6 +196,7 @@ const HELP = `📝 วิธีจด
 • กาแฟ 65 #อาหาร → กำหนดหมวดเอง
 • +เงินเดือน 30000 → รายรับ
 • เมื่อวาน ข้าว 60 → ลงวันที่เมื่อวาน
+• ข้าว 60 @บัตร → จดเข้ากระเป๋า "บัตร"
 • จดหลายรายการ: พิมพ์บรรทัดละรายการในข้อความเดียว
 • ส่งรูปสลิปโอนเงิน → อ่านยอดให้ แล้วกดยืนยันก่อนบันทึก
 
@@ -219,6 +221,11 @@ const HELP = `📝 วิธีจด
 • ตั้งงบ อาหาร 5000 → งบรายเดือนของหมวด
 • ตั้งงบ 20000 → งบรวมทุกหมวด
 • ลบงบ อาหาร / ลบงบรวม
+
+👛 กระเป๋าเงิน
+• กระเป๋า → ยอดเงินแต่ละกระเป๋า
+• เพิ่มกระเป๋า กสิกร 5000 → เพิ่มกระเป๋า (ยอดตั้งต้น)
+• โอน 5000 กสิกร > เงินสด → ย้ายเงิน (ไม่นับเป็นรายจ่าย)
 
 🧾 บิลรายเดือน
 • บิล → ดูบิลทั้งหมด
@@ -314,7 +321,8 @@ function payButtons(bills) {
 const MONTH_CMD = /^(?:สรุป\s*)?เดือน\s*(.+)$/;
 const WEEK_CMD = /^(?:สรุป\s*)?(?:สัปดาห์|อาทิตย์|อาทิตย)\s*(?:นี้|ที่แล้ว|ก่อน)$/;
 const SEARCH_CMD = /^ค้นหา\s*(.*)$/;
-const isViewCommand = (t) => (MONTH_CMD.test(t) && !!parseMonthArg(t.match(MONTH_CMD)[1])) || WEEK_CMD.test(t) || SEARCH_CMD.test(t) || BUDGET_CMD.test(t);
+const isViewCommand = (t) => (MONTH_CMD.test(t) && !!parseMonthArg(t.match(MONTH_CMD)[1])) || WEEK_CMD.test(t) || SEARCH_CMD.test(t) ||
+  BUDGET_CMD.test(t) || WALLET_CMD.test(t) || ADD_WALLET_CMD.test(t) || (/[>→]/.test(t) && !!parseTransfer(t));
 
 const MONTH_NAMES = [
   ['มค', 'มกราคม', 'มกรา'], ['กพ', 'กุมภาพันธ์', 'กุมภา'], ['มีค', 'มีนาคม', 'มีนา'], ['เมย', 'เมษายน', 'เมษา'],
@@ -469,6 +477,101 @@ function budgetCommand(uid, t) {
   };
 }
 
+// ---------------- กระเป๋าเงิน ----------------
+const WALLET_CMD = /^(?:กระเป๋า(?:เงิน)?|ยอดเงิน|ยอดกระเป๋า)$/;
+const ADD_WALLET_CMD = /^เพิ่มกระเป๋า(?:เงิน)?(?:\s*(.*?))?(?:\s+(-?[\d,]+(?:\.\d+)?)\s*(?:บาท)?)?$/;
+
+const activeAccounts = (uid) => repo.listAccounts(uid).filter((a) => !a.archived);
+const accName = (a) => `${a.icon} ${a.name}`;
+const money = (v) => `${v < 0 ? '-' : ''}${fmt(Math.abs(v))}`;
+
+/** "\n👛 บัตร KTC" ต่อท้ายคำตอบ เฉพาะคนที่มีกระเป๋ามากกว่า 1 ใบ (ใบเดียวไม่ต้องบอก) */
+function accountNote(uid, tx) {
+  const list = repo.listAccounts(uid);
+  if (list.filter((a) => !a.archived).length < 2) return '';
+  const a = list.find((x) => x.id === tx.account_id);
+  return a ? `\n👛 ${a.name}` : '';
+}
+
+/** ไม่รู้จักกระเป๋าที่พิมพ์ → บอกว่ามีอะไรบ้าง */
+function unknownAccount(uid, word) {
+  const names = activeAccounts(uid).map((a) => a.name);
+  return `ไม่รู้จักกระเป๋า "${word}" ครับ\nกระเป๋าที่มี: ${names.join(', ')}\nเพิ่มใหม่ได้ เช่น เพิ่มกระเป๋า ${word.slice(0, 20)}`;
+}
+
+function walletText(uid) {
+  const list = repo.listAccounts(uid);
+  const active = list.filter((a) => !a.archived);
+  const lines = active.map((a) => `${accName(a)}${a.is_default ? ' (หลัก)' : ''}  ${money(a.balance)}`);
+  const tips = active.length < 2
+    ? 'เพิ่มกระเป๋า เช่น\n• เพิ่มกระเป๋า กสิกร 5000\n• เพิ่มกระเป๋า บัตรเครดิต'
+    : `จดเข้ากระเป๋า: ข้าว 60 @${active[1].name.split(' ')[0]}\nย้ายเงิน: โอน 1000 ${active[1].name.split(' ')[0]} > ${active[0].name.split(' ')[0]}`;
+  return {
+    text: `👛 กระเป๋าเงิน\n${lines.join('\n')}\n\nรวม ${money(repo.accountsTotal(list))} บาท\n\n${tips}`,
+    quick: MENU,
+  };
+}
+
+/** เพิ่มกระเป๋า <ชื่อ> [ยอดตั้งต้น] ชนิดเดาจากชื่อ (แก้ได้ในหน้าเว็บ) */
+function addWalletCommand(uid, m) {
+  if (!m[1]) return 'พิมพ์ชื่อกระเป๋าด้วยครับ เช่น เพิ่มกระเป๋า กสิกร 5000 (ตัวเลข = ยอดเงินตอนนี้)';
+  const c = cleanAccountName(m[1]);
+  if (c.error) return `${c.error}ครับ`;
+  if (repo.accountNameTaken(uid, c.name)) return `มีกระเป๋าชื่อ "${c.name}" อยู่แล้วครับ`;
+  if (repo.countAccounts(uid) >= MAX_ACCOUNTS) return `มีกระเป๋าได้ไม่เกิน ${MAX_ACCOUNTS} ใบครับ`;
+  const opening = m[2] ? Number(m[2].replace(/,/g, '')) : 0;
+  if (!Number.isFinite(opening) || Math.abs(opening) >= 1e9) return 'ยอดเงินไม่ถูกต้องครับ';
+  const type = guessAccountType(c.name);
+  const a = repo.addAccount(uid, { name: c.name, type, opening_balance: opening });
+  const word = a.name.split(' ')[0];
+  return {
+    text: [
+      `👛 เพิ่มกระเป๋า "${a.name}" แล้วครับ`,
+      `ชนิด: ${ACCOUNT_TYPES[type].icon} ${ACCOUNT_TYPES[type].label}`,
+      `ยอดตอนนี้: ${money(opening)} บาท`,
+      '',
+      `จดเข้ากระเป๋านี้: ข้าว 60 @${word}`,
+      'แก้ชนิด ยอดตั้งต้น หรือเลือกเป็นกระเป๋าหลักได้ในหน้าเว็บ',
+    ].join('\n'),
+    quick: [qText('👛 ดูกระเป๋า', 'กระเป๋า'), ...MENU],
+  };
+}
+
+/**
+ * โอน 5000 กสิกร > เงินสด → บันทึกการโอน (ไม่ใช่รายรับ/รายจ่าย)
+ * คืน null ถ้าไม่ใช่คำสั่งโอน: ใช้ "ไป" แล้วหากระเป๋าไม่เจอ = จดเป็นรายการตามปกติ (เช่น "โอน 500 แม่ ไป ร้าน")
+ */
+function transferCommand(uid, t) {
+  const tr = parseTransfer(t);
+  if (!tr) return null;
+  const explicit = /[>→]/.test(t);
+  const list = repo.listAccounts(uid);
+  const from = findAccount(list, tr.from);
+  const to = findAccount(list, tr.to);
+  if (!from || !to) {
+    if (!explicit) return null;
+    if (list.filter((a) => !a.archived).length < 2) {
+      return 'ตอนนี้มีกระเป๋าใบเดียวครับ เพิ่มก่อน เช่น\nเพิ่มกระเป๋า กสิกร 5000\nแล้วค่อยโอน: โอน 1000 กสิกร > เงินสด';
+    }
+    return unknownAccount(uid, !from ? tr.from : tr.to);
+  }
+  if (from.id === to.id) return 'กระเป๋าต้นทางกับปลายทางเป็นใบเดียวกันครับ';
+  const x = repo.addTransfer(uid, { from: from.id, to: to.id, amount: tr.amount, date: now().date });
+  const after = repo.listAccounts(uid);
+  const bal = (a) => after.find((b) => b.id === a.id).balance;
+  return {
+    text: [
+      `🔁 โอน ${fmt(x.amount)} บาท`,
+      `${accName(from)} → ${accName(to)}`,
+      '(ไม่นับเป็นรายรับ-รายจ่าย)',
+      '',
+      `${accName(from)} เหลือ ${money(bal(from))}`,
+      `${accName(to)} เหลือ ${money(bal(to))}`,
+    ].join('\n'),
+    quick: [qPost('↩️ ยกเลิกการโอน', `xdel:${x.id}`, 'ยกเลิกการโอนนี้'), qText('👛 ดูกระเป๋า', 'กระเป๋า'), ...MENU.slice(0, 2)],
+  };
+}
+
 // ---------------- บันทึก / แก้ / ลบ รายการ ----------------
 const round2 = (n) => Math.round(n * 100) / 100;
 
@@ -513,7 +616,7 @@ function parseAmount(s) {
  * อ่านข้อความแก้ไข คืนเฉพาะช่องที่ผู้ใช้ระบุมาจริงๆ
  *   "80" → { amount } · "#หนี้" → { category } · "ค่าหนี้" → { note }
  *   "ค่าหนี้ 5000 #หนี้" → { note, amount, category }
- *   "+โบนัส 500" → มี type: income · "เมื่อวาน ข้าว 60" → มี date
+ *   "+โบนัส 500" → มี type: income · "เมื่อวาน ข้าว 60" → มี date · "@บัตร" → มี account (ชื่อที่พิมพ์)
  */
 export function parseEdit(input) {
   let s = String(input || '').trim().replace(/\s+/g, ' ');
@@ -527,6 +630,11 @@ export function parseEdit(input) {
   if (tag) {
     out.category = tag[1].slice(0, 50);
     s = s.replace(tag[0], '').trim();
+  }
+  const at = s.match(/(?:^|\s)@(\S+)/);
+  if (at) {
+    out.account = at[1];
+    s = s.replace(at[0], ' ').trim();
   }
   if (s.startsWith('+')) {
     out.type = 'income';
@@ -574,13 +682,15 @@ function pickTx(uid, action, title) {
 
 /** เมนูแก้ไข: เลือกว่าจะแก้ส่วนไหน ทีละอย่าง */
 function editMenu(tx) {
+  const many = activeAccounts(tx.user_id).length > 1;
   return {
-    text: `✏️ แก้ไขรายการ\n${txLabel(tx)}\n📅 ${shortDate(tx.date)}\n\nจะแก้อะไรครับ?`,
+    text: `✏️ แก้ไขรายการ\n${txLabel(tx)}\n📅 ${shortDate(tx.date)}${accountNote(tx.user_id, tx)}\n\nจะแก้อะไรครับ?`,
     quick: [
       qPost('💰 จำนวนเงิน', `ask:${tx.id}:amount`, 'แก้จำนวนเงิน'),
       qPost('🏷️ หมวด', `cat:${tx.id}`, 'แก้หมวด'),
       qPost('📝 ชื่อรายการ', `ask:${tx.id}:note`, 'แก้ชื่อรายการ'),
       qPost('📅 วันที่', `day:${tx.id}`, 'แก้วันที่'),
+      ...(many ? [qPost('👛 กระเป๋า', `acc:${tx.id}`, 'แก้กระเป๋า')] : []),
       CANCEL,
     ],
   };
@@ -597,6 +707,13 @@ function askValue(uid, tx, field) {
 
 /** บันทึกการแก้ แล้วตอบเฉพาะสิ่งที่เปลี่ยน */
 function applyEdit(uid, tx, changes) {
+  const accounts = repo.listAccounts(uid);
+  if (changes.account !== undefined) {
+    const a = findAccount(accounts, changes.account);
+    if (!a) return unknownAccount(uid, changes.account);
+    changes = { ...changes, account_id: a.id };
+    delete changes.account;
+  }
   const next = { ...tx, ...changes };
   // เปลี่ยนชื่อแต่ไม่ได้ระบุหมวด → เดาหมวดใหม่ ถ้าเดาไม่ได้ให้คงหมวดเดิม
   if (changes.note && !changes.category && !changes.type && tx.type === 'expense') {
@@ -616,6 +733,10 @@ function applyEdit(uid, tx, changes) {
   if (next.category !== tx.category) diff.push(`🏷️ ${tx.category} → ${next.category}`);
   if (next.type !== tx.type) diff.push(next.type === 'income' ? '↔️ รายจ่าย → รายรับ' : '↔️ รายรับ → รายจ่าย');
   if (next.date !== tx.date) diff.push(`📅 ${shortDate(tx.date)} → ${shortDate(next.date)}`);
+  if (next.account_id !== tx.account_id) {
+    const name = (id) => accounts.find((a) => a.id === id)?.name ?? '-';
+    diff.push(`👛 ${name(tx.account_id)} → ${name(next.account_id)}`);
+  }
   if (!diff.length) return { text: `ไม่มีอะไรเปลี่ยนครับ\n${txLabel(tx)}`, quick: txButtons(tx) };
 
   const updated = repo.updateTx(uid, tx.id, next);
@@ -663,6 +784,7 @@ function deleteCommand(uid, rest) {
 
 /** จดหลายรายการจากข้อความหลายบรรทัด (บรรทัด "เมื่อวาน" / "วันนี้" ใช้กำหนดวันของบรรทัดถัดไป) */
 function recordMany(uid, lines) {
+  const accounts = repo.listAccounts(uid);
   const saved = [];
   const failed = [];
   let offset = 0;
@@ -678,8 +800,10 @@ function recordMany(uid, lines) {
     }
     const e = parseEntry(line);
     if (!e) { failed.push(line); continue; }
+    const acc = e.account ? findAccount(accounts, e.account) : null;
+    if (e.account && !acc) { failed.push(`${line} (ไม่รู้จักกระเป๋า @${e.account})`); continue; }
     const date = now(e.dateOffset || offset).date;
-    saved.push(repo.addTx(uid, { ...e, date, source: 'line' }));
+    saved.push(repo.addTx(uid, { ...e, date, source: 'line', account_id: acc?.id }));
   }
   if (lines.length > 30) failed.push(`(อีก ${lines.length - 30} บรรทัด: ส่งได้ครั้งละไม่เกิน 30 รายการ)`);
 
@@ -872,7 +996,8 @@ function slipPostback(uid, action, id, arg) {
 /**
  * ปุ่มที่ผู้ใช้กด
  *   del:<id,id,...> · edit:<id> · ask:<id>:amount|note · cat:<id> · setcat:<id>:<หมวด>
- *   day:<id> · setday:<id>:<0|-1|-2> · slip:<id>:expense|income · slipno:<id> · cancel
+ *   day:<id> · setday:<id>:<0|-1|-2> · acc:<id> · setacc:<id>:<กระเป๋า> · xdel:<การโอน>
+ *   slip:<id>:expense|income · slipno:<id> · cancel
  */
 export function handlePostback(user, data) {
   const uid = user.id;
@@ -900,7 +1025,13 @@ export function handlePostback(user, data) {
     return slipPostback(uid, action, Number(idPart), arg);
   }
 
-  if (!['edit', 'ask', 'cat', 'setcat', 'day', 'setday'].includes(action)) return 'ปุ่มนี้ใช้ไม่ได้แล้วครับ';
+  if (action === 'xdel') {
+    const x = repo.getTransfer(uid, Number(idPart));
+    if (!x || !repo.deleteTransfer(uid, x.id)) return 'การโอนนี้ถูกยกเลิกไปแล้วครับ';
+    return { text: `↩️ ยกเลิกการโอน ${fmt(x.amount)} บาท (${x.from_name} → ${x.to_name}) แล้วครับ`, quick: [qText('👛 ดูกระเป๋า', 'กระเป๋า'), ...MENU] };
+  }
+
+  if (!['edit', 'ask', 'cat', 'setcat', 'day', 'setday', 'acc', 'setacc'].includes(action)) return 'ปุ่มนี้ใช้ไม่ได้แล้วครับ';
   const tx = repo.getTx(uid, Number(idPart));
   if (!tx) return 'ไม่พบรายการนี้แล้วครับ (อาจถูกลบไปแล้ว)';
   pendingEdit.delete(uid);
@@ -938,6 +1069,20 @@ export function handlePostback(user, data) {
       const o = Number(arg);
       if (![0, -1, -2].includes(o)) return 'วันที่นี้ใช้ไม่ได้ครับ';
       return applyEdit(uid, tx, { date: now(o).date });
+    }
+    case 'acc': {
+      const others = activeAccounts(uid).filter((a) => a.id !== tx.account_id);
+      if (!others.length) return 'มีกระเป๋าใบเดียวครับ เพิ่มได้ด้วย: เพิ่มกระเป๋า กสิกร';
+      const cur = repo.getAccount(uid, tx.account_id);
+      return {
+        text: `ย้าย "${txName(tx)}" ไปกระเป๋าไหนครับ?${cur ? `\n(ตอนนี้ ${cur.name})` : ''}`,
+        quick: [...others.slice(0, 12).map((a) => qPost(accName(a), `setacc:${tx.id}:${a.id}`, `ย้ายไป ${a.name}`)), CANCEL],
+      };
+    }
+    case 'setacc': {
+      const a = repo.getAccount(uid, Number(arg));
+      if (!a || a.archived) return 'กระเป๋านี้ใช้ไม่ได้แล้วครับ';
+      return applyEdit(uid, tx, { account_id: a.id });
     }
   }
 }
@@ -983,7 +1128,10 @@ export function handleText(user, input) {
     return PUBLIC_URL ? `${PUBLIC_URL}\nชื่อผู้ใช้: ${user.username}` : 'ยังไม่ได้ตั้ง PUBLIC_URL ครับ';
   }
   if (['บัญชี', 'ฉัน', 'me'].includes(lower)) {
-    return `👤 ${user.name}\nชื่อผู้ใช้เว็บ: ${user.username}${user.is_admin ? '\n(ผู้ดูแลระบบ)' : ''}`;
+    return {
+      text: `👤 ${user.name}\nชื่อผู้ใช้เว็บ: ${user.username}${user.is_admin ? '\n(ผู้ดูแลระบบ)' : ''}\n\nดูยอดเงินแต่ละกระเป๋า (เงินสด ธนาคาร บัตร) พิมพ์ "กระเป๋า"`,
+      quick: [qText('👛 กระเป๋า', 'กระเป๋า'), ...MENU],
+    };
   }
   const setting = settingsCommand(user, t);
   if (setting) return setting;
@@ -1019,6 +1167,11 @@ export function handleText(user, input) {
   if (/^เพิ่มบิล/.test(t)) return 'รูปแบบ: เพิ่มบิล ค่าเน็ต 599 วันที่ 5';
 
   if (BUDGET_CMD.test(t)) return budgetCommand(uid, t);
+  if (WALLET_CMD.test(t)) return walletText(uid);
+  m = t.match(ADD_WALLET_CMD);
+  if (m) return addWalletCommand(uid, m);
+  const transfer = transferCommand(uid, t);
+  if (transfer) return transfer;
 
   m = t.match(/^ลบบิล\s*(.*)$/);
   if (m) {
@@ -1049,14 +1202,16 @@ export function handleText(user, input) {
 
   const e = parseEntry(t);
   if (!e) return 'ไม่เข้าใจครับ 😅 ลองพิมพ์ เช่น "ข้าว 60" หรือพิมพ์ "ช่วย"';
+  const acc = e.account ? findAccount(repo.listAccounts(uid), e.account) : null;
+  if (e.account && !acc) return unknownAccount(uid, e.account); // ไม่จดเข้ากระเป๋าผิดใบ
 
   const date = now(e.dateOffset).date;
-  const tx = repo.addTx(uid, { ...e, date, source: 'line' });
+  const tx = repo.addTx(uid, { ...e, date, source: 'line', account_id: acc?.id });
 
   const head = tx.type === 'income' ? '💰 บันทึกรายรับ' : '✅ บันทึกรายจ่าย';
   const when = e.dateOffset ? ` (${shortDate(date)})` : '';
   return {
-    text: `${head} ${fmt(tx.amount)} บาท${when}\n${icon(tx.category)} ${tx.note || '-'} · ${tx.category}\nวันนี้ใช้ไป ${fmt(spentToday(uid, n.date))} บาท${alertText(uid, [tx])}`,
+    text: `${head} ${fmt(tx.amount)} บาท${when}\n${icon(tx.category)} ${tx.note || '-'} · ${tx.category}${accountNote(uid, tx)}\nวันนี้ใช้ไป ${fmt(spentToday(uid, n.date))} บาท${alertText(uid, [tx])}`,
     quick: txButtons(tx),
   };
 }

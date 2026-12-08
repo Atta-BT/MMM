@@ -29,9 +29,13 @@ describe('ตัวอย่างผลการอ่าน /api/parse', () =>
     const before = await count(fay);
     const r = await call('POST', '/api/parse', { auth: fay, body: { text: 'ข้าวมันไก่ 60' } });
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body, {
+    const { account, ...rest } = r.body;
+    assert.deepEqual(rest, {
       ok: true, type: 'expense', amount: 60, note: 'ข้าวมันไก่', category: 'อาหาร', icon: '🍜', date: bangkokDate(),
     });
+    // กระเป๋าที่จะบันทึกเข้า (ไม่ระบุ @ = กระเป๋าหลัก "เงินสด")
+    assert.equal(account.name, 'เงินสด');
+    assert.equal(account.icon, '💵');
     assert.equal(await count(fay), before);
   });
 

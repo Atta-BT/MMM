@@ -91,11 +91,11 @@ function checkMigrated(r) {
   assert.equal(r.me.line_linked, true);
   assert.equal(r.users.length, 1);
 
-  // รายการเดิมครบทุกตัว (CSV ทั้งหมดของผู้ใช้ 1)
+  // รายการเดิมครบทุกตัว (CSV ทั้งหมดของผู้ใช้ 1) และอยู่ในกระเป๋า "เงินสด" (migration 9)
   const rows = String(r.csv).replace(/^﻿/, '').trim().split('\n').slice(1);
   assert.equal(rows.length, OLD_TX.length);
   for (const [type, amount, category, note, date, source] of OLD_TX) {
-    assert.ok(rows.includes([date, type, amount, category, note, source].join(',')), `ไม่พบรายการ ${note}`);
+    assert.ok(rows.includes([date, type, amount, category, note, source, 'เงินสด'].join(',')), `ไม่พบรายการ ${note}`);
   }
   assert.equal(r.nov.income, 30000);
   assert.equal(r.nov.expense, 1310.5);
@@ -117,6 +117,11 @@ test('DB รุ่นแรกเปิดด้วยโค้ดปัจจ�
       const { c } = db.prepare(`SELECT COUNT(*) AS c FROM ${table} WHERE user_id IS NOT 1`).get();
       assert.equal(c, 0, table);
     }
+    // ผู้ใช้ 1 มีกระเป๋า "เงินสด" ใบเดียวเป็นกระเป๋าหลัก และทุกรายการผูกกับกระเป๋านั้น
+    const accounts = db.prepare('SELECT id, user_id, name, type FROM accounts').all().map((a) => ({ ...a }));
+    assert.deepEqual(accounts.map(({ user_id, name, type }) => ({ user_id, name, type })), [{ user_id: 1, name: 'เงินสด', type: 'cash' }]);
+    assert.equal(db.prepare('SELECT default_account_id AS d FROM users WHERE id = 1').get().d, accounts[0].id);
+    assert.equal(db.prepare('SELECT COUNT(*) AS c FROM transactions WHERE account_id IS NOT ?').get(accounts[0].id).c, 0);
     // จดเลขเวอร์ชันครบ และสำรองไฟล์ก่อนอัปเดต (ครั้งเดียว)
     assert.equal(db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get().v, LATEST_VERSION);
     assert.equal(fs.readdirSync(path.join(dataDir, 'backups')).filter((f) => f.startsWith('pre-migrate-')).length, 1);

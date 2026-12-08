@@ -14,6 +14,12 @@ const sumExpense = (list) => list.filter((t) => t.type === 'expense').reduce((s,
 
 let month = thisMonth();
 let me = null;
+let ACCOUNTS = []; // กระเป๋าทั้งหมดพร้อมยอด จาก /api/accounts
+let ACC_TYPES = []; // [{ type, label, icon }]
+const activeAccounts = () => ACCOUNTS.filter((a) => !a.archived);
+const accountById = (id) => ACCOUNTS.find((a) => a.id === id);
+const multiAccounts = () => activeAccounts().length > 1; // ใบเดียว = ไม่ต้องให้เลือก/ไม่ต้องแสดง
+const money = (v) => (v < 0 ? '-' : '') + fmt(Math.abs(v));
 
 async function api(path, opts = {}) {
   let res;
@@ -210,6 +216,7 @@ const VIEWS = {
   tx:      { title: '📋 รายการ', load: loadTx, month: true, skel: '#txList' },
   summary: { title: '📊 สรุป', load: loadSummary, month: true, skel: '#cats' },
   budget:  { title: '🎯 งบประมาณ', load: loadBudget, month: true, skel: '#budgetList' },
+  wallets: { title: '👛 กระเป๋าเงิน', load: loadWallets, skel: '#walletList' },
   bills:   { title: '🧾 บิลรายเดือน', load: loadBills, skel: '#bills' },
   account: { title: '👤 บัญชีของฉัน', load: async () => renderAccount() },
   users:   { title: '👥 จัดการผู้ใช้', load: loadUsers, admin: true, skel: '#users' },
@@ -277,14 +284,17 @@ $('#next').onclick = () => shiftMonth(1);
 async function loadHome() {
   const cur = thisMonth();
   const today = todayStr();
-  const [s, txs, bills, users, budget] = await Promise.all([
+  const [s, txs, bills, users, budget, acc] = await Promise.all([
     api(`/api/summary?month=${cur}`),
     api(`/api/transactions?month=${cur}`),
     api('/api/bills'),
     me?.is_admin ? api('/api/users') : null,
     api(`/api/budgets?month=${cur}`),
+    loadAccounts(),
   ]);
   $('#tBudget').textContent = budgetTileText(budget);
+  const nAcc = acc.accounts.filter((a) => !a.archived).length;
+  $('#tWallets').textContent = nAcc > 1 ? `รวม ${money(acc.total)} บาท · ${nAcc} กระเป๋า` : `มี ${money(acc.total)} บาท`;
 
   $('#hMonth').textContent = monthName(cur);
   $('#hBalance').textContent = (s.balance < 0 ? '-' : '') + fmt(Math.abs(s.balance)) + ' ฿';
@@ -323,7 +333,7 @@ function txRow(t) {
   txById.set(String(t.id), t);
   return `<div class="tx" data-edit="${t.id}" role="button" tabindex="0" title="แตะเพื่อแก้ไขหรือลบ">
     <div>${icon(t.category)}</div>
-    <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : t.source === 'slip' ? ' · สลิป' : ''}</div></div>
+    <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${ACCOUNTS.length > 1 && accountById(t.account_id) ? ' · ' + esc(accountById(t.account_id).name) : ''}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : t.source === 'slip' ? ' · สลิป' : ''}</div></div>
     <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
     <span class="edit" aria-hidden="true">✎</span>
   </div>`;
@@ -364,11 +374,12 @@ function txQuery() {
   if (q) p.set('q', q);
   if ($('#fType').value) p.set('type', $('#fType').value);
   if ($('#fCat').value) p.set('category', $('#fCat').value);
+  if ($('#fAcc').value) p.set('account', $('#fAcc').value);
   return p;
 }
 
 const filtersActive = () =>
-  !!($('#fQ').value.trim() || $('#fType').value || $('#fCat').value || $('#fRange').value !== 'month');
+  !!($('#fQ').value.trim() || $('#fType').value || $('#fCat').value || $('#fAcc').value || $('#fRange').value !== 'month');
 
 function renderTx() {
   const { items, total } = txState;
@@ -421,11 +432,12 @@ $('#fQ').addEventListener('input', () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(refresh, 300);
 });
-for (const id of ['#fRange', '#fType', '#fCat', '#fFrom', '#fTo']) $(id).addEventListener('change', refresh);
+for (const id of ['#fRange', '#fType', '#fCat', '#fAcc', '#fFrom', '#fTo']) $(id).addEventListener('change', refresh);
 $('#fClear').onclick = () => {
   $('#fQ').value = '';
   $('#fType').value = '';
   $('#fCat').value = '';
+  $('#fAcc').value = '';
   $('#fRange').value = 'month';
   refresh();
 };
@@ -787,6 +799,231 @@ $('#budgetForm').onsubmit = async (ev) => {
   }
 };
 
+// ================= กระเป๋าเงิน =================
+const accTypeOf = (type) => ACC_TYPES.find((x) => x.type === type) || { label: type, icon: '👛' };
+const accountOptions = (list) => list.map((a) => `<option value="${a.id}">${esc(a.icon)} ${esc(a.name)}</option>`).join('');
+/** " · 💳 บัตร" ต่อท้ายข้อความบันทึกแล้ว (เฉพาะคนที่มีหลายกระเป๋า) */
+const accountSuffix = (tx) => {
+  const a = multiAccounts() && accountById(tx.account_id);
+  return a ? ` · ${a.icon} ${a.name}` : '';
+};
+
+async function loadAccounts() {
+  const r = await api('/api/accounts');
+  ACCOUNTS = r.accounts;
+  ACC_TYPES = r.types;
+  renderAccountPickers();
+  return r;
+}
+
+/** ช่องเลือกกระเป๋าในหน้าจดและตัวกรอง: แสดงเมื่อมีมากกว่า 1 ใบ */
+function renderAccountPickers() {
+  const act = activeAccounts();
+  const def = ACCOUNTS.find((a) => a.is_default);
+  const keep = Number($('#nAccount').value);
+  $('#nAccount').innerHTML = accountOptions(act);
+  $('#nAccount').value = act.some((a) => a.id === keep) ? keep : def?.id ?? '';
+  $('#nAccountRow').hidden = act.length < 2;
+  $('#quickAccHint').hidden = act.length < 2;
+  const fk = $('#fAcc').value;
+  $('#fAcc').innerHTML = '<option value="">ทุกกระเป๋า</option>' + accountOptions(ACCOUNTS);
+  $('#fAcc').value = ACCOUNTS.some((a) => String(a.id) === fk) ? fk : '';
+  $('#fAcc').hidden = ACCOUNTS.length < 2;
+  if (!$('#wType').options.length) {
+    $('#wType').innerHTML = '<option value="">ชนิด: เดาจากชื่อ</option>' +
+      ACC_TYPES.map((t) => `<option value="${t.type}">${esc(t.icon)} ${esc(t.label)}</option>`).join('');
+    $('#weType').innerHTML = ACC_TYPES.map((t) => `<option value="${t.type}">${esc(t.icon)} ${esc(t.label)}</option>`).join('');
+  }
+}
+
+function walletRow(a) {
+  const owe = a.type === 'credit' && a.balance < 0 ? ' · ค้างจ่าย' : '';
+  return `<button type="button" class="wallet" data-wallet="${a.id}" aria-label="${esc(a.name)}${a.is_default ? ' กระเป๋าหลัก' : ''} ยอด ${money(a.balance)} บาท แตะเพื่อแก้ไข">
+    <span class="ic" aria-hidden="true">${esc(a.icon)}</span>
+    <span class="name"><b>${esc(a.name)}</b>${a.is_default ? '<span class="badge">หลัก</span>' : ''}<span class="sub">${esc(accTypeOf(a.type).label)}${owe}</span></span>
+    <span class="amt${a.balance < 0 ? ' neg' : ''}">${money(a.balance)}</span>
+  </button>`;
+}
+
+function xferRow(x) {
+  const route = `${esc(accTypeOf(x.from_type).icon)} ${esc(x.from_name)} → ${esc(accTypeOf(x.to_type).icon)} ${esc(x.to_name)}`;
+  const label = `${fmt(x.amount)} บาท ${x.from_name} ไป ${x.to_name}`;
+  return `<div class="xfer">
+    <div><div class="route">${route}</div><div class="sub">${dayName(x.date)}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
+    <div class="amt">${fmt(x.amount)}</div>
+    <button class="ghost" data-xdel="${x.id}" data-name="${esc(label)}" aria-label="ลบการโอน ${esc(label)}">✕</button>
+  </div>`;
+}
+
+async function loadWallets() {
+  const [r, xs] = await Promise.all([loadAccounts(), api('/api/transfers?limit=20')]);
+  $('#wTotal').textContent = money(r.total) + ' ฿';
+  $('#wTotal').className = r.total < 0 ? 'amt neg' : '';
+  const act = r.accounts.filter((a) => !a.archived);
+  const arch = r.accounts.filter((a) => a.archived);
+  $('#walletList').innerHTML = act.map(walletRow).join('');
+  $('#walletArchivedBox').hidden = !arch.length;
+  $('#walletArchivedCount').textContent = arch.length;
+  $('#walletArchived').innerHTML = arch.map(walletRow).join('');
+
+  const two = act.length >= 2;
+  $('#transferForm').hidden = !two;
+  $('#transferNeedTwo').hidden = two;
+  if (two && !$('#transferForm').contains(document.activeElement)) {
+    const keepFrom = Number($('#tFrom').value);
+    const keepTo = Number($('#tTo').value);
+    $('#tFrom').innerHTML = accountOptions(act);
+    $('#tTo').innerHTML = accountOptions(act);
+    // ค่าเริ่มต้น: จากกระเป๋าที่ไม่ใช่เงินสด → ไปกระเป๋าหลัก (เช่น ถอนเงิน)
+    const from = act.find((a) => a.id === keepFrom) || act.find((a) => a.type !== 'cash' && !a.is_default) || act[1];
+    const to = act.find((a) => a.id === keepTo && a.id !== from.id) || act.find((a) => a.is_default && a.id !== from.id) || act.find((a) => a.id !== from.id);
+    $('#tFrom').value = from.id;
+    $('#tTo').value = to.id;
+    if (!$('#tDate').value) setDate('#tDate', todayStr());
+  }
+  $('#transferList').innerHTML = xs.length
+    ? xs.map(xferRow).join('')
+    : emptyState('ยังไม่มีการโอน', 'เช่น ถอนเงินจากธนาคารเป็นเงินสด หรือจ่ายบัตรเครดิต');
+}
+
+$('#walletForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const msg = $('#wMsg');
+  msg.textContent = '';
+  const opening = cleanMoney($('#wOpening').value);
+  if (opening && !Number.isFinite(Number(opening))) {
+    msg.textContent = 'ยอดเงินต้องเป็นตัวเลข (บัตรเครดิตที่ค้างจ่ายใส่ติดลบ เช่น -2500)';
+    $('#wOpening').focus();
+    return;
+  }
+  try {
+    const a = await api('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({ name: $('#wName').value, type: $('#wType').value || undefined, opening_balance: opening ? Number(opening) : 0 }),
+    });
+    toast(`เพิ่มกระเป๋า "${a.name}" แล้ว`);
+    ev.target.reset();
+    document.activeElement?.blur();
+    await loadWallets();
+  } catch (e) {
+    msg.textContent = e.message;
+  }
+};
+
+$('#transferForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const msg = $('#tMsg');
+  msg.textContent = '';
+  const amount = Number(cleanMoney($('#tAmount').value));
+  if (!(amount > 0)) {
+    msg.textContent = 'ใส่จำนวนเงินมากกว่า 0';
+    $('#tAmount').focus();
+    return;
+  }
+  const btn = $('#tSave');
+  btn.disabled = true;
+  try {
+    const x = await api('/api/transfers', {
+      method: 'POST',
+      body: JSON.stringify({
+        from_id: Number($('#tFrom').value), to_id: Number($('#tTo').value), amount,
+        date: $('#tDate').value || todayStr(), note: $('#tNote').value,
+      }),
+    });
+    toast(`🔁 โอน ${fmt(x.amount)} บาท: ${x.from_name} → ${x.to_name}`, {
+      action: {
+        label: 'เลิกทำ',
+        run: async () => {
+          await api(`/api/transfers/${x.id}`, { method: 'DELETE' });
+          toast('ยกเลิกการโอนแล้ว');
+          loadWallets();
+        },
+      },
+    });
+    $('#tAmount').value = '';
+    $('#tNote').value = '';
+    document.activeElement?.blur();
+    await loadWallets();
+  } catch (e) {
+    msg.textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+// ---------- แก้ไขกระเป๋า ----------
+let walletEditing = null;
+
+function openWallet(a) {
+  if (!a) return;
+  walletEditing = a;
+  $('#weName').value = a.name;
+  $('#weType').value = a.type;
+  $('#weOpening').value = a.opening_balance ? String(a.opening_balance) : '';
+  $('#weDefault').checked = a.is_default;
+  $('#weDefault').disabled = a.is_default || a.archived; // เปลี่ยนกระเป๋าหลักได้โดยเลือกใบอื่น
+  $('#weMsg').textContent = '';
+  $('#weInfo').textContent = `ยอดตอนนี้ ${money(a.balance)} บาท${a.used ? ` · มีรายการและการโอน ${fmt(a.used)} รายการ` : ' · ยังไม่มีรายการ'}`;
+  const rm = $('#weRemove');
+  rm.hidden = a.is_default; // กระเป๋าหลักปิดใช้/ลบไม่ได้
+  rm.textContent = a.archived ? 'เปิดใช้อีกครั้ง' : a.used ? 'ปิดใช้' : '🗑️ ลบ';
+  rm.classList.toggle('danger', !a.archived);
+  $('#walletDlg').showModal();
+  $('#weName').focus();
+}
+
+$('#weCancel').onclick = () => $('#walletDlg').close();
+
+async function walletChanged(text) {
+  $('#walletDlg').close();
+  toast(text);
+  await loadWallets();
+}
+
+$('#walletEditForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const a = walletEditing;
+  const opening = cleanMoney($('#weOpening').value);
+  if (opening && !Number.isFinite(Number(opening))) {
+    $('#weMsg').textContent = 'ยอดเงินตั้งต้นต้องเป็นตัวเลข';
+    return;
+  }
+  try {
+    await api(`/api/accounts/${a.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        name: $('#weName').value,
+        type: $('#weType').value,
+        opening_balance: opening ? Number(opening) : 0,
+        ...($('#weDefault').checked && !a.is_default && { is_default: true }),
+      }),
+    });
+    await walletChanged('บันทึกกระเป๋าแล้ว');
+  } catch (e) {
+    $('#weMsg').textContent = e.message;
+  }
+};
+
+$('#weRemove').onclick = async () => {
+  const a = walletEditing;
+  try {
+    if (a.archived) {
+      await api(`/api/accounts/${a.id}`, { method: 'PATCH', body: JSON.stringify({ archived: false }) });
+      return await walletChanged(`เปิดใช้ "${a.name}" อีกครั้งแล้ว`);
+    }
+    if (a.used) {
+      if (!await confirmBox(`ปิดใช้ "${a.name}"?`, 'รายการเดิมยังอยู่ครบ แต่จะเลือกกระเป๋านี้ตอนจดไม่ได้ และไม่นับในยอดรวม เปิดใช้อีกครั้งได้', { ok: 'ปิดใช้' })) return;
+      await api(`/api/accounts/${a.id}`, { method: 'PATCH', body: JSON.stringify({ archived: true }) });
+      return await walletChanged(`ปิดใช้ "${a.name}" แล้ว`);
+    }
+    if (!await confirmBox(`ลบกระเป๋า "${a.name}"?`, 'ยังไม่มีรายการในกระเป๋านี้', { ok: 'ลบ', danger: true })) return;
+    await api(`/api/accounts/${a.id}`, { method: 'DELETE' });
+    await walletChanged(`ลบกระเป๋า "${a.name}" แล้ว`);
+  } catch (e) {
+    $('#weMsg').textContent = e.message;
+  }
+};
+
 // ================= บิล =================
 async function loadBills() {
   const bills = await api('/api/bills');
@@ -839,12 +1076,13 @@ async function updatePreview() {
   if (seq !== previewSeq) return; // มีคำขอใหม่กว่าแล้ว
   if (!r.ok) {
     box.className = 'preview bad';
-    box.textContent = 'ยังอ่านไม่ออก ต้องมีชื่อและจำนวนเงิน เช่น ข้าว 60';
+    box.textContent = r.error || 'ยังอ่านไม่ออก ต้องมีชื่อและจำนวนเงิน เช่น ข้าว 60';
     return;
   }
   box.className = 'preview';
   box.innerHTML = `→ ${esc(r.icon)} <b>${esc(r.category)}</b>${r.note ? ' · ' + esc(r.note) : ''} · ` +
-    `<span class="amt ${r.type}">${r.type === 'income' ? '+' : '-'}${fmt(r.amount)} บาท</span> · ${whenLabel(r.date)}`;
+    `<span class="amt ${r.type}">${r.type === 'income' ? '+' : '-'}${fmt(r.amount)} บาท</span> · ${whenLabel(r.date)}` +
+    (multiAccounts() && r.account ? ` · ${esc(r.account.icon)} ${esc(r.account.name)}` : '');
 }
 $('#quickText').addEventListener('input', () => {
   clearTimeout(previewTimer);
@@ -977,10 +1215,13 @@ $('#fullForm').onsubmit = async (ev) => {
   try {
     const tx = await api('/api/transactions', {
       method: 'POST',
-      body: JSON.stringify({ type: full.type, amount, category, note, date: $('#nDate').value || todayStr() }),
+      body: JSON.stringify({
+        type: full.type, amount, category, note, date: $('#nDate').value || todayStr(),
+        account_id: multiAccounts() ? Number($('#nAccount').value) || undefined : undefined,
+      }),
     });
     showBudgetAlerts(tx);
-    toast(`✅ บันทึกแล้ว: ${tx.note || tx.category} ${fmt(tx.amount)} บาท (${tx.category})`, {
+    toast(`✅ บันทึกแล้ว: ${tx.note || tx.category} ${fmt(tx.amount)} บาท (${tx.category})${accountSuffix(tx)}`, {
       action: {
         label: 'เลิกทำ',
         run: async () => {
@@ -1042,7 +1283,7 @@ $('#quickForm').onsubmit = async (ev) => {
     });
     showBudgetAlerts(tx);
     msg.className = 'msg ok';
-    msg.textContent = `✅ บันทึกแล้ว: ${tx.note || tx.category} ${fmt(tx.amount)} บาท (${tx.category})${tx.date !== todayStr() ? ' · ' + dayName(tx.date) : ''}`;
+    msg.textContent = `✅ บันทึกแล้ว: ${tx.note || tx.category} ${fmt(tx.amount)} บาท (${tx.category})${tx.date !== todayStr() ? ' · ' + dayName(tx.date) : ''}${accountSuffix(tx)}`;
     $('#quickText').value = '';
     $('#quickPreview').textContent = '';
     $('#quickText').focus();
@@ -1139,6 +1380,13 @@ document.addEventListener('click', async (ev) => {
       await api(`/api/users/${t.dataset.deluser}`, { method: 'DELETE' });
       toast('ลบผู้ใช้แล้ว');
       loadUsers();
+    } else if (t.dataset.wallet) {
+      openWallet(accountById(Number(t.dataset.wallet)));
+    } else if (t.dataset.xdel) {
+      if (!await confirmBox(`ลบการโอน ${t.dataset.name}?`, 'ยอดในทั้งสองกระเป๋าจะกลับเป็นเหมือนก่อนโอน', { ok: 'ลบการโอน', danger: true })) return;
+      await api(`/api/transfers/${t.dataset.xdel}`, { method: 'DELETE' });
+      toast('ลบการโอนแล้ว');
+      loadWallets();
     } else if ('clearfilters' in t.dataset) {
       $('#fClear').click();
     } else if (t.dataset.themeSet) {
@@ -1170,6 +1418,11 @@ function openEdit(tx) {
   $('#eNote').value = tx.note;
   $('#eCategory').value = tx.category;
   setDate('#eDate', tx.date);
+  // กระเป๋าที่ใช้อยู่ + กระเป๋าเดิมของรายการ (แม้ปิดใช้แล้ว)
+  const accs = ACCOUNTS.filter((a) => !a.archived || a.id === tx.account_id);
+  $('#eAccount').innerHTML = accountOptions(accs);
+  $('#eAccount').value = tx.account_id ?? '';
+  $('#eAccountRow').hidden = ACCOUNTS.length < 2;
   $('#editInfo').textContent = editInfo(tx);
   $('#editMsg').textContent = '';
   $('#editDlg').showModal();
@@ -1261,6 +1514,7 @@ $('#editForm').onsubmit = async (ev) => {
         note: $('#eNote').value,
         category: $('#eCategory').value,
         date: $('#eDate').value,
+        ...(!$('#eAccountRow').hidden && $('#eAccount').value && { account_id: Number($('#eAccount').value) }),
       }),
     });
     $('#editDlg').close();
@@ -1495,6 +1749,6 @@ if ('serviceWorker' in navigator) {
     $('#tileUsers').hidden = !me.is_admin;
   } catch (e) { console.error(e); }
   // โหลดไอคอนหมวดก่อนแสดงหน้าแรก (ถ้าโหลดไม่ได้ ยังใช้งานได้ แค่ไอคอนเป็น 📌)
-  await loadCategories().catch((e) => console.error(e));
+  await Promise.all([loadCategories().catch((e) => console.error(e)), loadAccounts().catch((e) => console.error(e))]);
   route();
 })();

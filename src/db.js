@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { now, daysInMonth } from './time.js';
 import { log } from './log.js';
 import { migrate } from './migrations.js';
+import { DEFAULT_ACCOUNT, ACCOUNT_TYPES } from './accounts.js';
 
 const DATA_DIR = process.env.DATA_DIR || path.resolve('data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -104,7 +105,9 @@ export function createUser({ name, username, password, is_admin = false, id }) {
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     )
     .run(id ?? null, name, username, hashPassword(password), is_admin ? 1 : 0, genLinkCode(), now().stamp);
-  return getUser(Number(info.lastInsertRowid));
+  const uid = Number(info.lastInsertRowid);
+  defaultAccountId(uid); // สร้างกระเป๋า "เงินสด" ให้
+  return getUser(uid);
 }
 
 /**
@@ -168,6 +171,8 @@ export function deleteUser(id) {
     db.prepare('DELETE FROM bills WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM slips WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM budgets WHERE user_id = ?').run(id);
+    db.prepare('DELETE FROM transfers WHERE user_id = ?').run(id);
+    db.prepare('DELETE FROM accounts WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM users WHERE id = ?').run(id);
     db.exec('COMMIT');
@@ -215,7 +220,6 @@ function bootstrap() {
     }
   }
 }
-bootstrap();
 
 // ---------- session ล็อกอินหน้าเว็บ ----------
 // ตัวรหัส session อยู่ใน cookie ของผู้ใช้เท่านั้น ฐานข้อมูลเก็บแค่ sha256 (ถ้าไฟล์ DB หลุดก็เอาไปล็อกอินไม่ได้)
@@ -302,14 +306,14 @@ export function clearLoginFails(key) {
 pruneSessions();
 
 // ---------- transactions (ทุกฟังก์ชันจำกัดเฉพาะข้อมูลของผู้ใช้คนนั้น) ----------
-export function addTx(userId, { type, amount, category, note = '', date, source = 'web' }) {
+export function addTx(userId, { type, amount, category, note = '', date, source = 'web', account_id = null }) {
   const n = now();
   const info = db
     .prepare(
-      `INSERT INTO transactions (user_id, type, amount, category, note, date, created_at, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO transactions (user_id, type, amount, category, note, date, created_at, source, account_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(userId, type, amount, category, note, date || n.date, n.stamp, source);
+    .run(userId, type, amount, category, note, date || n.date, n.stamp, source, ownAccountId(userId, account_id));
   return getTx(userId, Number(info.lastInsertRowid));
 }
 
@@ -318,15 +322,16 @@ export const getTx = (userId, id) =>
 
 /**
  * เงื่อนไขค้นหารายการ (server.js ตรวจค่ามาแล้ว) เริ่มด้วย user_id เสมอ
- * filter: { from, to (YYYY-MM-DD รวมวันนั้น), q (คำค้น หลายคำ = ต้องเจอทุกคำ), category, type }
+ * filter: { from, to (YYYY-MM-DD รวมวันนั้น), q (คำค้น หลายคำ = ต้องเจอทุกคำ), category, type, account_id }
  */
-function txWhere(userId, { from, to, q, category, type } = {}) {
+function txWhere(userId, { from, to, q, category, type, account_id } = {}) {
   const where = ['user_id = ?'];
   const params = [userId];
   if (from) { where.push('date >= ?'); params.push(from); }
   if (to) { where.push('date <= ?'); params.push(to); }
   if (type) { where.push('type = ?'); params.push(type); }
   if (category) { where.push('category = ?'); params.push(category); }
+  if (account_id) { where.push('account_id = ?'); params.push(account_id); }
   for (const word of String(q || '').split(/\s+/).filter(Boolean)) {
     const like = `%${word.replace(/[\\%_]/g, '\\$&')}%`; // ให้ % _ ที่ผู้ใช้พิมพ์เป็นตัวอักษรธรรมดา
     where.push("(note LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')");
@@ -367,13 +372,13 @@ export function listTxByDate(userId, date) {
 }
 
 /** แก้รายการ: ส่งค่าครบทุกช่อง (ผู้เรียกรวมค่าเดิมกับค่าใหม่เอง) และจดเวลาแก้ไขล่าสุด */
-export function updateTx(userId, id, { type, amount, category, note, date }) {
+export function updateTx(userId, id, { type, amount, category, note, date, account_id }) {
   const changed = db
     .prepare(
-      `UPDATE transactions SET type = ?, amount = ?, category = ?, note = ?, date = ?, updated_at = ?
+      `UPDATE transactions SET type = ?, amount = ?, category = ?, note = ?, date = ?, account_id = ?, updated_at = ?
        WHERE id = ? AND user_id = ?`
     )
-    .run(type, amount, category, note ?? '', date, now().stamp, id, userId).changes;
+    .run(type, amount, category, note ?? '', date, ownAccountId(userId, account_id), now().stamp, id, userId).changes;
   return changed ? getTx(userId, id) : null;
 }
 
@@ -387,6 +392,7 @@ export function deleteTx(userId, id) {
  */
 export function restoreTx(userId, row) {
   if (!row || row.user_id !== userId) return null;
+  row = { ...row, account_id: ownAccountId(userId, row.account_id) }; // กระเป๋าเดิมถูกลบไปแล้ว → กระเป๋าหลัก
   const cols = Object.keys(row); // ชื่อคอลัมน์จากแถวในฐานข้อมูลเอง (ไม่ได้มาจากผู้ใช้)
   const sql = `INSERT OR IGNORE INTO transactions (${cols.map((c) => `"${c}"`).join(', ')})
      VALUES (${cols.map(() => '?').join(', ')})`;
@@ -531,6 +537,125 @@ export function budgetStatus(userId, month) {
       .map((b) => ({ category: b.category, ...status(b.amount, spentOf.get(b.category) || 0) }))
       .sort((a, b) => b.spent / b.amount - a.spent / a.amount),
   };
+}
+
+// ---------- กระเป๋าเงิน (ทุกฟังก์ชันจำกัดเฉพาะข้อมูลของผู้ใช้คนนั้น) ----------
+const round2 = (v) => Math.round(v * 100) / 100;
+
+export const getAccount = (userId, id) =>
+  db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(id, userId);
+
+/** กระเป๋าหลักของผู้ใช้ (รายการที่ไม่ได้ระบุกระเป๋าเข้าที่นี่) ไม่มีเลย = สร้าง "เงินสด" ให้ */
+export function defaultAccountId(userId) {
+  const cur = db.prepare('SELECT default_account_id AS id FROM users WHERE id = ?').get(userId)?.id;
+  if (cur && getAccount(userId, cur)?.archived === 0) return cur;
+  let id = db.prepare('SELECT id FROM accounts WHERE user_id = ? AND archived = 0 ORDER BY id LIMIT 1').get(userId)?.id;
+  if (!id) id = addAccount(userId, DEFAULT_ACCOUNT).id;
+  db.prepare('UPDATE users SET default_account_id = ? WHERE id = ?').run(id, userId);
+  return id;
+}
+
+/** id กระเป๋าที่เป็นของผู้ใช้จริง (ไม่ระบุ / ไม่ใช่ของเขา = กระเป๋าหลัก) */
+function ownAccountId(userId, id) {
+  return id && getAccount(userId, Number(id)) ? Number(id) : defaultAccountId(userId);
+}
+
+/**
+ * กระเป๋าทั้งหมดพร้อมยอดคงเหลือ (ยอดตั้งต้น + รายรับ - รายจ่าย + โอนเข้า - โอนออก)
+ * เรียง: ที่ใช้อยู่ก่อน แล้วตามลำดับที่สร้าง
+ */
+export function listAccounts(userId) {
+  const def = defaultAccountId(userId);
+  return db
+    .prepare(
+      `SELECT a.*,
+         a.opening_balance
+         + COALESCE((SELECT SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE -t.amount END)
+                     FROM transactions t WHERE t.user_id = a.user_id AND t.account_id = a.id), 0)
+         + COALESCE((SELECT SUM(x.amount) FROM transfers x WHERE x.user_id = a.user_id AND x.to_account = a.id), 0)
+         - COALESCE((SELECT SUM(x.amount) FROM transfers x WHERE x.user_id = a.user_id AND x.from_account = a.id), 0)
+         AS balance,
+         (SELECT COUNT(*) FROM transactions t WHERE t.user_id = a.user_id AND t.account_id = a.id)
+         + (SELECT COUNT(*) FROM transfers x WHERE x.user_id = a.user_id AND (x.from_account = a.id OR x.to_account = a.id))
+         AS used
+       FROM accounts a WHERE a.user_id = ? ORDER BY a.archived, a.id`
+    )
+    .all(userId)
+    .map((a) => ({
+      ...a,
+      icon: a.icon || ACCOUNT_TYPES[a.type]?.icon || '👛',
+      balance: round2(a.balance),
+      archived: !!a.archived,
+      is_default: a.id === def,
+    }));
+}
+
+/** ยอดรวมทุกกระเป๋าที่ยังใช้อยู่ (บัตรเครดิตติดลบ = หนี้ ลดยอดรวม) */
+export const accountsTotal = (accounts) => round2(accounts.filter((a) => !a.archived).reduce((s, a) => s + a.balance, 0));
+
+export const accountNameTaken = (userId, name, exceptId = 0) =>
+  !!db.prepare('SELECT 1 FROM accounts WHERE user_id = ? AND name = ? COLLATE NOCASE AND id != ?').get(userId, name, exceptId);
+
+export const countAccounts = (userId) =>
+  db.prepare('SELECT COUNT(*) AS c FROM accounts WHERE user_id = ?').get(userId).c;
+
+/** สร้างกระเป๋า (ผู้เรียกตรวจชื่อ/ชนิด/ชื่อซ้ำมาแล้ว) */
+export function addAccount(userId, { name, type = 'cash', opening_balance = 0 }) {
+  const info = db
+    .prepare('INSERT INTO accounts (user_id, name, type, opening_balance, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(userId, name, type, round2(Number(opening_balance) || 0), now().stamp);
+  return getAccount(userId, Number(info.lastInsertRowid));
+}
+
+/** แก้เฉพาะช่องที่ส่งมา: name, type, opening_balance, archived */
+export function updateAccount(userId, id, changes) {
+  const keys = ['name', 'type', 'opening_balance', 'archived'].filter((k) => changes[k] !== undefined);
+  if (keys.length) {
+    const val = (k) => (k === 'archived' ? (changes[k] ? 1 : 0) : k === 'opening_balance' ? round2(Number(changes[k]) || 0) : changes[k]);
+    db.prepare(`UPDATE accounts SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND user_id = ?`)
+      .run(...keys.map(val), id, userId);
+  }
+  return getAccount(userId, id);
+}
+
+export function setDefaultAccount(userId, id) {
+  db.prepare('UPDATE users SET default_account_id = ? WHERE id = ?').run(id, userId);
+}
+
+/** ลบได้เฉพาะกระเป๋าที่ยังไม่มีรายการหรือการโอน (มีแล้วให้ปิดใช้แทน ประวัติจะได้ไม่หาย) */
+export function deleteAccount(userId, id) {
+  const used =
+    db.prepare('SELECT 1 FROM transactions WHERE user_id = ? AND account_id = ? LIMIT 1').get(userId, id) ||
+    db.prepare('SELECT 1 FROM transfers WHERE user_id = ? AND (from_account = ? OR to_account = ?) LIMIT 1').get(userId, id, id);
+  if (used) return false;
+  return db.prepare('DELETE FROM accounts WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
+}
+
+// ---------- โอนระหว่างกระเป๋า (ไม่นับเป็นรายรับ/รายจ่าย) ----------
+const TRANSFER_SELECT = `SELECT x.*, f.name AS from_name, f.type AS from_type, t.name AS to_name, t.type AS to_type
+  FROM transfers x
+  JOIN accounts f ON f.id = x.from_account AND f.user_id = x.user_id
+  JOIN accounts t ON t.id = x.to_account AND t.user_id = x.user_id`;
+
+export const getTransfer = (userId, id) =>
+  db.prepare(`${TRANSFER_SELECT} WHERE x.id = ? AND x.user_id = ?`).get(id, userId);
+
+export function listTransfers(userId, limit = 20) {
+  return db.prepare(`${TRANSFER_SELECT} WHERE x.user_id = ? ORDER BY x.date DESC, x.id DESC LIMIT ?`).all(userId, limit);
+}
+
+/** โอน (ผู้เรียกตรวจว่าทั้งสองกระเป๋าเป็นของผู้ใช้และไม่ใช่กระเป๋าเดียวกันมาแล้ว) */
+export function addTransfer(userId, { from, to, amount, note = '', date }) {
+  if (!getAccount(userId, from) || !getAccount(userId, to) || from === to) return null;
+  const n = now();
+  const info = db
+    .prepare('INSERT INTO transfers (user_id, from_account, to_account, amount, note, date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(userId, from, to, round2(amount), note, date || n.date, n.stamp);
+  return getTransfer(userId, Number(info.lastInsertRowid));
+}
+
+export function deleteTransfer(userId, id) {
+  return db.prepare('DELETE FROM transfers WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
 }
 
 export function rangeSummary(userId, from, to) {
@@ -687,3 +812,6 @@ export function lastSlipCategory(userId, receiver) {
       .get(userId, key)?.category ?? null
   );
 }
+
+// สร้างผู้ดูแลคนแรก (เรียกท้ายไฟล์: ใช้ฟังก์ชันกระเป๋าที่ประกาศไว้ด้านบน)
+bootstrap();

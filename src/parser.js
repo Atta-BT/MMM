@@ -30,6 +30,7 @@ const toNumber = (s) => Number(s.replace(/,/g, ''));
  *   ของขวัญ 500 #ครอบครัว → กำหนดหมวดเองด้วย #
  *   +เงินเดือน 30000   → รายรับ (ขึ้นต้นด้วย +)
  *   เมื่อวาน ข้าว 60    → ลงวันที่เมื่อวาน
+ *   ข้าว 60 @บัตร      → ระบุกระเป๋า (มีช่อง account = ชื่อที่พิมพ์ เฉพาะเมื่อระบุ)
  * คืน null ถ้าไม่ใช่ข้อความรายการ
  */
 export function parseEntry(input) {
@@ -41,6 +42,14 @@ export function parseEntry(input) {
   if (dayWord) {
     dateOffset = dayWord[1] === 'เมื่อวานซืน' ? -2 : -1;
     text = text.slice(dayWord[0].length);
+  }
+
+  // @กระเป๋า: ต้องขึ้นต้นคำ (กันอีเมลในรายละเอียด)
+  let account = null;
+  const at = text.match(/(?:^|\s)@(\S+)/);
+  if (at) {
+    account = at[1];
+    text = text.replace(at[0], ' ').trim().replace(/\s+/g, ' ');
   }
 
   let category = null;
@@ -86,5 +95,7 @@ export function parseEntry(input) {
 
   if (!category) category = isIncome ? INCOME_CATEGORY : guessCategory(note);
 
-  return { type, amount: Math.round(amount * 100) / 100, note, category, dateOffset };
+  const entry = { type, amount: Math.round(amount * 100) / 100, note, category, dateOffset };
+  if (account) entry.account = account;
+  return entry;
 }

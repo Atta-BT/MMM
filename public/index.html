@@ -53,6 +53,9 @@
       <a class="tile" href="#summary" style="--c:#8a4fd6">
         <span class="ic">📊</span><b>สรุป</b><small id="tSummary">รายจ่ายแยกหมวด</small>
       </a>
+      <a class="tile" href="#wallets" style="--c:#3b6f8f">
+        <span class="ic">👛</span><b>กระเป๋าเงิน</b><small id="tWallets">เงินสด ธนาคาร บัตร</small>
+      </a>
       <a class="tile" href="#budget" style="--c:#0b8a7a">
         <span class="ic">🎯</span><b>งบประมาณ</b><small id="tBudget">ตั้งงบรายเดือน</small>
       </a>
@@ -92,7 +95,7 @@
       <div class="be-date" id="quickDateBe" aria-hidden="true"></div>
       <div class="preview" id="quickPreview" aria-live="polite"></div>
       <div class="msg" id="quickMsg"></div>
-      <div class="hint" id="quickHint">ใส่ <b>+</b> ข้างหน้าถ้าเป็นรายรับ · ใส่ <b>#หมวด</b> ถ้าอยากกำหนดหมวดเอง</div>
+      <div class="hint" id="quickHint">ใส่ <b>+</b> ข้างหน้าถ้าเป็นรายรับ · ใส่ <b>#หมวด</b> ถ้าอยากกำหนดหมวดเอง<span id="quickAccHint" hidden> · ใส่ <b>@กระเป๋า</b> เช่น @บัตร</span></div>
       <div class="examples" id="examples">
         <button type="button">ข้าว 60</button>
         <button type="button">กาแฟ 65 #อาหาร</button>
@@ -119,6 +122,7 @@
           <input type="date" id="nDate" aria-label="วันที่">
         </div>
         <div class="be-date" id="nDateBe" aria-hidden="true"></div>
+        <label class="acc-pick" id="nAccountRow" hidden><span><span aria-hidden="true">👛</span> กระเป๋า</span><select id="nAccount"></select></label>
         <div class="keypad" id="nPad" role="group" aria-label="แป้นตัวเลข">
           <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button>
           <button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button>
@@ -154,6 +158,7 @@
           <option value="income">รายรับ</option>
         </select>
         <select id="fCat" aria-label="หมวด"><option value="">ทุกหมวด</option></select>
+        <select id="fAcc" aria-label="กระเป๋า" hidden><option value="">ทุกกระเป๋า</option></select>
       </div>
       <div class="filter-row" id="fCustom" hidden>
         <input type="date" id="fFrom" aria-label="ตั้งแต่วันที่"> <span class="muted">ถึง</span> <input type="date" id="fTo" aria-label="ถึงวันที่">
@@ -244,6 +249,51 @@
         <div class="msg err" id="budgetMsg" role="alert"></div>
       </form>
       <div class="hint">งบใช้ซ้ำทุกเดือนจนกว่าจะแก้ · เว้นว่าง = ไม่ตั้งงบหมวดนั้น · จดรายจ่ายแล้วใช้ถึง 80% หรือเกินงบ จะเตือนทันทีทั้งในเว็บและ LINE · ใน LINE พิมพ์ "งบ" เพื่อดูได้</div>
+    </section>
+  </section>
+
+  <!-- ================= กระเป๋าเงิน ================= -->
+  <section class="view" id="view-wallets" hidden>
+    <section class="card">
+      <div class="wallet-total"><span>รวมทุกกระเป๋า</span><b id="wTotal">–</b></div>
+      <div id="walletList"></div>
+      <details class="archived" id="walletArchivedBox" hidden>
+        <summary>กระเป๋าที่ปิดใช้แล้ว (<span id="walletArchivedCount">0</span>)</summary>
+        <div id="walletArchived"></div>
+      </details>
+      <div class="hint">ยอดคงเหลือ = ยอดตั้งต้น + รายรับ − รายจ่าย ± เงินที่โอน · บัตรเครดิตติดลบ = ยอดที่ค้างจ่าย · แตะกระเป๋าเพื่อแก้ไข</div>
+    </section>
+
+    <section class="card" id="transferCard">
+      <h2>🔁 โอนระหว่างกระเป๋า</h2>
+      <form class="transfer-form" id="transferForm" novalidate>
+        <label><span>จาก</span><select id="tFrom"></select></label>
+        <label><span>ไป</span><select id="tTo"></select></label>
+        <label><span>จำนวนเงิน (บาท)</span><input id="tAmount" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+        <label><span>วันที่</span><input id="tDate" type="date"><span class="be-date" id="tDateBe" aria-hidden="true"></span></label>
+        <label class="wide"><span>บันทึก (ไม่ใส่ก็ได้)</span><input id="tNote" type="text" maxlength="100" autocomplete="off" placeholder="เช่น ถอนเงิน, จ่ายบัตร"></label>
+        <button class="primary wide" type="submit" id="tSave">บันทึกการโอน</button>
+        <div class="msg err wide" id="tMsg" role="alert"></div>
+      </form>
+      <div class="hint">เช่น ถอนเงินจากธนาคารเป็นเงินสด หรือจ่ายบัตรเครดิต ไม่นับเป็นรายรับ-รายจ่าย · ใน LINE พิมพ์ <b>โอน 5000 กสิกร &gt; เงินสด</b></div>
+      <div id="transferNeedTwo" class="muted small" hidden>เพิ่มกระเป๋าอีกใบก่อน แล้วจึงโอนระหว่างกระเป๋าได้</div>
+    </section>
+
+    <section class="card">
+      <h2>การโอนล่าสุด</h2>
+      <div id="transferList"></div>
+    </section>
+
+    <section class="card">
+      <h2>+ เพิ่มกระเป๋า</h2>
+      <form class="wallet-form" id="walletForm" novalidate>
+        <input id="wName" type="text" maxlength="30" autocomplete="off" placeholder="ชื่อ เช่น กสิกร, บัตร KTC" aria-label="ชื่อกระเป๋า">
+        <select id="wType" aria-label="ชนิดกระเป๋า"></select>
+        <input id="wOpening" type="text" inputmode="decimal" autocomplete="off" placeholder="ยอดเงินตอนนี้" aria-label="ยอดเงินตอนนี้ (บาท)">
+        <button class="primary" type="submit">เพิ่มกระเป๋า</button>
+      </form>
+      <div class="msg err" id="wMsg" role="alert"></div>
+      <div class="hint">ยอดเงินตอนนี้ = เงินที่มีอยู่จริงก่อนเริ่มจด (บัตรเครดิตใส่ยอดค้างเป็นค่าติดลบ เช่น -2500) · จดรายการเข้ากระเป๋าไหนเลือกได้ตอนจด ใน LINE พิมพ์ <b>ข้าว 60 @บัตร</b></div>
     </section>
   </section>
 
@@ -386,6 +436,9 @@
     <label>หมวด
       <input id="eCategory" type="text" list="catList" maxlength="50" required autocomplete="off">
     </label>
+    <label id="eAccountRow" hidden>กระเป๋า
+      <select id="eAccount"></select>
+    </label>
     <label>วันที่
       <input id="eDate" type="date" required>
       <span class="be-date" id="eDateBe" aria-hidden="true"></span>
@@ -394,6 +447,28 @@
     <div class="buttons">
       <button type="button" class="danger" id="editDelete">🗑️ ลบ</button>
       <button type="button" id="editCancel">ยกเลิก</button>
+      <button class="primary" type="submit">บันทึก</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="walletDlg">
+  <form class="edit-form" id="walletEditForm" novalidate>
+    <h2 style="margin:0">👛 แก้ไขกระเป๋า</h2>
+    <p class="info" id="weInfo"></p>
+    <label>ชื่อ
+      <input id="weName" type="text" maxlength="30" autocomplete="off" required>
+    </label>
+    <label>ชนิด
+      <select id="weType"></select>
+    </label>
+    <label>ยอดเงินตั้งต้น (บาท)
+      <input id="weOpening" type="text" inputmode="decimal" autocomplete="off">
+    </label>
+    <label class="check"><input type="checkbox" id="weDefault"> เป็นกระเป๋าหลัก (รายการที่ไม่ได้เลือกกระเป๋าเข้าที่นี่)</label>
+    <div class="msg err" id="weMsg" role="alert"></div>
+    <div class="buttons">
+      <button type="button" class="danger" id="weRemove">ปิดใช้</button>
+      <button type="button" id="weCancel">ยกเลิก</button>
       <button class="primary" type="submit">บันทึก</button>
     </div>
   </form>

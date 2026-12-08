@@ -174,6 +174,56 @@ export const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 9,
+    name: 'กระเป๋าเงิน (accounts, transfers) และผูกรายการเดิมทั้งหมดกับกระเป๋า "เงินสด"',
+    up(db) {
+      // การโอนระหว่างกระเป๋าเก็บแยกตาราง (ไม่ใช่รายรับ/รายจ่าย จึงไม่ปนในสรุปและงบ)
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS accounts (
+          id               INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id          INTEGER NOT NULL,
+          name             TEXT NOT NULL,
+          type             TEXT NOT NULL DEFAULT 'cash' CHECK (type IN ('cash', 'bank', 'credit', 'ewallet')),
+          icon             TEXT NOT NULL DEFAULT '',
+          opening_balance  REAL NOT NULL DEFAULT 0,
+          archived         INTEGER NOT NULL DEFAULT 0,
+          created_at       TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_user_name ON accounts(user_id, name COLLATE NOCASE);
+
+        CREATE TABLE IF NOT EXISTS transfers (
+          id            INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id       INTEGER NOT NULL,
+          from_account  INTEGER NOT NULL,
+          to_account    INTEGER NOT NULL,
+          amount        REAL NOT NULL CHECK (amount > 0),
+          note          TEXT NOT NULL DEFAULT '',
+          date          TEXT NOT NULL,
+          created_at    TEXT NOT NULL,
+          CHECK (from_account <> to_account)
+        );
+        CREATE INDEX IF NOT EXISTS idx_transfers_user_date ON transfers(user_id, date);
+      `);
+      ensureColumn(db, 'transactions', 'account_id', 'INTEGER');
+      ensureColumn(db, 'users', 'default_account_id', 'INTEGER');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_tx_user_account ON transactions(user_id, account_id);');
+
+      // ทุกคน (รวมเจ้าของรายการที่ยังไม่มีแถวใน users เช่น DB รุ่นแรก) ได้กระเป๋า "เงินสด" ถ้ายังไม่มีกระเป๋าเลย
+      const owners = db.prepare('SELECT id AS uid FROM users UNION SELECT DISTINCT user_id FROM transactions').all();
+      const add = db.prepare(
+        "INSERT INTO accounts (user_id, name, type, created_at) SELECT ?, 'เงินสด', 'cash', ? WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE user_id = ?)"
+      );
+      const stamp = now().stamp;
+      for (const { uid } of owners) add.run(uid, stamp, uid);
+      db.exec(`
+        UPDATE transactions SET account_id = (SELECT MIN(a.id) FROM accounts a WHERE a.user_id = transactions.user_id)
+         WHERE account_id IS NULL;
+        UPDATE users SET default_account_id = (SELECT MIN(a.id) FROM accounts a WHERE a.user_id = users.id)
+         WHERE default_account_id IS NULL;
+      `);
+    },
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1).version;

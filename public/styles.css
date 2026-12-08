@@ -291,6 +291,32 @@ button.danger-fill { background: var(--expense); border-color: var(--expense); c
 .install-steps ol { margin: 6px 0 0; padding-left: 22px; }
 .install-steps li { margin: 2px 0; }
 
+/* ---------- กระเป๋าเงิน ---------- */
+.wallet-total { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding-bottom: 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.wallet-total b { font-size: 22px; }
+.wallet { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; padding: 10px 4px; border: none; border-bottom: 1px dashed var(--line); border-radius: 8px; background: transparent; color: inherit; text-align: left; font: inherit; }
+.wallet:last-child { border-bottom: none; }
+.wallet:hover, .wallet:focus-visible { background: var(--bg); }
+.wallet .ic { font-size: 22px; text-align: center; }
+.wallet .name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.wallet .name b { overflow-wrap: anywhere; }
+.wallet .sub { color: var(--muted); font-size: 12px; width: 100%; }
+.wallet .amt { font-weight: 600; }
+.amt.neg { color: var(--expense); }
+.archived summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 8px 0; }
+.transfer-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+.transfer-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); min-width: 0; }
+.transfer-form label input, .transfer-form label select { color: var(--text); width: 100%; min-width: 0; }
+.transfer-form .wide { grid-column: 1 / -1; }
+.xfer { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.xfer:last-child { border-bottom: none; }
+.xfer .route { overflow-wrap: anywhere; }
+.xfer .sub { color: var(--muted); font-size: 12px; }
+.wallet-form { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 8px; }
+.wallet-form input, .wallet-form select { min-width: 0; }
+.acc-pick { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+.acc-pick select { flex: 1; min-width: 0; color: var(--text); }
+
 /* ---------- งบประมาณ ---------- */
 .bud-row { margin: 12px 0; }
 .bud-row:first-child { margin-top: 0; }
@@ -341,6 +367,8 @@ button.danger-fill { background: var(--expense); border-color: var(--expense); c
 }
 
 @media (max-width: 640px) {
+  .wallet-form { grid-template-columns: 1fr 1fr; }
+  .wallet-form #wName, .wallet-form button { grid-column: 1 / -1; }
   .stats { gap: 8px; }
   .stat { padding: 10px 12px; }
   .stat .value { font-size: 17px; }

@@ -10,6 +10,7 @@ import { ALL_CATEGORIES, BILL_CATEGORY, DEFAULT_ICON, publicCategories, icon as 
 import { verifySignature, handleWebhook, startReminders } from './bot.js';
 import { now, addMonths, daysInMonth } from './time.js';
 import { budgetAlerts } from './budget.js';
+import { cleanAccountName, findAccount, guessAccountType, ACCOUNT_TYPE_KEYS, MAX_ACCOUNTS, publicAccountTypes } from './accounts.js';
 import { log } from './log.js';
 import { parseRemindHour } from './config.js';
 
@@ -258,13 +259,69 @@ function buildReport(uid, month) {
   };
 }
 
-/** แปลงข้อความแบบพิมพ์ด่วน + วันที่ที่เลือก → { type, amount, note, category, date } หรือ null */
-function quickEntry(b) {
+/**
+ * แปลงข้อความแบบพิมพ์ด่วน + วันที่ที่เลือก → { type, amount, note, category, date, account }
+ * account = กระเป๋าจาก @ชื่อ หรือกระเป๋าหลัก · คืน null ถ้าอ่านไม่ออก หรือ { error } ถ้าไม่รู้จักกระเป๋า
+ */
+function quickEntry(uid, b) {
   const text = String(b?.text ?? '').slice(0, 500);
   const e = parseEntry(text);
   if (!e) return null;
   const date = b.date && DATE_RE.test(b.date) ? b.date : now(e.dateOffset).date;
-  return { type: e.type, amount: e.amount, note: e.note, category: e.category, date };
+  const accounts = repo.listAccounts(uid);
+  const account = e.account ? findAccount(accounts, e.account) : accounts.find((a) => a.is_default);
+  if (!account) return { error: `ไม่รู้จักกระเป๋า "${e.account}" (มี: ${accounts.filter((a) => !a.archived).map((a) => a.name).join(', ')})` };
+  return { type: e.type, amount: e.amount, note: e.note, category: e.category, date, account };
+}
+
+/**
+ * กระเป๋าที่ส่งมากับรายการ: ไม่ส่ง = กระเป๋าหลัก (id: null) · ต้องเป็นของผู้ใช้และยังใช้อยู่
+ * keepId = กระเป๋าเดิมของรายการที่แก้ (ปิดใช้ไปแล้วก็คงไว้ได้)
+ */
+function pickAccount(uid, raw, { keepId = null } = {}) {
+  if (raw === undefined || raw === null || raw === '') return { id: null };
+  const id = Number(raw);
+  const a = Number.isInteger(id) && id > 0 ? repo.getAccount(uid, id) : null;
+  if (!a) return { error: 'ไม่พบกระเป๋านี้' };
+  if (a.archived && a.id !== keepId) return { error: `กระเป๋า "${a.name}" ปิดใช้แล้ว` };
+  return { id: a.id };
+}
+
+/** ตรวจข้อมูลกระเป๋าที่ส่งมาสร้าง/แก้ (ทุกช่องไม่บังคับ ยกเว้น name ตอนสร้าง) คืน { changes } หรือ { error } */
+function parseAccount(uid, b, { id = 0, create = false } = {}) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return { error: 'ข้อมูลไม่ถูกต้อง' };
+  const changes = {};
+  if (b.name !== undefined || create) {
+    const c = cleanAccountName(b.name);
+    if (c.error) return c;
+    if (repo.accountNameTaken(uid, c.name, id)) return { error: `มีกระเป๋าชื่อ "${c.name}" อยู่แล้ว` };
+    changes.name = c.name;
+  }
+  if (b.type !== undefined) {
+    if (!ACCOUNT_TYPE_KEYS.includes(b.type)) return { error: 'ชนิดกระเป๋าไม่ถูกต้อง' };
+    changes.type = b.type;
+  } else if (create) changes.type = guessAccountType(changes.name);
+  if (b.opening_balance !== undefined) {
+    const v = b.opening_balance === null || b.opening_balance === '' ? 0 : Number(b.opening_balance);
+    if (!Number.isFinite(v) || Math.abs(v) >= 1e9) return { error: 'ยอดเงินตั้งต้นไม่ถูกต้อง' };
+    changes.opening_balance = v;
+  }
+  if (b.archived !== undefined) {
+    if (typeof b.archived !== 'boolean') return { error: 'archived ต้องเป็น true หรือ false' };
+    changes.archived = b.archived;
+  }
+  return { changes };
+}
+
+/** กระเป๋าทั้งหมด + ยอดรวม สำหรับหน้าเว็บ */
+function accountsView(uid) {
+  const accounts = repo.listAccounts(uid);
+  return {
+    accounts,
+    total: repo.accountsTotal(accounts),
+    default_id: accounts.find((a) => a.is_default)?.id ?? null,
+    types: publicAccountTypes(),
+  };
 }
 
 function redirect(res, location) {
@@ -339,6 +396,13 @@ function parseTxQuery(sp, { defaultMonth = null } = {}) {
   const type = get('type');
   if (type && !['expense', 'income'].includes(type)) return { error: 'type ต้องเป็น expense หรือ income' };
   if (type) filter.type = type;
+
+  const account = get('account');
+  if (account) {
+    const id = Number(account);
+    if (!Number.isInteger(id) || id < 1) return { error: 'account ต้องเป็นเลข id ของกระเป๋า' };
+    filter.account_id = id;
+  }
 
   let limit = null;
   let offset = 0;
@@ -574,6 +638,8 @@ async function route(req, res) {
     const b = await readJson(req);
     const err = validTx(b);
     if (err) return send(res, 400, { error: err });
+    const acc = pickAccount(uid, b.account_id);
+    if (acc.error) return send(res, 400, { error: acc.error });
     const tx = repo.addTx(uid, {
       type: b.type,
       amount: Math.round(Number(b.amount) * 100) / 100,
@@ -581,24 +647,29 @@ async function route(req, res) {
       note: String(b.note || '').trim().slice(0, 200),
       date: b.date,
       source: 'web',
+      account_id: acc.id,
     });
     return send(res, 201, { ...tx, budget_alerts: budgetAlerts(uid, [tx]) });
   }
 
   // พิมพ์แบบเดียวกับใน LINE เช่น "ข้าว 60"
   if (p === '/api/quick' && method === 'POST') {
-    const e = quickEntry(await readJson(req));
+    const e = quickEntry(uid, await readJson(req));
     if (!e) return send(res, 400, { error: 'อ่านไม่ออก ลองพิมพ์ เช่น "ข้าว 60"' });
-    const tx = repo.addTx(uid, { ...e, source: 'web' });
+    if (e.error) return send(res, 400, { error: e.error });
+    const { account, ...entry } = e;
+    const tx = repo.addTx(uid, { ...entry, account_id: account.id, source: 'web' });
     return send(res, 201, { ...tx, budget_alerts: budgetAlerts(uid, [tx]) });
   }
 
   // ตัวอย่างผลการอ่านขณะพิมพ์ (ไม่บันทึก) ใช้ตัวแปลงเดียวกับ /api/quick ผลจึงตรงกับที่จะบันทึก
   // ใช้ POST เพื่อไม่ให้ข้อความที่พิมพ์ไปอยู่ใน URL / log ของ Caddy
   if (p === '/api/parse' && method === 'POST') {
-    const e = quickEntry(await readJson(req));
+    const e = quickEntry(uid, await readJson(req));
     if (!e) return send(res, 200, { ok: false });
-    return send(res, 200, { ok: true, ...e, icon: categoryIcon(e.category) });
+    if (e.error) return send(res, 200, { ok: false, error: e.error });
+    const { account, ...entry } = e;
+    return send(res, 200, { ok: true, ...entry, icon: categoryIcon(e.category), account: { id: account.id, name: account.name, icon: account.icon } });
   }
 
   // ปุ่มลัด "ใช้บ่อย" ในหน้าจดรายการ
@@ -640,12 +711,15 @@ async function route(req, res) {
     };
     const err = validTx(merged);
     if (err) return send(res, 400, { error: err });
+    const acc = b.account_id === undefined ? { id: old.account_id } : pickAccount(uid, b.account_id, { keepId: old.account_id });
+    if (acc.error) return send(res, 400, { error: acc.error });
     const tx = repo.updateTx(uid, old.id, {
       type: merged.type,
       amount: Math.round(Number(merged.amount) * 100) / 100,
       category: String(merged.category).trim(),
       note: String(merged.note || '').trim().slice(0, 200),
       date: merged.date,
+      account_id: acc.id,
     });
     return send(res, 200, tx);
   }
@@ -665,13 +739,15 @@ async function route(req, res) {
     const r = parseTxQuery(url.searchParams);
     if (r.error) return send(res, 400, { error: r.error });
     const rows = repo.searchTx(uid, r.filter, { oldest: true });
-    const header = 'date,type,amount,category,note,source';
-    const lines = rows.map((t) => [t.date, t.type, t.amount, t.category, t.note, t.source].map(csvEscape).join(','));
+    const accName = new Map(repo.listAccounts(uid).map((a) => [a.id, a.name]));
+    const header = 'date,type,amount,category,note,source,account';
+    const lines = rows.map((t) =>
+      [t.date, t.type, t.amount, t.category, t.note, t.source, accName.get(t.account_id) ?? ''].map(csvEscape).join(','));
     const sp = url.searchParams;
     const range = sp.get('from') || sp.get('to')
       ? `${r.filter.from || 'start'}_${r.filter.to || 'end'}`
       : sp.get('month') && sp.get('all') !== '1' ? month : 'all';
-    const filtered = r.filter.q || r.filter.category || r.filter.type ? '-filtered' : '';
+    const filtered = r.filter.q || r.filter.category || r.filter.type || r.filter.account_id ? '-filtered' : '';
     const name = `money-${range}${filtered}.csv`;
     res.writeHead(200, {
       'Content-Type': 'text/csv; charset=utf-8',
@@ -702,6 +778,73 @@ async function route(req, res) {
     for (const [category, amount] of changes) repo.setBudget(uid, category, amount);
     const cur = now().month;
     return send(res, 200, { month: cur, ...repo.budgetStatus(uid, cur) });
+  }
+
+  // --- กระเป๋าเงิน ---
+  if (p === '/api/accounts' && method === 'GET') return send(res, 200, accountsView(uid));
+
+  if (p === '/api/accounts' && method === 'POST') {
+    if (repo.countAccounts(uid) >= MAX_ACCOUNTS) return send(res, 400, { error: `มีกระเป๋าได้ไม่เกิน ${MAX_ACCOUNTS} ใบ` });
+    const r = parseAccount(uid, await readJson(req), { create: true });
+    if (r.error) return send(res, 400, { error: r.error });
+    const a = repo.addAccount(uid, r.changes);
+    return send(res, 201, repo.listAccounts(uid).find((x) => x.id === a.id));
+  }
+
+  m = p.match(/^\/api\/accounts\/(\d+)$/);
+  if (m) {
+    const acc = repo.getAccount(uid, Number(m[1]));
+    if (!acc) return send(res, 404, { error: 'ไม่พบกระเป๋า' });
+    const isDefault = repo.defaultAccountId(uid) === acc.id;
+    if (method === 'PATCH') {
+      const b = await readJson(req);
+      const r = parseAccount(uid, b, { id: acc.id });
+      if (r.error) return send(res, 400, { error: r.error });
+      if (b.is_default !== undefined && b.is_default !== true) return send(res, 400, { error: 'is_default ใส่ได้แค่ true (เลือกกระเป๋าอื่นเป็นกระเป๋าหลักแทน)' });
+      const archived = r.changes.archived ?? !!acc.archived;
+      if (archived && (isDefault || b.is_default)) {
+        return send(res, 400, { error: 'ปิดใช้กระเป๋าหลักไม่ได้ ตั้งกระเป๋าอื่นเป็นกระเป๋าหลักก่อน' });
+      }
+      repo.updateAccount(uid, acc.id, r.changes);
+      if (b.is_default) repo.setDefaultAccount(uid, acc.id);
+      return send(res, 200, accountsView(uid));
+    }
+    if (method === 'DELETE') {
+      if (isDefault) return send(res, 400, { error: 'ลบกระเป๋าหลักไม่ได้ ตั้งกระเป๋าอื่นเป็นกระเป๋าหลักก่อน' });
+      if (!repo.deleteAccount(uid, acc.id)) {
+        return send(res, 409, { error: 'กระเป๋านี้มีรายการหรือการโอนอยู่ ลบไม่ได้ (ปิดใช้แทนได้ ประวัติจะยังอยู่)' });
+      }
+      return send(res, 200, accountsView(uid));
+    }
+  }
+
+  // --- โอนระหว่างกระเป๋า (ไม่นับเป็นรายรับ/รายจ่าย) ---
+  if (p === '/api/transfers' && method === 'GET') {
+    const limit = Number(url.searchParams.get('limit') || 20);
+    if (!Number.isInteger(limit) || limit < 1 || limit > PAGE_MAX) return send(res, 400, { error: `limit ต้องเป็น 1–${PAGE_MAX}` });
+    return send(res, 200, repo.listTransfers(uid, limit));
+  }
+
+  if (p === '/api/transfers' && method === 'POST') {
+    const b = await readJson(req);
+    const from = pickAccount(uid, b.from_id);
+    const to = pickAccount(uid, b.to_id);
+    if (from.error || to.error) return send(res, 400, { error: from.error || to.error });
+    if (!from.id || !to.id) return send(res, 400, { error: 'เลือกกระเป๋าต้นทางและปลายทาง' });
+    if (from.id === to.id) return send(res, 400, { error: 'กระเป๋าต้นทางกับปลายทางต้องไม่ใช่ใบเดียวกัน' });
+    const amount = Number(b.amount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount >= 1e9) return send(res, 400, { error: 'จำนวนเงินไม่ถูกต้อง' });
+    if (b.date && !realDate(b.date)) return send(res, 400, { error: 'วันที่ไม่ถูกต้อง' });
+    const note = String(b.note ?? '').trim();
+    if (note.length > 100) return send(res, 400, { error: 'บันทึกยาวไม่เกิน 100 ตัวอักษร' });
+    const x = repo.addTransfer(uid, { from: from.id, to: to.id, amount, note, date: b.date || now().date });
+    return send(res, 201, x);
+  }
+
+  m = p.match(/^\/api\/transfers\/(\d+)$/);
+  if (m && method === 'DELETE') {
+    if (!repo.deleteTransfer(uid, Number(m[1]))) return send(res, 404, { error: 'ไม่พบรายการโอน' });
+    return send(res, 200, { ok: true });
   }
 
   // --- bills ---

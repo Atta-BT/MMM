@@ -25,6 +25,7 @@
 | `src/bot.js` | LINE webhook, คำสั่งในแชต (`handleText(user, text)`), แจ้งเตือนรายวัน |
 | `src/categories.js` | หมวดหมู่ทั้งระบบที่เดียว: ชื่อ ไอคอน ชนิด คำที่ใช้เดาหมวด (หน้าเว็บดึงผ่าน `GET /api/categories`) |
 | `src/parser.js` | แปลง "ข้าว 60" → `{type, amount, note, category, dateOffset}` และเดาหมวด (เลือก keyword ที่ยาวที่สุด) |
+| `src/accounts.js` | กระเป๋าเงิน: ชนิด/ไอคอน, `findAccount(list, word)` (จาก @ชื่อ), `parseTransfer(text)` (โอน 5000 ก > ข), เดาชนิดจากชื่อ ข้อมูลอยู่ในตาราง `accounts` `transfers` (ฟังก์ชันใน db.js) ทุกรายการมี `account_id` (ไม่ระบุ = `defaultAccountId(userId)`) ในระบบเรียก "กระเป๋า" ไม่ใช่ "บัญชี" (ชนกับบัญชีผู้ใช้) |
 | `src/budget.js` | ข้อความเตือนงบหลังจดรายจ่าย (`budgetAlerts(userId, txs)` ข้าม 80% / ครบ / เกินงบ) ใช้ทั้ง bot และ API งบเก็บในตาราง `budgets` (`category = ''` = งบรวม) |
 | `src/slip.js` | อ่านสลิปโอนเงิน: เรียก Tesseract (`TESSERACT_PATH`, ค่าเริ่มต้น `C:\Program Files\Tesseract-OCR\tesseract.exe`) และ `parseSlip(text)` แยกยอด/วันที่/ชื่อ/เลขอ้างอิง |
 | `src/migrations.js` | โครงสร้างตารางแบบมีเลขเวอร์ชัน (`schema_migrations`) เพิ่มของใหม่ต่อท้ายเท่านั้น สำรอง DB อัตโนมัติก่อนรัน |
