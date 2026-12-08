@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import * as repo from './db.js';
 import { parseEntry, guessCategory } from './parser.js';
 import { ALL_CATEGORIES, EXPENSE_CATEGORIES, INCOME_CATEGORY, DEFAULT_CATEGORY, icon } from './categories.js';
-import { now, prevMonth, monthLabel, shortDate, fmt, addDays } from './time.js';
+import { now, prevMonth, monthLabel, shortDate, thaiDate, fmt, addDays, weekday } from './time.js';
 import { todayBubble, summaryBubble, billsBubble } from './flex.js';
 import { readSlip, parseSlip } from './slip.js';
 import { log } from './log.js';
@@ -209,6 +209,9 @@ const HELP = `📝 วิธีจด
 • วันนี้ → รายการวันนี้
 • สรุป → สรุปเดือนนี้
 • สรุปเดือนที่แล้ว
+• เดือน 11 → สรุปเดือนที่ระบุ (หรือ เดือน 11/2568, เดือน พ.ย.)
+• สัปดาห์นี้ / สัปดาห์ที่แล้ว → แยกรายวัน
+• ค้นหา กาแฟ → หารายการที่มีคำนี้
 
 🧾 บิลรายเดือน
 • บิล → ดูบิลทั้งหมด
@@ -298,6 +301,95 @@ function payButtons(bills) {
     .sort((a, b) => a.daysLeft - b.daysLeft)
     .slice(0, 9)
     .map((b) => qText(`💸 จ่าย ${b.name}`, `จ่าย ${b.name}`));
+}
+
+// ---------------- ดูข้อมูล: เดือนที่ระบุ / สัปดาห์ / ค้นหา ----------------
+const MONTH_CMD = /^(?:สรุป\s*)?เดือน\s*(.+)$/;
+const WEEK_CMD = /^(?:สรุป\s*)?(?:สัปดาห์|อาทิตย์|อาทิตย)\s*(?:นี้|ที่แล้ว|ก่อน)$/;
+const SEARCH_CMD = /^ค้นหา\s*(.*)$/;
+const isViewCommand = (t) => (MONTH_CMD.test(t) && !!parseMonthArg(t.match(MONTH_CMD)[1])) || WEEK_CMD.test(t) || SEARCH_CMD.test(t);
+
+const MONTH_NAMES = [
+  ['มค', 'มกราคม', 'มกรา'], ['กพ', 'กุมภาพันธ์', 'กุมภา'], ['มีค', 'มีนาคม', 'มีนา'], ['เมย', 'เมษายน', 'เมษา'],
+  ['พค', 'พฤษภาคม', 'พฤษภา'], ['มิย', 'มิถุนายน', 'มิถุนา'], ['กค', 'กรกฎาคม', 'กรกฎา'], ['สค', 'สิงหาคม', 'สิงหา'],
+  ['กย', 'กันยายน', 'กันยา'], ['ตค', 'ตุลาคม', 'ตุลา'], ['พย', 'พฤศจิกายน', 'พฤศจิกา'], ['ธค', 'ธันวาคม', 'ธันวา'],
+];
+
+/**
+ * "11" / "11/2568" / "11/68" / "11/2025" / "พ.ย." / "พฤศจิกายน 2568" → "YYYY-MM"
+ * ไม่ระบุปี = ครั้งล่าสุดที่ผ่านมา (เดือนที่ยังไม่ถึงในปีนี้ = ปีก่อน) คืน null ถ้าอ่านไม่ออกหรือเป็นอนาคต
+ */
+export function parseMonthArg(arg, n = now()) {
+  const a = String(arg).trim();
+  if (a === 'นี้') return n.month;
+  if (a === 'ที่แล้ว' || a === 'ก่อน') return prevMonth(n.month);
+  const m = String(arg).trim().match(/^([^\s/\-]+?)\s*(?:[\s/\-]\s*(\d{2}|\d{4}))?$/);
+  if (!m) return null;
+  let mo = /^\d{1,2}$/.test(m[1]) ? Number(m[1]) : 0;
+  if (!mo) {
+    const w = m[1].replace(/\./g, '');
+    mo = MONTH_NAMES.findIndex((names) => names.includes(w)) + 1;
+  }
+  if (mo < 1 || mo > 12) return null;
+  const thisYear = Number(n.month.slice(0, 4));
+  let y;
+  if (!m[2]) y = mo <= Number(n.month.slice(5)) ? thisYear : thisYear - 1;
+  else if (m[2].length === 2) y = 2500 + Number(m[2]) - 543; // ปี 2 หลัก = พ.ศ. ("68" = 2568)
+  else y = Number(m[2]) > 2400 ? Number(m[2]) - 543 : Number(m[2]);
+  const month = `${y}-${String(mo).padStart(2, '0')}`;
+  if (y < 2000 || month > n.month) return null;
+  return month;
+}
+
+/** สัปดาห์ (จันทร์–อาทิตย์): offset 0 = สัปดาห์นี้ (ถึงวันนี้), -1 = สัปดาห์ที่แล้ว */
+function weekMessage(uid, offset, n = now()) {
+  const monday = addDays(n.date, -((weekday(n.date) + 6) % 7) + offset * 7);
+  const to = offset ? addDays(monday, 6) : n.date;
+  const title = offset ? 'สัปดาห์ที่แล้ว' : 'สัปดาห์นี้';
+  const s = repo.rangeSummary(uid, monday, to);
+  if (!s.count) return `📅 ${title} (${shortDate(monday)} – ${shortDate(to)}) ยังไม่มีรายการครับ`;
+
+  const byDay = new Map();
+  for (const t of repo.searchTx(uid, { from: monday, to, type: 'expense' })) byDay.set(t.date, (byDay.get(t.date) || 0) + t.amount);
+  const days = [];
+  for (let d = monday; d <= to; d = addDays(d, 1)) {
+    const label = thaiDate(d, { weekday: 'short', day: 'numeric' });
+    days.push(`${d === n.date ? '▸ ' : '• '}${label}  ${byDay.has(d) ? fmt(byDay.get(d)) : '-'}`);
+  }
+  const top = s.byCategory.slice(0, 3).map((c) => `${icon(c.category)} ${c.category} ${fmt(c.total)}`).join('\n');
+  return {
+    text: [
+      `📅 ${title} (${shortDate(monday)} – ${shortDate(to)})`,
+      s.income ? `รายรับ   ${fmt(s.income)}` : '',
+      `รายจ่าย  ${fmt(s.expense)} (เฉลี่ยวันละ ${fmt(Math.round(s.expense / days.length))})`,
+      `\nรายจ่ายรายวัน\n${days.join('\n')}`,
+      top ? `\nใช้มากที่สุด\n${top}` : '',
+    ].filter(Boolean).join('\n'),
+    quick: [offset ? qText('📅 สัปดาห์นี้', 'สัปดาห์นี้') : qText('📅 สัปดาห์ที่แล้ว', 'สัปดาห์ที่แล้ว'), ...MENU],
+  };
+}
+
+const SEARCH_SHOW = 10;
+
+/** "ค้นหา กาแฟ" → 10 รายการล่าสุดที่มีคำนี้ (ในชื่อหรือหมวด) + จำนวนและยอดรวมทั้งหมด */
+function searchMessage(uid, query) {
+  const q = query.trim().slice(0, 50);
+  if (!q) return 'พิมพ์ "ค้นหา" ตามด้วยคำที่จะหา เช่น ค้นหา กาแฟ';
+  const total = repo.searchTotals(uid, { q });
+  if (!total.count) return `🔍 ไม่เจอรายการที่มี "${q}" ครับ`;
+  const rows = repo.searchTx(uid, { q }, { limit: SEARCH_SHOW });
+  const sums = [total.expense ? `จ่ายรวม ${fmt(total.expense)} บาท` : '', total.income ? `รับรวม ${fmt(total.income)} บาท` : '']
+    .filter(Boolean).join(' · ');
+  const list = rows.map((t) => `• ${shortDate(t.date)} ${icon(t.category)} ${txName(t)} ${t.type === 'income' ? '+' : ''}${fmt(t.amount)}`);
+  const more = total.count > SEARCH_SHOW ? `\n\n(แสดง ${SEARCH_SHOW} รายการล่าสุด ดูทั้งหมดในหน้าเว็บ หน้ารายการ)` : '';
+  return {
+    text: `🔍 "${q}" เจอ ${fmt(total.count)} รายการ\n${sums}\n\n${list.join('\n')}${more}`,
+    // แตะเพื่อแก้รายการที่เจอ (เหมือนคำสั่ง "แก้")
+    quick: [
+      ...rows.slice(0, 5).map((t) => qPost(`✏️ ${txName(t)} ${fmt(t.amount)}`, `edit:${t.id}`, `แก้ ${txName(t)} ${fmt(t.amount)}`)),
+      ...MENU.slice(0, 2),
+    ],
+  };
 }
 
 // ---------------- บันทึก / แก้ / ลบ รายการ ----------------
@@ -785,7 +877,7 @@ export function handleText(user, input) {
   const pending = pendingEdit.get(uid);
   if (pending) {
     pendingEdit.delete(uid);
-    const escape = MENU_WORDS.has(t) || EDIT_CMD.test(t) || DELETE_CMD.test(t) || lines.length !== 1;
+    const escape = MENU_WORDS.has(t) || EDIT_CMD.test(t) || DELETE_CMD.test(t) || lines.length !== 1 || isViewCommand(t);
     if (/^(ยกเลิก|ไม่แก้|cancel)$/i.test(t)) return 'โอเค ไม่แก้ครับ';
     if (pending.exp > Date.now() && !escape) {
       const tx = repo.getTx(uid, pending.txId);
@@ -823,6 +915,20 @@ export function handleText(user, input) {
   if (t === 'วันนี้') return todayMessage(uid);
   if (/^สรุป\s*(เดือน)?ที่แล้ว$/.test(t)) return summaryMessage(uid, prevMonth(n.month));
   if (/^สรุป(\s*เดือนนี้)?$/.test(t)) return summaryMessage(uid, n.month);
+
+  // ต้องมาก่อนการจดรายการ ("เดือน 11" ไม่ใช่รายจ่าย 11 บาท)
+  m = t.match(MONTH_CMD);
+  if (m) {
+    const month = parseMonthArg(m[1], n);
+    if (month) return summaryMessage(uid, month);
+    // ดูเหมือนเลขเดือนแต่ใช้ไม่ได้ (เช่น เดือน 13 หรือเดือนที่ยังไม่ถึง) ส่วนแบบอื่น เช่น "เดือนละ 500" จดเป็นรายการตามปกติ
+    if (/^\d{1,2}(?:\s*[\s/-]\s*\d{2,4})?$/.test(m[1].trim())) {
+      return 'ดูได้เฉพาะเดือนที่ผ่านมาแล้วครับ พิมพ์ เช่น "เดือน 11" หรือ "เดือน 11/2568"';
+    }
+  }
+  if (WEEK_CMD.test(t)) return weekMessage(uid, /ที่แล้ว|ก่อน/.test(t) ? -1 : 0, n);
+  m = t.match(SEARCH_CMD);
+  if (m) return searchMessage(uid, m[1]);
 
   if (t === 'บิล') return billsText(uid);
 
