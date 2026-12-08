@@ -79,8 +79,21 @@ async function fetchLineContent(messageId) {
   return buf;
 }
 
-export const reply = (replyToken, m) => lineApi('reply', { replyToken, messages: [toMessage(m)] });
-export const push = (to, m) => lineApi('push', { to, messages: [toMessage(m)] });
+/**
+ * ข้อความเดียว หรือหลายข้อความ (array ไม่เกิน 5) ในคำขอเดียว
+ * push หลายข้อความในคำขอเดียวนับโควตาเท่ากับ 1 ข้อความต่อคน (ตามเอกสาร LINE: จำนวน message object ไม่มีผล)
+ * ปุ่ม Quick Reply แสดงได้เฉพาะข้อความสุดท้าย จึงเก็บไว้ที่ข้อความสุดท้ายอย่างเดียว
+ */
+export function toMessages(m) {
+  const list = (Array.isArray(m) ? m : [m]).slice(0, 5);
+  return list.map((x, i) => {
+    const msg = toMessage(x);
+    if (i < list.length - 1) delete msg.quickReply;
+    return msg;
+  });
+}
+export const reply = (replyToken, m) => lineApi('reply', { replyToken, messages: toMessages(m) });
+export const push = (to, m) => lineApi('push', { to, messages: toMessages(m) });
 
 export async function handleWebhook(body) {
   for (const ev of body?.events || []) {
@@ -226,7 +239,7 @@ function todayMessage(uid) {
   };
 }
 
-/** สรุปแบบการ์ดสำหรับตอบในแชต (summaryText แบบข้อความยังใช้ในแจ้งเตือนวันที่ 1) */
+/** สรุปแบบการ์ดสำหรับตอบในแชต (summaryText เป็นข้อความในแจ้งเตือน/รายการแชต และใช้กับ LINE รุ่นที่แสดงการ์ดไม่ได้) */
 function summaryMessage(uid, month) {
   const s = repo.summary(uid, month);
   const text = summaryText(uid, month);
@@ -988,13 +1001,24 @@ export function buildDailyReminder(user, n = now()) {
     if (week) parts.push(week);
   }
 
+  // วันที่ 1: สรุปเดือนที่แล้วเป็นการ์ด ส่งต่อท้ายข้อความเตือนบิลใน push ครั้งเดียวกัน (ไม่เพิ่มโควตา)
+  let card = null;
   if (user.monthly_summary && n.day === 1) {
-    const last = repo.summary(uid, prevMonth(n.month));
-    if (last.income || last.expense) parts.push(summaryText(uid, prevMonth(n.month)));
+    const month = prevMonth(n.month);
+    const s = repo.summary(uid, month);
+    if (s.income || s.expense) {
+      card = {
+        text: summaryText(uid, month),
+        flex: summaryBubble({ title: monthLabel(month), s, icon, webUrl: PUBLIC_URL, isCurrent: false }),
+      };
+    }
   }
 
-  if (!parts.length) return null;
-  return { text: parts.join('\n\n────────\n\n'), quick: [...payButtons(due), ...MENU].slice(0, 13) };
+  if (!parts.length && !card) return null;
+  const quick = [...payButtons(due), ...MENU].slice(0, 13);
+  if (!card) return { text: parts.join('\n\n────────\n\n'), quick };
+  if (!parts.length) return { ...card, quick };
+  return [{ text: parts.join('\n\n────────\n\n') }, { ...card, quick }];
 }
 
 /** ถึงเวลาส่งแจ้งเตือนของผู้ใช้คนนี้วันนี้หรือยัง */
