@@ -8,6 +8,7 @@ import { readSlip, parseSlip } from './slip.js';
 import { log } from './log.js';
 import { parseRemindHour } from './config.js';
 import { RICH_MENU_TEXTS } from './richmenu.js';
+import { budgetAlerts } from './budget.js';
 
 const SECRET = process.env.LINE_CHANNEL_SECRET || '';
 const TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN || '';
@@ -213,6 +214,12 @@ const HELP = `📝 วิธีจด
 • สัปดาห์นี้ / สัปดาห์ที่แล้ว → แยกรายวัน
 • ค้นหา กาแฟ → หารายการที่มีคำนี้
 
+🎯 งบประมาณ (ใช้ทุกเดือน)
+• งบ → ดูงบเดือนนี้ใช้ไปเท่าไร
+• ตั้งงบ อาหาร 5000 → งบรายเดือนของหมวด
+• ตั้งงบ 20000 → งบรวมทุกหมวด
+• ลบงบ อาหาร / ลบงบรวม
+
 🧾 บิลรายเดือน
 • บิล → ดูบิลทั้งหมด
 • เพิ่มบิล ค่าเน็ต 599 วันที่ 5
@@ -307,7 +314,7 @@ function payButtons(bills) {
 const MONTH_CMD = /^(?:สรุป\s*)?เดือน\s*(.+)$/;
 const WEEK_CMD = /^(?:สรุป\s*)?(?:สัปดาห์|อาทิตย์|อาทิตย)\s*(?:นี้|ที่แล้ว|ก่อน)$/;
 const SEARCH_CMD = /^ค้นหา\s*(.*)$/;
-const isViewCommand = (t) => (MONTH_CMD.test(t) && !!parseMonthArg(t.match(MONTH_CMD)[1])) || WEEK_CMD.test(t) || SEARCH_CMD.test(t);
+const isViewCommand = (t) => (MONTH_CMD.test(t) && !!parseMonthArg(t.match(MONTH_CMD)[1])) || WEEK_CMD.test(t) || SEARCH_CMD.test(t) || BUDGET_CMD.test(t);
 
 const MONTH_NAMES = [
   ['มค', 'มกราคม', 'มกรา'], ['กพ', 'กุมภาพันธ์', 'กุมภา'], ['มีค', 'มีนาคม', 'มีนา'], ['เมย', 'เมษายน', 'เมษา'],
@@ -389,6 +396,76 @@ function searchMessage(uid, query) {
       ...rows.slice(0, 5).map((t) => qPost(`✏️ ${txName(t)} ${fmt(t.amount)}`, `edit:${t.id}`, `แก้ ${txName(t)} ${fmt(t.amount)}`)),
       ...MENU.slice(0, 2),
     ],
+  };
+}
+
+// ---------------- งบประมาณ ----------------
+const BUDGET_CMD = /^(?:งบ(?:ประมาณ)?|(?:ตั้ง|ลบ)งบ.*)$/;
+
+/** ข้อความเตือนงบต่อท้ายคำตอบ (ว่าง = ไม่ต้องเตือน) */
+const alertText = (uid, txs) => {
+  const a = budgetAlerts(uid, txs);
+  return a.length ? `\n\n${a.join('\n')}` : '';
+};
+
+/** "อาหาร", "🍜 อาหาร", "ช้อป" → ชื่อหมวดรายจ่าย (ต้องตรงหรือขึ้นต้นตรงกันหมวดเดียว) */
+function findExpenseCategory(word) {
+  const w = word.replace(/^[^\u0E01-\u0E7FA-Za-z]+/, '').trim();
+  if (!w) return null;
+  if (EXPENSE_CATEGORIES.includes(w)) return w;
+  const hits = EXPENSE_CATEGORIES.filter((c) => c.startsWith(w));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+const bar = (pct) => {
+  const n = Math.max(0, Math.min(10, Math.round(pct / 10)));
+  return '▓'.repeat(n) + '░'.repeat(10 - n);
+};
+const budgetLine = (name, b) => {
+  const mark = b.spent > b.amount ? '🔴' : b.pct >= 80 ? '⚠️' : '✅';
+  const left = b.left >= 0 ? `เหลือ ${fmt(b.left)}` : `เกิน ${fmt(-b.left)}`;
+  return `${mark} ${name}\n${bar(b.pct)} ${b.pct}%\n${fmt(b.spent)} / ${fmt(b.amount)} บาท · ${left}`;
+};
+
+function budgetText(uid) {
+  const n = now();
+  const s = repo.budgetStatus(uid, n.month);
+  if (!s.total && !s.items.length) {
+    return 'ยังไม่ได้ตั้งงบครับ\nตั้งงบรายเดือนได้เลย เช่น\n• ตั้งงบ อาหาร 5000\n• ตั้งงบ 20000 (งบรวมทุกหมวด)\nหรือตั้งในหน้าเว็บ หน้างบประมาณ';
+  }
+  const parts = [`🎯 งบ${monthLabel(n.month)}`];
+  if (s.total) parts.push(budgetLine('รายจ่ายรวม', s.total));
+  for (const b of s.items) parts.push(budgetLine(`${icon(b.category)} ${b.category}`, b));
+  return { text: parts.join('\n\n'), quick: MENU };
+}
+
+/** งบ / ตั้งงบ อาหาร 5000 / ตั้งงบ 20000 / ตั้งงบรวม 20000 / ลบงบ อาหาร / ลบงบรวม */
+function budgetCommand(uid, t) {
+  if (/^งบ(?:ประมาณ)?$/.test(t)) return budgetText(uid);
+  const del = t.match(/^ลบงบ\s*(.*)$/);
+  if (del) {
+    const arg = del[1].trim();
+    if (!arg) return 'พิมพ์ "ลบงบ" ตามด้วยชื่อหมวด เช่น ลบงบ อาหาร หรือ ลบงบรวม';
+    const category = /^รวม/.test(arg) ? repo.TOTAL_BUDGET : findExpenseCategory(arg);
+    if (category === null) return `ไม่รู้จักหมวด "${arg}" ครับ`;
+    if (!repo.listBudgets(uid).some((b) => b.category === category)) return 'ยังไม่ได้ตั้งงบนี้ครับ';
+    repo.setBudget(uid, category, 0);
+    return `🗑️ ลบงบ${category || 'รวม'}แล้วครับ`;
+  }
+  const set = t.match(/^ตั้งงบ\s*(.*?)\s*([\d,]+(?:\.\d+)?)\s*(?:บาท)?$/);
+  if (!set) return 'รูปแบบ: ตั้งงบ อาหาร 5000 หรือ ตั้งงบ 20000 (งบรวม)';
+  const amount = Number(set[2].replace(/,/g, ''));
+  if (!(amount > 0) || amount >= 1e9) return 'จำนวนเงินไม่ถูกต้องครับ';
+  const arg = set[1].trim();
+  const category = !arg || /^รวม/.test(arg) ? repo.TOTAL_BUDGET : findExpenseCategory(arg);
+  if (category === null) return `ไม่รู้จักหมวด "${arg}" ครับ ตั้งงบได้เฉพาะหมวดรายจ่าย: ${EXPENSE_CATEGORIES.join(', ')}`;
+  repo.setBudget(uid, category, amount);
+  const b = repo.budgetStatus(uid, now().month);
+  const st = category === repo.TOTAL_BUDGET ? b.total : b.items.find((i) => i.category === category);
+  const name = category ? `${icon(category)} ${category}` : 'รายจ่ายรวม';
+  return {
+    text: `🎯 ตั้งงบ${category || 'รวม'} ${fmt(amount)} บาท/เดือนแล้วครับ\n\n${budgetLine(name, st)}`,
+    quick: [qText('🎯 ดูงบทั้งหมด', 'งบ'), ...MENU],
   };
 }
 
@@ -621,7 +698,7 @@ function recordMany(uid, lines) {
     '',
     exp ? `รวมจ่าย ${fmt(exp)} บาท` : '',
     inc ? `รวมรับ ${fmt(inc)} บาท` : '',
-    `วันนี้ใช้ไป ${fmt(spentToday(uid, n.date))} บาท`,
+    `วันนี้ใช้ไป ${fmt(spentToday(uid, n.date))} บาท${alertText(uid, saved)}`,
     failed.length ? `\n⚠️ ไม่ได้บันทึก:\n${failed.map((f) => `• ${f}`).join('\n')}` : '',
   ].filter((x) => x !== '').join('\n');
 
@@ -787,7 +864,7 @@ function slipPostback(uid, action, id, arg) {
       ? `วันนี้ใช้ไป ${fmt(spentToday(uid, today))} บาท`
       : `ลงวันที่ ${shortDate(tx.date)} ตามสลิป (ไม่รวมในยอดวันนี้)${monthHint(tx.date.slice(0, 7), today.slice(0, 7))}`;
   return {
-    text: `${head} ${fmt(tx.amount)} บาท\n${txLabel(tx)}\n📅 ${shortDate(tx.date)}\n\n${footer}`,
+    text: `${head} ${fmt(tx.amount)} บาท\n${txLabel(tx)}\n📅 ${shortDate(tx.date)}\n\n${footer}${alertText(uid, [tx])}`,
     quick: txButtons(tx),
   };
 }
@@ -941,6 +1018,8 @@ export function handleText(user, input) {
   }
   if (/^เพิ่มบิล/.test(t)) return 'รูปแบบ: เพิ่มบิล ค่าเน็ต 599 วันที่ 5';
 
+  if (BUDGET_CMD.test(t)) return budgetCommand(uid, t);
+
   m = t.match(/^ลบบิล\s*(.*)$/);
   if (m) {
     if (!m[1]) return 'พิมพ์ "ลบบิล" ตามด้วยชื่อบิล เช่น ลบบิล ค่าเน็ต';
@@ -963,7 +1042,7 @@ export function handleText(user, input) {
       }
       const amount = m[2] ? Number(m[2].replace(/,/g, '')) : undefined;
       const tx = repo.payBill(uid, bill, amount);
-      return `✅ จ่าย ${bill.name} ${fmt(tx.amount)} บาท บันทึกแล้ว`;
+      return `✅ จ่าย ${bill.name} ${fmt(tx.amount)} บาท บันทึกแล้ว${alertText(uid, [tx])}`;
     }
     // ไม่ใช่ชื่อบิล → จดเป็นรายจ่ายปกติด้านล่าง
   }
@@ -975,9 +1054,9 @@ export function handleText(user, input) {
   const tx = repo.addTx(uid, { ...e, date, source: 'line' });
 
   const head = tx.type === 'income' ? '💰 บันทึกรายรับ' : '✅ บันทึกรายจ่าย';
-  const when = e.dateOffset ? ` (${date})` : '';
+  const when = e.dateOffset ? ` (${shortDate(date)})` : '';
   return {
-    text: `${head} ${fmt(tx.amount)} บาท${when}\n${icon(tx.category)} ${tx.note || '-'} · ${tx.category}\nวันนี้ใช้ไป ${fmt(spentToday(uid, n.date))} บาท`,
+    text: `${head} ${fmt(tx.amount)} บาท${when}\n${icon(tx.category)} ${tx.note || '-'} · ${tx.category}\nวันนี้ใช้ไป ${fmt(spentToday(uid, n.date))} บาท${alertText(uid, [tx])}`,
     quick: txButtons(tx),
   };
 }

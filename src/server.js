@@ -6,9 +6,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as repo from './db.js';
 import { parseEntry } from './parser.js';
-import { ALL_CATEGORIES, BILL_CATEGORY, DEFAULT_ICON, publicCategories, icon as categoryIcon } from './categories.js';
+import { ALL_CATEGORIES, BILL_CATEGORY, DEFAULT_ICON, publicCategories, icon as categoryIcon, EXPENSE_CATEGORIES } from './categories.js';
 import { verifySignature, handleWebhook, startReminders } from './bot.js';
 import { now, addMonths, daysInMonth } from './time.js';
+import { budgetAlerts } from './budget.js';
 import { log } from './log.js';
 import { parseRemindHour } from './config.js';
 
@@ -581,14 +582,15 @@ async function route(req, res) {
       date: b.date,
       source: 'web',
     });
-    return send(res, 201, tx);
+    return send(res, 201, { ...tx, budget_alerts: budgetAlerts(uid, [tx]) });
   }
 
   // พิมพ์แบบเดียวกับใน LINE เช่น "ข้าว 60"
   if (p === '/api/quick' && method === 'POST') {
     const e = quickEntry(await readJson(req));
     if (!e) return send(res, 400, { error: 'อ่านไม่ออก ลองพิมพ์ เช่น "ข้าว 60"' });
-    return send(res, 201, repo.addTx(uid, { ...e, source: 'web' }));
+    const tx = repo.addTx(uid, { ...e, source: 'web' });
+    return send(res, 201, { ...tx, budget_alerts: budgetAlerts(uid, [tx]) });
   }
 
   // ตัวอย่างผลการอ่านขณะพิมพ์ (ไม่บันทึก) ใช้ตัวแปลงเดียวกับ /api/quick ผลจึงตรงกับที่จะบันทึก
@@ -678,6 +680,30 @@ async function route(req, res) {
     return res.end('﻿' + [header, ...lines].join('\n')); // BOM ให้ Excel อ่านภาษาไทยได้
   }
 
+  // --- งบประมาณรายเดือน ---
+  if (p === '/api/budgets' && method === 'GET') {
+    return send(res, 200, { month, ...repo.budgetStatus(uid, month) }); // month ตรวจแล้วด้านบน
+  }
+
+  // ตั้งงบหลายหมวดพร้อมกัน: { budgets: { "": 20000, "อาหาร": 5000, "เดินทาง": null } } ("" = งบรวม, null/0 = ลบ)
+  if (p === '/api/budgets' && method === 'PUT') {
+    const b = await readJson(req);
+    const entries = Object.entries(b?.budgets && typeof b.budgets === 'object' ? b.budgets : {});
+    if (!entries.length || entries.length > 50) return send(res, 400, { error: 'ไม่มีงบที่จะบันทึก' });
+    const changes = [];
+    for (const [category, raw] of entries) {
+      if (category !== repo.TOTAL_BUDGET && !EXPENSE_CATEGORIES.includes(category)) {
+        return send(res, 400, { error: `ตั้งงบได้เฉพาะหมวดรายจ่าย (${category})` });
+      }
+      const amount = raw === null || raw === '' ? 0 : Number(raw);
+      if (!Number.isFinite(amount) || amount < 0 || amount >= 1e9) return send(res, 400, { error: `จำนวนเงินของ ${category || 'งบรวม'} ไม่ถูกต้อง` });
+      changes.push([category, amount]);
+    }
+    for (const [category, amount] of changes) repo.setBudget(uid, category, amount);
+    const cur = now().month;
+    return send(res, 200, { month: cur, ...repo.budgetStatus(uid, cur) });
+  }
+
   // --- bills ---
   if (p === '/api/bills' && method === 'GET') {
     const n = now();
@@ -708,7 +734,8 @@ async function route(req, res) {
       const b = await readJson(req);
       const amount = b.amount ? Number(b.amount) : undefined;
       if (amount !== undefined && (!Number.isFinite(amount) || amount <= 0)) return send(res, 400, { error: 'จำนวนเงินไม่ถูกต้อง' });
-      return send(res, 201, repo.payBill(uid, bill, amount));
+      const tx = repo.payBill(uid, bill, amount);
+      return send(res, 201, { ...tx, budget_alerts: budgetAlerts(uid, [tx]) });
     }
     if (!m[2] && method === 'DELETE') {
       repo.deleteBill(uid, bill.id);

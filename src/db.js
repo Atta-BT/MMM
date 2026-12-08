@@ -167,6 +167,7 @@ export function deleteUser(id) {
     db.prepare('DELETE FROM transactions WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM bills WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM slips WHERE user_id = ?').run(id);
+    db.prepare('DELETE FROM budgets WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM users WHERE id = ?').run(id);
     db.exec('COMMIT');
@@ -490,6 +491,48 @@ export function topExpenses(userId, month, limit = 10) {
 }
 
 /** สรุปช่วงวันที่ from–to (รวมทั้งสองวัน) ใช้กับสรุปรายสัปดาห์ */
+// ---------- งบประมาณรายเดือน (ใช้ทุกเดือนจนกว่าจะแก้) ----------
+/** category ของงบรวมทุกหมวด */
+export const TOTAL_BUDGET = '';
+
+export function listBudgets(userId) {
+  return db.prepare('SELECT category, amount FROM budgets WHERE user_id = ? ORDER BY category').all(userId);
+}
+
+/** ตั้งงบ (amount ไม่มี/0 = ลบงบนั้น) */
+export function setBudget(userId, category, amount) {
+  if (!amount) {
+    db.prepare('DELETE FROM budgets WHERE user_id = ? AND category = ?').run(userId, category);
+    return;
+  }
+  db.prepare(
+    `INSERT INTO budgets (user_id, category, amount, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (user_id, category) DO UPDATE SET amount = excluded.amount, updated_at = excluded.updated_at`
+  ).run(userId, category, Math.round(amount * 100) / 100, now().stamp);
+}
+
+/**
+ * งบของเดือน month เทียบกับรายจ่ายจริง
+ * คืน { total: {amount, spent, left, pct} | null, items: [{category, amount, spent, left, pct}] } (ใช้มาก % ก่อน)
+ */
+export function budgetStatus(userId, month) {
+  const budgets = listBudgets(userId);
+  if (!budgets.length) return { total: null, items: [] };
+  const s = summary(userId, month);
+  const spentOf = new Map(s.byCategory.map((c) => [c.category, c.total]));
+  const status = (amount, spent) => ({
+    amount, spent, left: Math.round((amount - spent) * 100) / 100, pct: Math.round((spent / amount) * 100),
+  });
+  const total = budgets.find((b) => b.category === TOTAL_BUDGET);
+  return {
+    total: total ? status(total.amount, s.expense) : null,
+    items: budgets
+      .filter((b) => b.category !== TOTAL_BUDGET)
+      .map((b) => ({ category: b.category, ...status(b.amount, spentOf.get(b.category) || 0) }))
+      .sort((a, b) => b.spent / b.amount - a.spent / a.amount),
+  };
+}
+
 export function rangeSummary(userId, from, to) {
   const totals = db
     .prepare(

@@ -158,6 +158,22 @@ export const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 8,
+    name: 'งบประมาณรายเดือนต่อหมวด (budgets)',
+    up(db) {
+      // งบใช้ซ้ำทุกเดือนจนกว่าจะแก้ category = '' คืองบรวมทุกหมวด
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS budgets (
+          user_id     INTEGER NOT NULL,
+          category    TEXT NOT NULL,
+          amount      REAL NOT NULL CHECK (amount > 0),
+          updated_at  TEXT NOT NULL,
+          PRIMARY KEY (user_id, category)
+        );
+      `);
+    },
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1).version;

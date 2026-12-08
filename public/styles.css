@@ -178,6 +178,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .4); }
   animation: toast-in .18s ease-out; transition: opacity .2s; }
 .toast span { flex: 1; min-width: 0; }
 .toast.err { background: var(--expense); color: #fff; }
+.toast.warn { background: var(--warn); color: #1d232b; }
 .toast button { border: none; background: transparent; color: inherit; font-weight: 700; padding: 6px 8px;
   text-decoration: underline; text-underline-offset: 3px; flex: none; }
 .toast.out { opacity: 0; }
@@ -289,6 +290,25 @@ button.danger-fill { background: var(--expense); border-color: var(--expense); c
 .install-steps .step.mine { order: -1; border-color: var(--accent); }
 .install-steps ol { margin: 6px 0 0; padding-left: 22px; }
 .install-steps li { margin: 2px 0; }
+
+/* ---------- งบประมาณ ---------- */
+.bud-row { margin: 12px 0; }
+.bud-row:first-child { margin-top: 0; }
+.bud-row.total { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.bud-head, .bud-foot { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.bud-head .name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bud-foot { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.bud-track { height: 10px; border-radius: 6px; background: var(--line); overflow: hidden; margin-top: 4px; }
+.bud-fill { height: 100%; border-radius: 0 4px 4px 0; background: var(--bar); }
+.bud-row.warn .bud-fill { background: var(--warn); }
+.bud-row.over .bud-fill { background: var(--expense); }
+.bud-row.warn .bud-foot .state { color: var(--warn); font-weight: 600; }
+.bud-row.over .bud-foot .state { color: var(--expense); font-weight: 600; }
+.budget-form { display: flex; flex-direction: column; gap: 10px; }
+.budget-row { display: grid; grid-template-columns: minmax(0, 1fr) 130px auto; gap: 8px; align-items: center; }
+.budget-row input { width: 100%; text-align: right; }
+.budget-row.total { padding-bottom: 10px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.budget-row .unit { color: var(--muted); font-size: 13px; }
 
 /* วันที่ปี พ.ศ. ใต้ช่องเลือกวันที่ */
 .be-date { color: var(--muted); font-size: 12px; min-height: 1.3em; margin-top: 4px; }

@@ -53,6 +53,9 @@
       <a class="tile" href="#summary" style="--c:#8a4fd6">
         <span class="ic">📊</span><b>สรุป</b><small id="tSummary">รายจ่ายแยกหมวด</small>
       </a>
+      <a class="tile" href="#budget" style="--c:#0b8a7a">
+        <span class="ic">🎯</span><b>งบประมาณ</b><small id="tBudget">ตั้งงบรายเดือน</small>
+      </a>
       <a class="tile" href="#bills" style="--c:#d0453f">
         <span class="ic">🧾</span><b>บิลรายเดือน</b><small id="tBills">ค่าเน็ต ค่าไฟ ฯลฯ</small><span class="dot" id="tBillsDot" hidden></span>
       </a>
@@ -179,6 +182,11 @@
       <div class="stat"><div class="label">คงเหลือ</div><div class="value" id="sBalance">0</div></div>
     </div>
 
+    <section class="card" id="budgetCard" hidden>
+      <div class="row-between"><h2>🎯 งบประมาณ</h2><a href="#budget" class="small">ตั้งงบ ›</a></div>
+      <div id="budgetSummary"></div>
+    </section>
+
     <section class="card" id="paceCard">
       <h2>จังหวะการใช้เงิน</h2>
       <div class="pace" id="pace"></div>
@@ -219,6 +227,23 @@
     <section class="card">
       <h2>รายจ่ายสูงสุด 10 อันดับ</h2>
       <div id="topList"></div>
+    </section>
+  </section>
+
+  <!-- ================= งบประมาณ ================= -->
+  <section class="view" id="view-budget" hidden>
+    <section class="card">
+      <h2>ใช้ไปเท่าไรแล้ว</h2>
+      <div id="budgetList"></div>
+    </section>
+    <section class="card">
+      <h2>ตั้งงบรายเดือน</h2>
+      <form id="budgetForm" class="budget-form" novalidate>
+        <div id="budgetRows"></div>
+        <button class="primary" type="submit" id="budgetSave">บันทึกงบ</button>
+        <div class="msg err" id="budgetMsg" role="alert"></div>
+      </form>
+      <div class="hint">งบใช้ซ้ำทุกเดือนจนกว่าจะแก้ · เว้นว่าง = ไม่ตั้งงบหมวดนั้น · จดรายจ่ายแล้วใช้ถึง 80% หรือเกินงบ จะเตือนทันทีทั้งในเว็บและ LINE · ใน LINE พิมพ์ "งบ" เพื่อดูได้</div>
     </section>
   </section>
 

@@ -209,6 +209,7 @@ const VIEWS = {
   add:     { title: '➕ จดรายการ', load: loadAdd, skel: '#todayList' },
   tx:      { title: '📋 รายการ', load: loadTx, month: true, skel: '#txList' },
   summary: { title: '📊 สรุป', load: loadSummary, month: true, skel: '#cats' },
+  budget:  { title: '🎯 งบประมาณ', load: loadBudget, month: true, skel: '#budgetList' },
   bills:   { title: '🧾 บิลรายเดือน', load: loadBills, skel: '#bills' },
   account: { title: '👤 บัญชีของฉัน', load: async () => renderAccount() },
   users:   { title: '👥 จัดการผู้ใช้', load: loadUsers, admin: true, skel: '#users' },
@@ -276,12 +277,14 @@ $('#next').onclick = () => shiftMonth(1);
 async function loadHome() {
   const cur = thisMonth();
   const today = todayStr();
-  const [s, txs, bills, users] = await Promise.all([
+  const [s, txs, bills, users, budget] = await Promise.all([
     api(`/api/summary?month=${cur}`),
     api(`/api/transactions?month=${cur}`),
     api('/api/bills'),
     me?.is_admin ? api('/api/users') : null,
+    api(`/api/budgets?month=${cur}`),
   ]);
+  $('#tBudget').textContent = budgetTileText(budget);
 
   $('#hMonth').textContent = monthName(cur);
   $('#hBalance').textContent = (s.balance < 0 ? '-' : '') + fmt(Math.abs(s.balance)) + ' ฿';
@@ -450,8 +453,12 @@ function deltaHtml(cur, prev) {
 let report = null;
 
 async function loadSummary() {
-  const [s, r] = await Promise.all([api(`/api/summary?month=${month}`), api(`/api/report?month=${month}`)]);
+  const [s, r, budget] = await Promise.all([
+    api(`/api/summary?month=${month}`), api(`/api/report?month=${month}`), api(`/api/budgets?month=${month}`),
+  ]);
   report = r;
+  $('#budgetCard').hidden = !budget.total && !budget.items.length;
+  $('#budgetSummary').innerHTML = budgetBars(budget);
   $('#sIncome').textContent = fmt(s.income);
   $('#sExpense').textContent = fmt(s.expense);
   const b = $('#sBalance');
@@ -694,6 +701,92 @@ function renderTop(list) {
   }).join('');
 }
 
+// ================= งบประมาณ =================
+/** ข้อความเตือนงบที่ server ส่งมากับผลบันทึก (ใช้ถึง 80% / เกินงบ) */
+function showBudgetAlerts(tx) {
+  for (const a of tx?.budget_alerts || []) toast(a, { type: 'warn', ms: 8000 });
+}
+
+function budgetTileText(b) {
+  if (b.total) return `ใช้ไป ${b.total.pct}% ของงบรวม`;
+  if (!b.items.length) return 'ตั้งงบรายเดือน';
+  const over = b.items.filter((i) => i.spent > i.amount).length;
+  return over ? `เกินงบ ${over} หมวด` : `ตั้งงบไว้ ${b.items.length} หมวด`;
+}
+
+/** แถบความคืบหน้าของงบ (งบรวมก่อน แล้วหมวดที่ใช้ไปมาก % ก่อน) สถานะบอกด้วยข้อความ+ไอคอน ไม่ใช่สีอย่างเดียว */
+function budgetBars(b) {
+  const row = (name, s, cls = '') => {
+    const state = s.spent > s.amount ? 'over' : s.pct >= 80 ? 'warn' : '';
+    const stateText = state === 'over' ? `🔴 เกิน ${fmt(-s.left)} บาท` : state === 'warn' ? `⚠️ เหลือ ${fmt(s.left)} บาท` : `เหลือ ${fmt(s.left)} บาท`;
+    return `<div class="bud-row ${cls} ${state}">
+      <div class="bud-head"><span class="name">${name}</span><span class="amt">${fmt(s.spent)} / ${fmt(s.amount)}</span></div>
+      <div class="bud-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, s.pct)}"
+        aria-label="${esc(name.replace(/^\S+\s/, ''))} ใช้ไป ${s.pct}% ของงบ"><div class="bud-fill" style="width:${Math.min(100, s.pct)}%"></div></div>
+      <div class="bud-foot"><span>${s.pct}%</span><span class="state">${stateText}</span></div>
+    </div>`;
+  };
+  return [
+    b.total ? row('รายจ่ายรวม', b.total, 'total') : '',
+    ...b.items.map((i) => row(`${esc(icon(i.category))} ${esc(i.category)}`, i)),
+  ].join('');
+}
+
+const cleanMoney = (v) => String(v).replace(/[,\s฿]|บาท/g, '');
+
+function renderBudgetForm(b) {
+  const amountOf = new Map(b.items.map((i) => [i.category, i.amount]));
+  const field = (key, label, value, cls = '') => `<label class="budget-row ${cls}">
+      <span>${label}</span>
+      <input type="text" inputmode="decimal" autocomplete="off" data-budget="${esc(key)}" value="${value ? esc(value) : ''}" placeholder="ไม่ตั้ง">
+      <span class="unit">บาท</span>
+    </label>`;
+  $('#budgetRows').innerHTML = [
+    field('', 'รายจ่ายรวมทุกหมวด', b.total?.amount, 'total'),
+    ...CATS.filter((c) => c.type === 'expense').map((c) => field(c.name, `<span aria-hidden="true">${esc(c.icon)}</span> ${esc(c.name)}`, amountOf.get(c.name))),
+  ].join('');
+}
+
+async function loadBudget() {
+  const b = await api(`/api/budgets?month=${month}`);
+  $('#budgetList').innerHTML = b.total || b.items.length
+    ? budgetBars(b)
+    : emptyState('ยังไม่ได้ตั้งงบ', 'ใส่งบรายเดือนในช่องด้านล่าง เช่น อาหาร 5000 บาท แล้วกดบันทึกงบ');
+  // ฟอร์มแสดงงบที่ตั้งไว้ (เหมือนกันทุกเดือน) ไม่วาดใหม่ถ้ากำลังพิมพ์อยู่
+  if (!$('#budgetRows').contains(document.activeElement)) {
+    renderBudgetForm(b);
+    $('#budgetMsg').textContent = '';
+  }
+}
+
+$('#budgetForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const msg = $('#budgetMsg');
+  msg.textContent = '';
+  const budgets = {};
+  for (const input of document.querySelectorAll('#budgetRows [data-budget]')) {
+    const raw = cleanMoney(input.value);
+    if (raw && !(Number(raw) > 0)) {
+      msg.textContent = 'ใส่เป็นตัวเลขมากกว่า 0 หรือเว้นว่างถ้าไม่ตั้งงบ';
+      input.focus();
+      return;
+    }
+    budgets[input.dataset.budget] = raw ? Number(raw) : null;
+  }
+  const btn = $('#budgetSave');
+  btn.disabled = true;
+  try {
+    await api('/api/budgets', { method: 'PUT', body: JSON.stringify({ budgets }) });
+    toast('บันทึกงบแล้ว');
+    document.activeElement?.blur();
+    await loadBudget();
+  } catch (e) {
+    msg.textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+};
+
 // ================= บิล =================
 async function loadBills() {
   const bills = await api('/api/bills');
@@ -886,6 +979,7 @@ $('#fullForm').onsubmit = async (ev) => {
       method: 'POST',
       body: JSON.stringify({ type: full.type, amount, category, note, date: $('#nDate').value || todayStr() }),
     });
+    showBudgetAlerts(tx);
     toast(`✅ บันทึกแล้ว: ${tx.note || tx.category} ${fmt(tx.amount)} บาท (${tx.category})`, {
       action: {
         label: 'เลิกทำ',
@@ -946,6 +1040,7 @@ $('#quickForm').onsubmit = async (ev) => {
       method: 'POST',
       body: JSON.stringify({ text: $('#quickText').value, date: date !== todayStr() ? date : undefined }),
     });
+    showBudgetAlerts(tx);
     msg.className = 'msg ok';
     msg.textContent = `✅ บันทึกแล้ว: ${tx.note || tx.category} ${fmt(tx.amount)} บาท (${tx.category})${tx.date !== todayStr() ? ' · ' + dayName(tx.date) : ''}`;
     $('#quickText').value = '';
@@ -986,8 +1081,9 @@ document.addEventListener('click', async (ev) => {
         validate: (v) => (Number(v) > 0 ? '' : 'ใส่ยอดเงินมากกว่า 0'),
       });
       if (amt === null) return;
-      await api(`/api/bills/${t.dataset.pay}/pay`, { method: 'POST', body: JSON.stringify({ amount: Number(amt) }) });
+      const paid = await api(`/api/bills/${t.dataset.pay}/pay`, { method: 'POST', body: JSON.stringify({ amount: Number(amt) }) });
       toast(`จ่าย ${t.dataset.name} ${fmt(amt)} บาทแล้ว (บันทึกเป็นรายจ่ายให้ด้วย)`);
+      showBudgetAlerts(paid);
       refresh();
     } else if (t.dataset.delbill) {
       if (!await confirmBox(`ลบบิล "${t.dataset.name}"?`, 'รายการที่จ่ายไปแล้วจะยังอยู่', { ok: 'ลบบิล', danger: true })) return;
