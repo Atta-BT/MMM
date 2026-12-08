@@ -3,8 +3,15 @@
   --accent: #2f6fde; --income: #1f8a5b; --expense: #d0453f; --warn: #c98a00;
   --bar: #2f6fde; --radius: 16px;
 }
+:root { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #12161b; --card: #1b2028; --text: #e8ebef; --muted: #96a0ac; --line: #2b323c;
+  --accent: #6b9cff; --income: #4cc38a; --expense: #ff7a72; --warn: #f0b43c; --bar: #6b9cff;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --bg: #12161b; --card: #1b2028; --text: #e8ebef; --muted: #96a0ac; --line: #2b323c;
     --accent: #6b9cff; --income: #4cc38a; --expense: #ff7a72; --warn: #f0b43c; --bar: #6b9cff;
   }
@@ -145,6 +152,41 @@ dialog::backdrop { background: rgba(0, 0, 0, .4); }
 .edit-form .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .edit-form .buttons .danger { margin-right: auto; color: var(--expense); border-color: var(--expense); background: transparent; }
 .edit-form .info { color: var(--muted); font-size: 12px; margin: -4px 0 0; }
+/* ---------- แจ้งผล (toast) ---------- */
+.toasts { position: fixed; z-index: 7; left: 50%; transform: translateX(-50%);
+  bottom: calc(max(20px, calc(env(safe-area-inset-bottom) + 12px)) + 68px); /* อยู่เหนือปุ่มลอย */
+  width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px;
+  background: var(--text); color: var(--card); box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: 14px;
+  animation: toast-in .18s ease-out; transition: opacity .2s; }
+.toast span { flex: 1; min-width: 0; }
+.toast.err { background: var(--expense); color: #fff; }
+.toast button { border: none; background: transparent; color: inherit; font-weight: 700; padding: 6px 8px;
+  text-decoration: underline; text-underline-offset: 3px; flex: none; }
+.toast.out { opacity: 0; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+
+/* ---------- กำลังโหลด (skeleton) และหน้าว่าง ---------- */
+.skel { display: grid; grid-template-columns: 28px 1fr 64px; gap: 10px; align-items: center; padding: 10px 0; }
+.skel span { height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--line) 25%, var(--bg) 50%, var(--line) 75%);
+  background-size: 200% 100%; animation: shimmer 1.2s infinite linear; }
+.skel span:first-child { height: 24px; border-radius: 8px; }
+.skel span:nth-child(2) { width: 70%; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.empty .small { margin-top: 4px; }
+.empty a.btn, .empty button { margin-top: 12px; }
+a.btn { display: inline-block; padding: 8px 16px; border-radius: 10px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .toast, .skel span { animation: none; } }
+
+/* ---------- กล่องถาม (แทน confirm / prompt) ---------- */
+.ask-msg { margin: 0; white-space: pre-line; }
+button.danger-fill { background: var(--expense); border-color: var(--expense); color: #fff; font-weight: 600; }
+
+/* ---------- ปุ่มเลือกแบบกลุ่ม (ธีม) ---------- */
+.seg { display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; }
+.seg button { border: none; background: transparent; border-radius: 9px; padding: 6px 12px; }
+.seg button[aria-checked="true"] { background: var(--accent); color: #fff; font-weight: 600; }
+
 /* ---------- ปุ่มลอย + ---------- */
 .fab { position: fixed; z-index: 6; right: max(20px, env(safe-area-inset-right));
   bottom: max(20px, calc(env(safe-area-inset-bottom) + 12px));

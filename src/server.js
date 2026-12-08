@@ -194,6 +194,18 @@ async function sendStatic(req, res, { file, type }) {
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
+// ---------- รายการที่เพิ่งลบ (สำหรับปุ่ม "เลิกทำ") เก็บในหน่วยความจำ รีสตาร์ตแล้วหาย ----------
+const UNDO_MS = 2 * 60 * 1000;
+const UNDO_MAX = 500;
+const deleted = new Map(); // "userId:txId" → { row, until }
+
+function keepDeleted(row) {
+  const t = Date.now();
+  for (const [k, v] of deleted) if (v.until < t) deleted.delete(k);
+  while (deleted.size >= UNDO_MAX) deleted.delete(deleted.keys().next().value); // ทิ้งอันเก่าสุด
+  deleted.set(`${row.user_id}:${row.id}`, { row, until: t + UNDO_MS });
+}
+
 function redirect(res, location) {
   res.writeHead(302, { Location: location, 'Cache-Control': 'no-store' });
   res.end();
@@ -518,7 +530,22 @@ async function route(req, res) {
 
   let m = p.match(/^\/api\/transactions\/(\d+)$/);
   if (m && method === 'DELETE') {
-    return repo.deleteTx(uid, Number(m[1])) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'ไม่พบรายการ' });
+    const row = repo.getTx(uid, Number(m[1]));
+    if (!row || !repo.deleteTx(uid, row.id)) return send(res, 404, { error: 'ไม่พบรายการ' });
+    keepDeleted(row);
+    return send(res, 200, { ok: true, undo_seconds: UNDO_MS / 1000 });
+  }
+
+  // เลิกทำการลบ (หน้าเว็บให้กดได้ 5 วินาที ฝั่ง server เผื่อไว้ 2 นาที)
+  const rm = p.match(/^\/api\/transactions\/(\d+)\/restore$/);
+  if (rm && method === 'POST') {
+    const key = `${uid}:${rm[1]}`;
+    const kept = deleted.get(key);
+    if (!kept || kept.until < Date.now()) return send(res, 404, { error: 'เลิกทำไม่ได้แล้ว รายการนี้ถูกลบไปนานเกินไป' });
+    const tx = repo.restoreTx(uid, kept.row);
+    deleted.delete(key);
+    if (!tx) return send(res, 409, { error: 'กู้คืนรายการไม่ได้' });
+    return send(res, 201, tx);
   }
 
   // แก้รายการ: ส่งมาเฉพาะช่องที่จะเปลี่ยนก็ได้ (PATCH และ PUT ทำงานเหมือนกัน)

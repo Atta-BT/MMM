@@ -23,6 +23,140 @@ async function api(path, opts = {}) {
   return data;
 }
 
+// ================= ส่วนประกอบ: แจ้งผล / กล่องถาม / กำลังโหลด / หน้าว่าง / ธีม =================
+/** แจ้งผลมุมล่าง หายเอง action = { label, run } เช่น ปุ่ม "เลิกทำ" */
+function toast(text, { type = 'ok', action = null, ms } = {}) {
+  const box = $('#toasts');
+  while (box.children.length >= 3) box.firstElementChild.remove();
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  el.setAttribute('role', type === 'err' ? 'alert' : 'status');
+  const span = document.createElement('span');
+  span.textContent = text;
+  el.append(span);
+  let timer;
+  const close = () => {
+    clearTimeout(timer);
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 200);
+  };
+  if (action) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = action.label;
+    btn.onclick = async () => {
+      close();
+      try { await action.run(); } catch (e) { toast(e.message, { type: 'err' }); }
+    };
+    el.append(btn);
+  }
+  span.onclick = close; // แตะข้อความเพื่อปิด
+  box.append(el);
+  timer = setTimeout(close, ms ?? (action ? 5000 : type === 'err' ? 6000 : 3000));
+}
+
+const showError = (e) => toast(e.message || String(e), { type: 'err' });
+
+/**
+ * กล่องถาม คืน Promise: ตกลง → true (หรือค่าที่พิมพ์ ถ้ามี input) / ยกเลิก → null
+ * input = { label, value, type, inputmode, min, step, maxlength, readonly }
+ * validate(value) คืนข้อความผิด หรือ '' ถ้าใช้ได้
+ */
+let askState = null;
+function ask({ title, message = '', input = null, ok = 'ตกลง', cancel = 'ยกเลิก', danger = false, validate = null }) {
+  if (askState) askState.resolve(null); // มีกล่องเก่าค้าง ถือว่ายกเลิก
+  $('#askTitle').textContent = title;
+  $('#askMsg').textContent = message;
+  $('#askMsg').hidden = !message;
+  $('#askErr').textContent = '';
+  $('#askField').hidden = !input;
+  const inp = $('#askInput');
+  if (input) {
+    $('#askLabel').textContent = input.label || '';
+    inp.type = input.type || 'text';
+    inp.value = input.value ?? '';
+    inp.readOnly = !!input.readonly;
+    for (const a of ['inputmode', 'min', 'step', 'maxlength']) {
+      if (input[a] !== undefined) inp.setAttribute(a, input[a]);
+      else inp.removeAttribute(a);
+    }
+  }
+  $('#askOk').textContent = ok;
+  $('#askOk').className = danger ? 'danger-fill' : 'primary';
+  $('#askCancel').textContent = cancel || '';
+  $('#askCancel').hidden = !cancel;
+  return new Promise((resolve) => {
+    askState = { resolve, input, validate };
+    $('#askDlg').showModal();
+    if (input) { inp.focus(); inp.select(); }
+    else (danger && cancel ? $('#askCancel') : $('#askOk')).focus(); // ลบ/ยกเลิก: ปุ่มที่โฟกัสก่อนคือ "ยกเลิก" กด Enter พลาดก็ไม่เสียหาย
+  });
+}
+
+function finishAsk(value) {
+  const st = askState;
+  askState = null;
+  $('#askDlg').close();
+  st?.resolve(value);
+}
+
+$('#askForm').onsubmit = (ev) => {
+  ev.preventDefault();
+  if (!askState) return;
+  const value = askState.input ? $('#askInput').value : true;
+  const err = askState.validate?.(value);
+  if (err) {
+    $('#askErr').textContent = err;
+    $('#askInput').focus();
+    return;
+  }
+  finishAsk(value);
+};
+$('#askCancel').onclick = () => finishAsk(null);
+$('#askDlg').addEventListener('cancel', (ev) => { ev.preventDefault(); finishAsk(null); }); // ปุ่ม Esc / ย้อนกลับ
+// กล่องถูกปิดทางอื่น (เช่น เบราว์เซอร์ปิดให้เมื่อกด Esc ซ้ำ) ถือว่ายกเลิก
+$('#askDlg').addEventListener('close', () => { if (askState) finishAsk(null); });
+
+const confirmBox = (title, message, { ok = 'ตกลง', danger = false } = {}) =>
+  ask({ title, message, ok, danger }).then(Boolean);
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('คัดลอกแล้ว');
+  } catch {
+    toast('คัดลอกอัตโนมัติไม่ได้ กดค้างที่ข้อความเพื่อคัดลอกเองครับ', { type: 'err' });
+  }
+}
+
+/** แถวสีเทาระหว่างรอข้อมูล */
+const skeleton = (n = 4) =>
+  `<div aria-busy="true" aria-label="กำลังโหลด">${'<div class="skel"><span></span><span></span><span></span></div>'.repeat(n)}</div>`;
+
+/** หน้าว่างที่บอกว่าทำอะไรต่อได้ (text/hint/action เป็น HTML ที่เขียนในโค้ด ไม่ใช่ข้อมูลผู้ใช้) */
+const emptyState = (text, hint = '', action = '') =>
+  `<div class="empty"><div>${text}</div>${hint ? `<div class="small">${hint}</div>` : ''}${action}</div>`;
+const ADD_BUTTON = '<a class="btn" href="#add" data-nav>➕ จดรายการ</a>';
+
+// ธีม: system (ตามเครื่อง) / light / dark จำไว้ใน localStorage (theme.js ใช้ตอนเปิดหน้า)
+function currentTheme() {
+  try { return localStorage.getItem('theme') || 'system'; } catch { return 'system'; }
+}
+function setTheme(t) {
+  if (!['system', 'light', 'dark'].includes(t)) t = 'system';
+  try {
+    if (t === 'system') localStorage.removeItem('theme');
+    else localStorage.setItem('theme', t);
+  } catch {}
+  if (t === 'system') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+  renderTheme();
+}
+function renderTheme() {
+  const t = currentTheme();
+  document.querySelectorAll('[data-theme-set]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.themeSet === t)));
+}
+
 function monthName(mo) {
   const [y, m] = mo.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('th-TH', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -36,12 +170,12 @@ function dayName(date) {
 // ================= หน้า (เปลี่ยนด้วย #hash เพื่อให้ปุ่มย้อนกลับของมือถือใช้ได้) =================
 const VIEWS = {
   home:    { title: '💰 เงินของฉัน', load: loadHome },
-  add:     { title: '➕ จดรายการ', load: loadToday },
-  tx:      { title: '📋 รายการ', load: loadTx, month: true },
-  summary: { title: '📊 สรุป', load: loadSummary, month: true },
-  bills:   { title: '🧾 บิลรายเดือน', load: loadBills },
+  add:     { title: '➕ จดรายการ', load: loadToday, skel: '#todayList' },
+  tx:      { title: '📋 รายการ', load: loadTx, month: true, skel: '#txList' },
+  summary: { title: '📊 สรุป', load: loadSummary, month: true, skel: '#cats' },
+  bills:   { title: '🧾 บิลรายเดือน', load: loadBills, skel: '#bills' },
   account: { title: '👤 บัญชีของฉัน', load: async () => renderAccount() },
-  users:   { title: '👥 จัดการผู้ใช้', load: loadUsers, admin: true },
+  users:   { title: '👥 จัดการผู้ใช้', load: loadUsers, admin: true, skel: '#users' },
 };
 let current = 'home';
 const NO_FAB = ['add', 'account', 'users']; // หน้าที่ไม่แสดงปุ่มลอย +
@@ -58,6 +192,7 @@ function route() {
   $('#monthNav').hidden = !VIEWS[v].month;
   $('#loadMsg').hidden = true;
   window.scrollTo(0, 0);
+  if (VIEWS[v].skel) $(VIEWS[v].skel).innerHTML = skeleton(); // ไม่โชว์ข้อมูลเก่าระหว่างโหลด
   refresh();
   if (v === 'add') setTimeout(() => $('#quickText').focus(), 50);
 }
@@ -69,6 +204,8 @@ async function refresh() {
   } catch (e) {
     $('#loadMsg').hidden = false;
     $('#loadMsg').textContent = 'โหลดข้อมูลไม่สำเร็จ: ' + e.message;
+    const sk = VIEWS[current].skel && $(VIEWS[current].skel);
+    if (sk?.querySelector('.skel')) sk.innerHTML = '';
   }
 }
 
@@ -80,17 +217,16 @@ function goHome() {
 
 window.addEventListener('hashchange', route);
 $('#back').onclick = goHome;
-// ปุ่มลอย + : กดย้อนกลับแล้วกลับมาหน้าเดิม (เช่น หน้ารายการ)
-$('#fab').addEventListener('click', (ev) => {
+// การ์ดเมนู ปุ่มลอย + และลิงก์ในหน้า (data-nav): กด ‹ หรือย้อนกลับแล้วกลับมาหน้าเดิม
+document.addEventListener('click', (ev) => {
+  const a = ev.target.closest('a.tile, a.fab, a[data-nav]');
+  if (!a || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
   ev.preventDefault();
-  history.pushState({ fromHome: true }, '', '#add');
+  const href = a.getAttribute('href');
+  if (location.hash === href) return;
+  history.pushState({ fromHome: true }, '', href);
   route();
 });
-document.querySelectorAll('.tile').forEach((a) => a.addEventListener('click', (ev) => {
-  ev.preventDefault();
-  history.pushState({ fromHome: true }, '', a.getAttribute('href'));
-  route();
-}));
 
 function shiftMonth(delta) {
   const [y, m] = month.split('-').map(Number);
@@ -158,7 +294,9 @@ async function loadToday() {
   const today = todayStr();
   const txs = (await api(`/api/transactions?month=${today.slice(0, 7)}`)).filter((t) => t.date === today);
   $('#todayTotal').textContent = txs.length ? `จ่ายไป ${fmt(sumExpense(txs))} บาท` : '';
-  $('#todayList').innerHTML = txs.length ? txs.map(txRow).join('') : '<div class="empty">วันนี้ยังไม่มีรายการ</div>';
+  $('#todayList').innerHTML = txs.length
+    ? txs.map(txRow).join('')
+    : emptyState('วันนี้ยังไม่มีรายการ', 'พิมพ์ในช่องด้านบน เช่น <b>ข้าว 60</b> แล้วกดบันทึก');
 }
 
 // ---------- ค้นหาและกรอง ----------
@@ -212,7 +350,9 @@ function renderTx() {
 
   const el = $('#txList');
   if (!items.length) {
-    el.innerHTML = `<div class="empty">${filtersActive() ? 'ไม่พบรายการที่ตรงกับตัวกรอง' : 'ยังไม่มีรายการในเดือนนี้'}</div>`;
+    el.innerHTML = filtersActive()
+      ? emptyState('ไม่พบรายการที่ตรงกับตัวกรอง', 'ลองคำค้นอื่น หรือเลือกช่วงวันที่ให้กว้างขึ้น', '<button type="button" data-clearfilters>ล้างตัวกรอง</button>')
+      : emptyState(`ยังไม่มีรายการใน${monthName(month)}`, 'จดได้ทั้งที่หน้านี้และพิมพ์ในแชต LINE', ADD_BUTTON);
     return;
   }
   const groups = {};
@@ -259,7 +399,7 @@ $('#fClear').onclick = () => {
 $('#txMore').onclick = async () => {
   const btn = $('#txMore');
   btn.disabled = true;
-  try { await loadTx(true); } catch (e) { alert('โหลดไม่สำเร็จ: ' + e.message); } finally { btn.disabled = false; }
+  try { await loadTx(true); } catch (e) { toast('โหลดไม่สำเร็จ: ' + e.message, { type: 'err' }); } finally { btn.disabled = false; }
 };
 
 // ================= สรุป =================
@@ -272,7 +412,9 @@ async function loadSummary() {
   b.className = 'value ' + (s.balance >= 0 ? 'income' : 'expense');
 
   const cats = $('#cats');
-  if (!s.byCategory.length) { cats.innerHTML = '<div class="empty">ยังไม่มีรายจ่าย</div>'; }
+  if (!s.byCategory.length) {
+    cats.innerHTML = emptyState(`ยังไม่มีรายจ่ายใน${monthName(month)}`, '', month === thisMonth() ? ADD_BUTTON : '');
+  }
   else {
     const max = s.byCategory[0].total;
     cats.innerHTML = s.byCategory.map((c) => `
@@ -308,7 +450,10 @@ async function loadSummary() {
 async function loadBills() {
   const bills = await api('/api/bills');
   const el = $('#bills');
-  if (!bills.length) { el.innerHTML = '<div class="empty">ยังไม่มีบิล เพิ่มด้านล่างได้เลย</div>'; return; }
+  if (!bills.length) {
+    el.innerHTML = emptyState('ยังไม่มีบิล', 'เพิ่มบิลที่จ่ายทุกเดือนในช่องด้านล่าง เช่น ค่าเน็ต 599 บาท วันที่ 5 แล้วระบบจะเตือนใน LINE ก่อนครบกำหนด');
+    return;
+  }
   el.innerHTML = bills.map((b) => {
     let badge;
     if (b.paid) badge = '<span class="badge paid">จ่ายแล้ว</span>';
@@ -319,8 +464,8 @@ async function loadBills() {
     return `<div class="bill">
       <div><b>${esc(b.name)}</b> <span class="small muted">· ${fmt(b.amount)} บาท</span></div>
       ${badge}
-      ${b.paid ? '<span></span>' : `<button data-pay="${b.id}" data-amount="${b.amount}">💸 จ่าย</button>`}
-      <button class="ghost" data-delbill="${b.id}" title="ลบบิล" aria-label="ลบบิล">✕</button>
+      ${b.paid ? '<span></span>' : `<button data-pay="${b.id}" data-amount="${b.amount}" data-name="${esc(b.name)}">💸 จ่าย</button>`}
+      <button class="ghost" data-delbill="${b.id}" data-name="${esc(b.name)}" title="ลบบิล" aria-label="ลบบิล">✕</button>
     </div>`;
   }).join('');
 }
@@ -357,13 +502,14 @@ $('#quickForm').onsubmit = async (ev) => {
 $('#billForm').onsubmit = async (ev) => {
   ev.preventDefault();
   try {
-    await api('/api/bills', {
+    const bill = await api('/api/bills', {
       method: 'POST',
       body: JSON.stringify({ name: $('#billName').value, amount: Number($('#billAmount').value), due_day: Number($('#billDay').value) }),
     });
     ev.target.reset();
+    toast(`เพิ่มบิล "${bill.name || 'ใหม่'}" แล้ว`);
     refresh();
-  } catch (e) { alert(e.message); }
+  } catch (e) { showError(e); }
 };
 
 // ================= ปุ่มในรายการ =================
@@ -374,43 +520,76 @@ document.addEventListener('click', async (ev) => {
     if (t.dataset.edit) {
       openEdit(txById.get(t.dataset.edit));
     } else if (t.dataset.pay) {
-      const amt = prompt('ยอดที่จ่ายจริง (บาท)', t.dataset.amount);
+      const amt = await ask({
+        title: `💸 จ่าย ${t.dataset.name}`,
+        input: { label: 'ยอดที่จ่ายจริง (บาท)', type: 'number', value: t.dataset.amount, inputmode: 'decimal', min: '0.01', step: '0.01' },
+        ok: 'บันทึกว่าจ่ายแล้ว',
+        validate: (v) => (Number(v) > 0 ? '' : 'ใส่ยอดเงินมากกว่า 0'),
+      });
       if (amt === null) return;
       await api(`/api/bills/${t.dataset.pay}/pay`, { method: 'POST', body: JSON.stringify({ amount: Number(amt) }) });
+      toast(`จ่าย ${t.dataset.name} ${fmt(amt)} บาทแล้ว (บันทึกเป็นรายจ่ายให้ด้วย)`);
       refresh();
     } else if (t.dataset.delbill) {
-      if (!confirm('ลบบิลนี้? (รายการที่จ่ายไปแล้วจะยังอยู่)')) return;
+      if (!await confirmBox(`ลบบิล "${t.dataset.name}"?`, 'รายการที่จ่ายไปแล้วจะยังอยู่', { ok: 'ลบบิล', danger: true })) return;
       await api(`/api/bills/${t.dataset.delbill}`, { method: 'DELETE' });
+      toast('ลบบิลแล้ว');
       refresh();
     } else if ('unlinkme' in t.dataset) {
-      if (!confirm('ยกเลิกการเชื่อม LINE? (จดผ่าน LINE ไม่ได้จนกว่าจะเชื่อมใหม่)')) return;
+      if (!await confirmBox('ยกเลิกการเชื่อม LINE?', 'จดผ่าน LINE ไม่ได้จนกว่าจะเชื่อมใหม่', { ok: 'ยกเลิกการเชื่อม', danger: true })) return;
       me = await api('/api/me/line', { method: 'DELETE' });
       renderAccount();
+      toast('ยกเลิกการเชื่อม LINE แล้ว');
     } else if (t.dataset.renameuser) {
-      const name = prompt('ชื่อที่แสดงใหม่', t.dataset.name);
-      if (name === null || !name.trim()) return;
+      const name = await ask({
+        title: 'เปลี่ยนชื่อที่แสดง',
+        input: { label: 'ชื่อใหม่', value: t.dataset.name, maxlength: '50' },
+        ok: 'บันทึก',
+        validate: (v) => (v.trim() ? '' : 'ใส่ชื่อก่อนครับ'),
+      });
+      if (name === null) return;
       await api(`/api/users/${t.dataset.renameuser}`, { method: 'PATCH', body: JSON.stringify({ name }) });
       if (Number(t.dataset.renameuser) === me.id) { me = await api('/api/me'); renderAccount(); }
+      toast('เปลี่ยนชื่อแล้ว');
       loadUsers();
     } else if (t.dataset.resetpw) {
-      const pw = prompt('ตั้งรหัสผ่านใหม่ให้ผู้ใช้นี้ (8 ตัวขึ้นไป)', randomPassword());
+      const pw = await ask({
+        title: `ตั้งรหัสผ่านใหม่ให้ ${t.dataset.name}`,
+        input: { label: 'รหัสผ่านใหม่ (8 ตัวขึ้นไป) สุ่มไว้ให้แล้ว แก้ได้', value: randomPassword(), maxlength: '200' },
+        ok: 'ตั้งรหัสนี้',
+        validate: (v) => (v.length >= 8 ? '' : 'รหัสผ่านต้องยาว 8 ตัวขึ้นไป'),
+      });
       if (pw === null) return;
       await api(`/api/users/${t.dataset.resetpw}/password`, { method: 'POST', body: JSON.stringify({ password: pw }) });
-      alert('เปลี่ยนรหัสผ่านแล้ว: ' + pw + '\nทุกเครื่องที่ผู้ใช้นี้ล็อกอินไว้จะต้องเข้าสู่ระบบใหม่');
+      const copy = await ask({
+        title: '🔑 ตั้งรหัสผ่านใหม่แล้ว',
+        message: 'ส่งรหัสนี้ให้เจ้าของบัญชี ทุกเครื่องที่เขาล็อกอินไว้ต้องเข้าสู่ระบบใหม่',
+        input: { label: 'รหัสผ่านใหม่', value: pw, readonly: true },
+        ok: 'คัดลอก',
+        cancel: 'ปิด',
+      });
+      if (copy !== null) copyText(pw);
     } else if (t.dataset.newcode) {
       await api(`/api/users/${t.dataset.newcode}/link-code`, { method: 'POST' });
+      toast('เปลี่ยนรหัสเชื่อมแล้ว');
       loadUsers();
     } else if (t.dataset.unlink) {
-      if (!confirm('ยกเลิกการเชื่อม LINE ของผู้ใช้นี้?')) return;
+      if (!await confirmBox(`ยกเลิกการเชื่อม LINE ของ ${t.dataset.name}?`, 'จะจดผ่าน LINE ไม่ได้จนกว่าจะเชื่อมใหม่', { ok: 'ยกเลิกการเชื่อม', danger: true })) return;
       await api(`/api/users/${t.dataset.unlink}/line`, { method: 'DELETE' });
       if (Number(t.dataset.unlink) === me.id) me = await api('/api/me');
+      toast('ยกเลิกการเชื่อม LINE แล้ว');
       loadUsers();
     } else if (t.dataset.deluser) {
-      if (!confirm(`ลบผู้ใช้ "${t.dataset.name}"?\n\nรายการและบิลทั้งหมดของเขาจะถูกลบด้วย และกู้คืนไม่ได้`)) return;
+      if (!await confirmBox(`ลบผู้ใช้ "${t.dataset.name}"?`, 'รายการและบิลทั้งหมดของเขาจะถูกลบด้วย และกู้คืนไม่ได้', { ok: 'ลบผู้ใช้', danger: true })) return;
       await api(`/api/users/${t.dataset.deluser}`, { method: 'DELETE' });
+      toast('ลบผู้ใช้แล้ว');
       loadUsers();
+    } else if ('clearfilters' in t.dataset) {
+      $('#fClear').click();
+    } else if (t.dataset.themeSet) {
+      setTheme(t.dataset.themeSet);
     }
-  } catch (e) { alert(e.message); }
+  } catch (e) { showError(e); }
 });
 
 // ================= แก้ไขรายการ =================
@@ -455,14 +634,23 @@ function editInfo(tx) {
 }
 
 $('#editDelete').onclick = async () => {
-  const name = editing.note || editing.category;
-  if (!confirm(`ลบ "${name}" ${fmt(editing.amount)} บาท?
-
-ลบแล้วกู้คืนไม่ได้`)) return;
+  const tx = editing;
+  const name = tx.note || tx.category;
+  if (!await confirmBox(`ลบ "${name}" ${fmt(tx.amount)} บาท?`, 'ลบแล้วกด "เลิกทำ" ได้ภายใน 5 วินาที', { ok: 'ลบ', danger: true })) return;
   try {
-    await api(`/api/transactions/${editing.id}`, { method: 'DELETE' });
+    await api(`/api/transactions/${tx.id}`, { method: 'DELETE' });
     $('#editDlg').close();
     refresh();
+    toast(`ลบ "${name}" แล้ว`, {
+      action: {
+        label: 'เลิกทำ',
+        run: async () => {
+          await api(`/api/transactions/${tx.id}/restore`, { method: 'POST' });
+          toast(`กู้คืน "${name}" แล้ว`);
+          refresh();
+        },
+      },
+    });
   } catch (e) {
     $('#editMsg').textContent = e.message;
   }
@@ -491,6 +679,7 @@ $('#editForm').onsubmit = async (ev) => {
     });
     $('#editDlg').close();
     if (VIEWS[current].month) month = tx.date.slice(0, 7);
+    toast('บันทึกการแก้ไขแล้ว');
     refresh();
     loadCategories().catch(() => {});
   } catch (e) {
@@ -512,6 +701,7 @@ function renderAccount() {
   $('#meName').value = me.name;
   renderSettings();
   renderSessions();
+  renderTheme();
   $('#lineStatus').innerHTML = me.line_linked
     ? `✅ เชื่อม LINE แล้ว <button class="ghost" data-unlinkme>ยกเลิกการเชื่อม</button>`
     : `ยังไม่ได้เชื่อม LINE: เพิ่มเพื่อนบอทใน LINE แล้วพิมพ์ <code>เชื่อม ${esc(me.link_code)}</code>`;
@@ -529,7 +719,7 @@ $('#logoutBtn').onclick = async () => {
   location.replace('/login');
 };
 $('#logoutAllBtn').onclick = async () => {
-  if (!confirm('ออกจากระบบทุกเครื่อง รวมเครื่องนี้ด้วย?\nทุกเครื่องต้องเข้าสู่ระบบใหม่')) return;
+  if (!await confirmBox('ออกจากระบบทุกเครื่อง?', 'รวมเครื่องนี้ด้วย ทุกเครื่องต้องเข้าสู่ระบบใหม่', { ok: 'ออกจากระบบทุกเครื่อง', danger: true })) return;
   try { await api('/api/logout-all', { method: 'POST' }); } catch {}
   location.replace('/login');
 };
@@ -608,8 +798,8 @@ async function loadUsers() {
       </div>
       <div class="actions">
         <button data-renameuser="${u.id}" data-name="${esc(u.name)}">เปลี่ยนชื่อ</button>
-        <button data-resetpw="${u.id}">ตั้งรหัสใหม่</button>
-        ${u.line_linked ? `<button data-unlink="${u.id}">ยกเลิก LINE</button>` : `<button data-newcode="${u.id}">เปลี่ยนรหัสเชื่อม</button>`}
+        <button data-resetpw="${u.id}" data-name="${esc(u.name)}">ตั้งรหัสใหม่</button>
+        ${u.line_linked ? `<button data-unlink="${u.id}" data-name="${esc(u.name)}">ยกเลิก LINE</button>` : `<button data-newcode="${u.id}">เปลี่ยนรหัสเชื่อม</button>`}
         ${u.id !== me.id ? `<button class="ghost" data-deluser="${u.id}" data-name="${esc(u.name)}" title="ลบผู้ใช้">✕</button>` : ''}
       </div>
     </div>`).join('');
@@ -659,7 +849,7 @@ $('#userForm').onsubmit = async (ev) => {
       `รหัสผ่าน: ${password}\n\n` +
       `เชื่อม LINE: เพิ่มเพื่อนบอท แล้วพิมพ์ "เชื่อม ${u.link_code}"`;
     loadUsers();
-  } catch (e) { alert(e.message); }
+  } catch (e) { showError(e); }
 };
 
 // ================= เริ่มต้น =================

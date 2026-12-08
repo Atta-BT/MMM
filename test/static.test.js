@@ -30,6 +30,7 @@ describe('ส่งไฟล์ประกอบหน้าเว็บ', () =
     ['styles.css', 'text/css; charset=utf-8'],
     ['login.js', 'text/javascript; charset=utf-8'],
     ['login.css', 'text/css; charset=utf-8'],
+    ['theme.js', 'text/javascript; charset=utf-8'],
   ]) {
     test(`${file}: ไม่ต้องล็อกอิน, Content-Type ถูก, เนื้อหาตรงไฟล์`, async () => {
       const r = await raw('/' + file);
@@ -63,8 +64,14 @@ describe('ส่งไฟล์ประกอบหน้าเว็บ', () =
       const html = fs.readFileSync(path.join(ROOT, 'public', page), 'utf8');
       assert.match(html, new RegExp(`<link rel="stylesheet" href="/${css}">`));
       assert.match(html, new RegExp(`<script src="/${js}"></script>`));
+      assert.match(html, /<script src="\/theme\.js"><\/script>\s*<link rel="stylesheet"/); // ธีมต้องมาก่อน CSS (ไม่กระพริบ)
       assert.doesNotMatch(html, /<script>|<style>/);
     }
+  });
+
+  test('หน้าเว็บไม่ใช้ alert/confirm/prompt ของเบราว์เซอร์แล้ว', () => {
+    const js = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    assert.doesNotMatch(js, /(^|[^.\w])(alert|confirm|prompt)\(/m);
   });
 
   test('หน้า HTML มี nosniff ด้วย', async () => {

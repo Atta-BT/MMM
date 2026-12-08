@@ -32,7 +32,8 @@
 | `src/time.js` | วันเวลาตามโซน `Asia/Bangkok` (`now()`, `monthLabel()`, `fmt()`) |
 | `src/log.js` | `log.info/warn/error` มีเวลาไทยนำหน้า (ใช้แทน `console.*`) |
 | `test/` | เทสต์อัตโนมัติ (`node --test`) ตัวช่วยเปิด server ทดสอบอยู่ใน `test/helpers.js` |
-| `public/index.html` + `app.js` + `styles.css` | หน้าเว็บหลัก (โครง HTML / vanilla JS / CSS) ไม่ฝัง `<script>` `<style>` ในหน้า (เตรียมทำ CSP) |
+| `public/index.html` + `app.js` + `styles.css` | หน้าเว็บหลัก (โครง HTML / vanilla JS / CSS) ไม่ฝัง `<script>` `<style>` ในหน้า (เตรียมทำ CSP) แจ้งผลใช้ `toast()` ถาม/ยืนยันใช้ `ask()` `confirmBox()` ห้ามใช้ alert/confirm/prompt |
+| `public/theme.js` | ตั้งธีมสว่าง/มืดจาก localStorage ก่อนโหลด CSS (ทุกหน้าต้องใส่ก่อน `<link rel="stylesheet">`) |
 | `public/login.html` + `login.js` + `login.css` | หน้าเข้าสู่ระบบ (session cookie `sid`, ตาราง `sessions` เก็บแค่ hash, `login_attempts` กันเดารหัส) |
 | ไฟล์ static ใน `public/` | `server.js` ส่งให้โดยไม่ต้องล็อกอิน เฉพาะนามสกุล .js .css .svg .png .ico .webmanifest (ไม่ส่ง .html ทางนี้) ใช้ ETag + `no-cache` แก้ไฟล์แล้วเบราว์เซอร์ได้ของใหม่ทันที |
 | `scripts/` | backup, reset-password |

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2f6fde">
 <title>เงินของฉัน</title>
+<script src="/theme.js"></script>
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -165,6 +166,15 @@
       <div class="msg" id="nameMsg"></div>
     </section>
     <section class="card">
+      <h2>หน้าตา</h2>
+      <div class="seg" role="radiogroup" aria-label="ธีมสี">
+        <button type="button" role="radio" data-theme-set="system">🖥️ ตามเครื่อง</button>
+        <button type="button" role="radio" data-theme-set="light">☀️ สว่าง</button>
+        <button type="button" role="radio" data-theme-set="dark">🌙 มืด</button>
+      </div>
+      <div class="hint">จำไว้ในเครื่องนี้ ใช้กับหน้าเข้าสู่ระบบด้วย</div>
+    </section>
+    <section class="card">
       <h2>การแจ้งเตือนใน LINE</h2>
       <form id="remindForm" class="settings">
         <label class="check"><input type="checkbox" id="stEnabled"> เปิดแจ้งเตือนรายวัน</label>
@@ -253,7 +263,23 @@
     </div>
   </form>
 </dialog>
+<!-- กล่องถาม/ยืนยัน ใช้แทน confirm() และ prompt() ของเบราว์เซอร์ -->
+<dialog id="askDlg">
+  <form class="edit-form" id="askForm" novalidate>
+    <h2 id="askTitle" style="margin:0"></h2>
+    <p class="ask-msg" id="askMsg"></p>
+    <label id="askField"><span id="askLabel"></span>
+      <input id="askInput" autocomplete="off">
+    </label>
+    <div class="msg err" id="askErr"></div>
+    <div class="buttons">
+      <button type="button" id="askCancel">ยกเลิก</button>
+      <button class="primary" type="submit" id="askOk">ตกลง</button>
+    </div>
+  </form>
+</dialog>
 <datalist id="catList"></datalist>
+<div class="toasts" id="toasts" aria-live="polite"></div>
 
 <!-- ปุ่มลอย: ไปหน้าจดรายการได้จากทุกหน้า -->
 <a class="fab" id="fab" href="#add" aria-label="จดรายการ" title="จดรายการ">+</a>

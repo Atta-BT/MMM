@@ -380,6 +380,19 @@ export function deleteTx(userId, id) {
   return db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
 }
 
+/**
+ * ใส่รายการที่เพิ่งลบกลับคืน (ปุ่ม "เลิกทำ") ด้วย id และทุกช่องเดิม ลิงก์กับสลิปจึงกลับมาครบ
+ * row ต้องเป็นของ userId เอง และ id ต้องยังว่างอยู่ คืนรายการ หรือ null ถ้ากู้ไม่ได้
+ */
+export function restoreTx(userId, row) {
+  if (!row || row.user_id !== userId) return null;
+  const cols = Object.keys(row); // ชื่อคอลัมน์จากแถวในฐานข้อมูลเอง (ไม่ได้มาจากผู้ใช้)
+  const sql = `INSERT OR IGNORE INTO transactions (${cols.map((c) => `"${c}"`).join(', ')})
+     VALUES (${cols.map(() => '?').join(', ')})`;
+  const changed = db.prepare(sql).run(...cols.map((c) => row[c])).changes;
+  return changed ? getTx(userId, row.id) : null;
+}
+
 /** รายการล่าสุดตามลำดับที่จด (ใหม่สุดก่อน) */
 export function recentTx(userId, limit = 10) {
   return db.prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT ?').all(userId, limit);
