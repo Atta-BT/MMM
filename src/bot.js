@@ -9,6 +9,7 @@ import { log } from './log.js';
 import { parseRemindHour } from './config.js';
 import { RICH_MENU_TEXTS } from './richmenu.js';
 import { budgetAlerts } from './budget.js';
+import { runRecurringFor, nextDue, dayLabel, isEnded, MAX_RECURRING, MAX_TIMES } from './recurring.js';
 import { findAccount, parseTransfer, cleanAccountName, guessAccountType, ACCOUNT_TYPES, MAX_ACCOUNTS } from './accounts.js';
 
 const SECRET = process.env.LINE_CHANNEL_SECRET || '';
@@ -227,6 +228,12 @@ const HELP = `📝 วิธีจด
 • เพิ่มกระเป๋า กสิกร 5000 → เพิ่มกระเป๋า (ยอดตั้งต้น)
 • โอน 5000 กสิกร > เงินสด → ย้ายเงิน (ไม่นับเป็นรายจ่าย)
 
+🔁 รายการประจำ (จดให้เองทุกเดือน)
+• ประจำ → ดูรายการประจำ
+• เพิ่มประจำ +เงินเดือน 30000 วันที่ 25
+• เพิ่มประจำ ค่าผ่อนรถ 8500 วันที่ 1 10 งวด
+• ลบประจำ ค่าผ่อนรถ
+
 🧾 บิลรายเดือน
 • บิล → ดูบิลทั้งหมด
 • เพิ่มบิล ค่าเน็ต 599 วันที่ 5
@@ -322,7 +329,8 @@ const MONTH_CMD = /^(?:สรุป\s*)?เดือน\s*(.+)$/;
 const WEEK_CMD = /^(?:สรุป\s*)?(?:สัปดาห์|อาทิตย์|อาทิตย)\s*(?:นี้|ที่แล้ว|ก่อน)$/;
 const SEARCH_CMD = /^ค้นหา\s*(.*)$/;
 const isViewCommand = (t) => (MONTH_CMD.test(t) && !!parseMonthArg(t.match(MONTH_CMD)[1])) || WEEK_CMD.test(t) || SEARCH_CMD.test(t) ||
-  BUDGET_CMD.test(t) || WALLET_CMD.test(t) || ADD_WALLET_CMD.test(t) || (/[>→]/.test(t) && !!parseTransfer(t));
+  BUDGET_CMD.test(t) || WALLET_CMD.test(t) || ADD_WALLET_CMD.test(t) || (/[>→]/.test(t) && !!parseTransfer(t)) ||
+  RECUR_LIST.test(t) || RECUR_ADD.test(t) || RECUR_DEL.test(t);
 
 const MONTH_NAMES = [
   ['มค', 'มกราคม', 'มกรา'], ['กพ', 'กุมภาพันธ์', 'กุมภา'], ['มีค', 'มีนาคม', 'มีนา'], ['เมย', 'เมษายน', 'เมษา'],
@@ -571,6 +579,108 @@ function transferCommand(uid, t) {
     quick: [qPost('↩️ ยกเลิกการโอน', `xdel:${x.id}`, 'ยกเลิกการโอนนี้'), qText('👛 ดูกระเป๋า', 'กระเป๋า'), ...MENU.slice(0, 2)],
   };
 }
+
+// ---------------- รายการประจำอัตโนมัติ ----------------
+const RECUR_LIST = /^(?:รายการ)?ประจำ$/;
+const RECUR_ADD = /^เพิ่ม(?:รายการ)?ประจำ\s*(.*)$/;
+const RECUR_DEL = /^ลบ(?:รายการ)?ประจำ\s*(.*)$/;
+const RECUR_USAGE = `รูปแบบ: เพิ่มประจำ +เงินเดือน 30000 วันที่ 25
+หรือ เพิ่มประจำ ค่าผ่อนรถ 8500 วันที่ 1 10 งวด
+(วันที่ 31 หรือ "สิ้นเดือน" = วันสุดท้ายของเดือน · ใส่ @กระเป๋า ได้)`;
+
+/** บรรทัดของรายการประจำ: ชื่อ ยอด / ทุกวันที่ · ครั้งถัดไป · งวด · กระเป๋า */
+function recurLine(r, accounts, n = now()) {
+  const next = nextDue(r, n);
+  const status = !r.active ? (isEnded(r) ? '✅ ครบแล้ว' : '⏸️ หยุดไว้') : next ? `ถัดไป ${shortDate(next)}` : '';
+  const times = r.times ? ` · งวด ${Math.min(r.runs, r.times)}/${r.times}` : '';
+  const multi = accounts.filter((a) => !a.archived).length > 1;
+  const acc = multi && r.account_id ? accounts.find((a) => a.id === r.account_id) : null;
+  return `${icon(r.category)} ${r.note || r.category} ${r.type === 'income' ? '+' : ''}${fmt(r.amount)}\n   ${dayLabel(r.day)} · ${status}${times}${acc ? ` · ${acc.name}` : ''}`;
+}
+
+function recurringText(uid) {
+  const list = repo.listRecurring(uid);
+  if (!list.length) {
+    return `ยังไม่มีรายการประจำครับ\nระบบจะจดให้เองทุกเดือนเมื่อถึงวัน (ไม่ต้องกดจ่ายเหมือนบิล) เช่น\n• เพิ่มประจำ +เงินเดือน 30000 วันที่ 25\n• เพิ่มประจำ ค่าผ่อนรถ 8500 วันที่ 1 10 งวด`;
+  }
+  const accounts = repo.listAccounts(uid);
+  return {
+    text: `🔁 รายการประจำ (จดให้เอง)\n${list.map((r) => recurLine(r, accounts)).join('\n')}\n\nลบ: ลบประจำ ${list[0].note || list[0].category}\nหยุดชั่วคราว/แก้ไขได้ในหน้าเว็บ`,
+    quick: MENU,
+  };
+}
+
+/** เพิ่มประจำ <ข้อความแบบจดรายการ> วันที่ <1-31> [<n> งวด] */
+function addRecurringCommand(uid, rest) {
+  let s = ` ${rest} `;
+  let day = null;
+  const dm = s.match(/\s(?:ทุก\s*)?วันที่\s*(\d{1,2})(?=\s)/);
+  if (dm) {
+    day = Number(dm[1]);
+    s = s.replace(dm[0], ' ');
+  } else {
+    const end = s.match(/\s(?:ทุก\s*)?สิ้นเดือน(?=\s)/);
+    if (end) { day = 31; s = s.replace(end[0], ' '); }
+  }
+  if (day === null) return RECUR_USAGE;
+  if (day < 1 || day > 31) return 'วันที่ต้องเป็น 1–31 ครับ (31 = สิ้นเดือน)';
+  let times = null;
+  const tm = s.match(/\s(\d{1,3})\s*งวด(?=\s)/);
+  if (tm) {
+    times = Number(tm[1]);
+    s = s.replace(tm[0], ' ');
+    if (times < 1 || times > MAX_TIMES) return `จำนวนงวดต้องเป็น 1–${MAX_TIMES} ครับ`;
+  }
+  const e = parseEntry(s.trim());
+  if (!e) return RECUR_USAGE;
+  const accounts = repo.listAccounts(uid);
+  const acc = e.account ? findAccount(accounts, e.account) : null;
+  if (e.account && !acc) return unknownAccount(uid, e.account);
+  if (repo.listRecurring(uid).length >= MAX_RECURRING) return `มีรายการประจำได้ไม่เกิน ${MAX_RECURRING} รายการครับ`;
+
+  const rec = repo.addRecurring(uid, {
+    type: e.type, amount: e.amount, category: e.category, note: e.note, account_id: acc?.id ?? null,
+    day, times, start_date: now().date,
+  });
+  runRecurringFor(uid); // วันนี้ถึงกำหนดพอดี → จดให้เลย
+  const cur = repo.listRecurring(uid).find((r) => r.id === rec.id);
+  const next = nextDue(cur);
+  return {
+    text: [
+      '🔁 เพิ่มรายการประจำแล้วครับ',
+      `${icon(rec.category)} ${rec.note || rec.category} ${rec.type === 'income' ? '+' : ''}${fmt(rec.amount)} · ${rec.category}`,
+      `📅 ${dayLabel(day)}${times ? ` · ${times} งวด` : ''}`,
+      cur.last_date === now().date ? '✅ วันนี้ถึงกำหนดแล้ว จดให้แล้ว' : null,
+      next ? `ครั้งถัดไป ${shortDate(next)}` : null,
+      acc && accounts.filter((a) => !a.archived).length > 1 ? `👛 ${acc.name}` : null,
+      '',
+      'ระบบจะจดให้เองเมื่อถึงวัน ไม่ต้องกดจ่ายครับ',
+    ].filter((x) => x !== null).join('\n'),
+    quick: [qText('🔁 ดูรายการประจำ', 'ประจำ'), ...MENU],
+  };
+}
+
+/** ลบประจำ <ชื่อ> → ถามยืนยันก่อน */
+function deleteRecurringCommand(uid, name) {
+  const list = repo.listRecurring(uid);
+  if (!list.length) return 'ยังไม่มีรายการประจำครับ';
+  const q = name.trim().toLowerCase();
+  const nameOf = (r) => (r.note || r.category).toLowerCase();
+  const r = q && (list.find((x) => nameOf(x) === q) || list.find((x) => nameOf(x).includes(q)));
+  const accounts = repo.listAccounts(uid);
+  if (!r) {
+    return {
+      text: `${q ? `ไม่เจอรายการประจำชื่อ "${name.trim()}" ครับ\n` : ''}จะลบรายการไหนครับ?`,
+      quick: [...list.slice(0, 12).map((x) => qPost(`🗑️ ${x.note || x.category}`, `rdelask:${x.id}`, `ลบประจำ ${x.note || x.category}`)), CANCEL],
+    };
+  }
+  return confirmDeleteRecurring(r, accounts);
+}
+
+const confirmDeleteRecurring = (r, accounts) => ({
+  text: `ลบรายการประจำนี้ใช่ไหมครับ?\n${recurLine(r, accounts)}\n\n(รายการที่จดให้ไปแล้วยังอยู่ครบ)`,
+  quick: [qPost('🗑️ ลบเลย', `rdel:${r.id}`, 'ลบรายการประจำ'), CANCEL],
+});
 
 // ---------------- บันทึก / แก้ / ลบ รายการ ----------------
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -997,7 +1107,7 @@ function slipPostback(uid, action, id, arg) {
  * ปุ่มที่ผู้ใช้กด
  *   del:<id,id,...> · edit:<id> · ask:<id>:amount|note · cat:<id> · setcat:<id>:<หมวด>
  *   day:<id> · setday:<id>:<0|-1|-2> · acc:<id> · setacc:<id>:<กระเป๋า> · xdel:<การโอน>
- *   slip:<id>:expense|income · slipno:<id> · cancel
+ *   rdelask:<รายการประจำ> · rdel:<รายการประจำ> · slip:<id>:expense|income · slipno:<id> · cancel
  */
 export function handlePostback(user, data) {
   const uid = user.id;
@@ -1023,6 +1133,14 @@ export function handlePostback(user, data) {
   if (action === 'slip' || action === 'slipno') {
     pendingEdit.delete(uid);
     return slipPostback(uid, action, Number(idPart), arg);
+  }
+
+  if (action === 'rdelask' || action === 'rdel') {
+    const r = repo.listRecurring(uid).find((x) => x.id === Number(idPart));
+    if (!r) return 'รายการประจำนี้ถูกลบไปแล้วครับ';
+    if (action === 'rdelask') return confirmDeleteRecurring(r, repo.listAccounts(uid));
+    repo.deleteRecurring(uid, r.id);
+    return { text: `🗑️ ลบรายการประจำ "${r.note || r.category}" แล้วครับ\n(รายการที่จดให้ไปแล้วยังอยู่)`, quick: [qText('🔁 ดูรายการประจำ', 'ประจำ'), ...MENU] };
   }
 
   if (action === 'xdel') {
@@ -1172,6 +1290,11 @@ export function handleText(user, input) {
   if (m) return addWalletCommand(uid, m);
   const transfer = transferCommand(uid, t);
   if (transfer) return transfer;
+  if (RECUR_LIST.test(t)) return recurringText(uid);
+  m = t.match(RECUR_ADD);
+  if (m) return addRecurringCommand(uid, m[1]);
+  m = t.match(RECUR_DEL);
+  if (m) return deleteRecurringCommand(uid, m[1]);
 
   m = t.match(/^ลบบิล\s*(.*)$/);
   if (m) {

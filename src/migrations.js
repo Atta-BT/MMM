@@ -224,6 +224,42 @@ export const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 10,
+    name: 'รายการประจำอัตโนมัติ (recurring, recurring_runs)',
+    up(db) {
+      // recurring_runs: เดือนละครั้งต่อรายการ (PRIMARY KEY กันสร้างซ้ำ แม้ระบบปิดแล้วเปิดใหม่หรือทำงานซ้อนกัน)
+      // ผู้ใช้ลบรายการที่สร้างให้ไปแล้ว แถวใน runs ยังอยู่ → ไม่สร้างคืน
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS recurring (
+          id          INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id     INTEGER NOT NULL,
+          type        TEXT NOT NULL CHECK (type IN ('expense', 'income')),
+          amount      REAL NOT NULL CHECK (amount > 0),
+          category    TEXT NOT NULL,
+          note        TEXT NOT NULL DEFAULT '',
+          account_id  INTEGER,                      -- NULL = กระเป๋าหลัก ณ วันที่สร้างรายการ
+          day         INTEGER NOT NULL CHECK (day BETWEEN 1 AND 31), -- 31 = วันสุดท้ายของเดือน
+          times       INTEGER CHECK (times IS NULL OR times > 0),    -- จำนวนงวด (NULL = ไม่มีกำหนด)
+          start_date  TEXT NOT NULL,                -- ไม่สร้างรายการก่อนวันนี้
+          active      INTEGER NOT NULL DEFAULT 1,
+          created_at  TEXT NOT NULL,
+          updated_at  TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_recurring_user ON recurring(user_id);
+
+        CREATE TABLE IF NOT EXISTS recurring_runs (
+          recurring_id  INTEGER NOT NULL,
+          user_id       INTEGER NOT NULL,
+          month         TEXT NOT NULL,              -- YYYY-MM
+          date          TEXT NOT NULL,
+          tx_id         INTEGER,
+          created_at    TEXT NOT NULL,
+          PRIMARY KEY (recurring_id, month)
+        );
+      `);
+    },
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1).version;

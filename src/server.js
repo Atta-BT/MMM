@@ -8,8 +8,9 @@ import * as repo from './db.js';
 import { parseEntry } from './parser.js';
 import { ALL_CATEGORIES, BILL_CATEGORY, DEFAULT_ICON, publicCategories, icon as categoryIcon, EXPENSE_CATEGORIES } from './categories.js';
 import { verifySignature, handleWebhook, startReminders } from './bot.js';
-import { now, addMonths, daysInMonth } from './time.js';
+import { now, addMonths, daysInMonth, addDays } from './time.js';
 import { budgetAlerts } from './budget.js';
+import { startRecurring, runRecurringFor, recurringView, pendingRecurringExpense, MAX_TIMES, MAX_RECURRING } from './recurring.js';
 import { cleanAccountName, findAccount, guessAccountType, ACCOUNT_TYPE_KEYS, MAX_ACCOUNTS, publicAccountTypes } from './accounts.js';
 import { log } from './log.js';
 import { parseRemindHour } from './config.js';
@@ -211,7 +212,7 @@ function keepDeleted(row) {
 /**
  * รายงานของเดือน (หน้าสรุป): 12 เดือนย้อนหลัง, หมวดเทียบเดือนก่อน, 10 รายจ่ายสูงสุด,
  * เฉลี่ยต่อวันและคาดการณ์ยอดสิ้นเดือน (เฉพาะเดือนปัจจุบัน)
- * คาดการณ์ = จ่ายแล้ว + ค่าใช้จ่ายทั่วไปเฉลี่ยต่อวัน × วันที่เหลือ + บิลที่ยังไม่จ่ายเดือนนี้
+ * คาดการณ์ = จ่ายแล้ว + ค่าใช้จ่ายทั่วไปเฉลี่ยต่อวัน × วันที่เหลือ + บิลที่ยังไม่จ่ายเดือนนี้ + รายการประจำที่ยังไม่ถึงวัน
  * ค่าใช้จ่ายทั่วไปไม่รวมบิล/ค่าที่พัก (จ่ายครั้งเดียวต่อเดือน ถ้าเอามาเฉลี่ยรายวัน คาดการณ์จะสูงเกินจริงมากตอนต้นเดือน)
  */
 function buildReport(uid, month) {
@@ -247,7 +248,8 @@ function buildReport(uid, month) {
   const unpaidBills = isCurrent
     ? repo.listBills(uid).map((b) => repo.billStatus(b, n)).filter((b) => !b.paid).reduce((s, b) => s + b.amount, 0)
     : 0;
-  const forecast = isCurrent && daysPassed ? round2(expense + rate * (days - daysPassed) + unpaidBills) : null;
+  const recurringDue = isCurrent ? pendingRecurringExpense(uid, n) : 0;
+  const forecast = isCurrent && daysPassed ? round2(expense + rate * (days - daysPassed) + unpaidBills + recurringDue) : null;
   const avgPerDay = rate === null ? null : round2(rate);
 
   return {
@@ -255,7 +257,7 @@ function buildReport(uid, month) {
     monthly,
     categories,
     top: repo.topExpenses(uid, month, 10),
-    pace: { days, daysPassed, expense, fixed, avgPerDay, unpaidBills, forecast, prevExpense: before.expense },
+    pace: { days, daysPassed, expense, fixed, avgPerDay, unpaidBills, recurringDue, forecast, prevExpense: before.expense },
   };
 }
 
@@ -312,6 +314,60 @@ function parseAccount(uid, b, { id = 0, create = false } = {}) {
   }
   return { changes };
 }
+
+/**
+ * ตรวจข้อมูลรายการประจำ (สร้าง: ต้องมี type amount category day · แก้: ส่งเฉพาะช่องที่จะแก้)
+ * คืน { changes } หรือ { error }
+ */
+function parseRecurring(uid, b, { create = false, old = null } = {}) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return { error: 'ข้อมูลไม่ถูกต้อง' };
+  const c = {};
+  const has = (k) => b[k] !== undefined || (create && ['type', 'amount', 'category', 'day'].includes(k));
+  if (has('type')) {
+    if (!['expense', 'income'].includes(b.type)) return { error: 'type ต้องเป็น expense หรือ income' };
+    c.type = b.type;
+  }
+  if (has('amount')) {
+    const a = Number(b.amount);
+    if (!Number.isFinite(a) || a <= 0 || a >= 1e9) return { error: 'จำนวนเงินไม่ถูกต้อง' };
+    c.amount = a;
+  }
+  if (has('category')) {
+    const cat = String(b.category ?? '').trim();
+    if (!cat || cat.length > 50) return { error: 'ต้องระบุหมวด' };
+    c.category = cat;
+  }
+  if (b.note !== undefined) c.note = String(b.note ?? '').trim().slice(0, 200);
+  if (has('day')) {
+    const d = Number(b.day);
+    if (!Number.isInteger(d) || d < 1 || d > 31) return { error: 'วันที่ต้องเป็น 1–31 (31 = สิ้นเดือน)' };
+    c.day = d;
+  }
+  if (b.times !== undefined) {
+    const t = b.times === null || b.times === '' ? null : Number(b.times);
+    if (t !== null && (!Number.isInteger(t) || t < 1 || t > MAX_TIMES)) return { error: `จำนวนงวดต้องเป็น 1–${MAX_TIMES} (เว้นว่าง = ไม่มีกำหนด)` };
+    c.times = t;
+  }
+  if (b.start_date !== undefined) {
+    const today = now().date;
+    if (!realDate(String(b.start_date))) return { error: 'วันเริ่มไม่ถูกต้อง' };
+    if (b.start_date < addDays(today, -366) || b.start_date > addDays(today, 366)) return { error: 'วันเริ่มต้องอยู่ภายใน 1 ปีจากวันนี้' };
+    c.start_date = b.start_date;
+  }
+  if (b.account_id !== undefined) {
+    const acc = pickAccount(uid, b.account_id, { keepId: old?.account_id ?? null });
+    if (acc.error) return acc;
+    c.account_id = acc.id; // null = กระเป๋าหลัก
+  }
+  if (b.active !== undefined) {
+    if (typeof b.active !== 'boolean') return { error: 'active ต้องเป็น true หรือ false' };
+    c.active = b.active;
+  }
+  return { changes: c };
+}
+
+const recurringList = (uid) =>
+  repo.listRecurring(uid).map((r) => ({ ...recurringView(r), icon: categoryIcon(r.category) }));
 
 /** กระเป๋าทั้งหมด + ยอดรวม สำหรับหน้าเว็บ */
 function accountsView(uid) {
@@ -847,6 +903,48 @@ async function route(req, res) {
     return send(res, 200, { ok: true });
   }
 
+  // --- รายการประจำอัตโนมัติ ---
+  if (p === '/api/recurring' && method === 'GET') return send(res, 200, recurringList(uid));
+
+  if (p === '/api/recurring' && method === 'POST') {
+    if (repo.listRecurring(uid).length >= MAX_RECURRING) return send(res, 400, { error: `มีรายการประจำได้ไม่เกิน ${MAX_RECURRING} รายการ` });
+    const r = parseRecurring(uid, await readJson(req), { create: true });
+    if (r.error) return send(res, 400, { error: r.error });
+    const rec = repo.addRecurring(uid, r.changes);
+    const created = runRecurringFor(uid); // ถึงวันแล้ว (หรือเริ่มย้อนหลัง) จดให้ทันที
+    return send(res, 201, { ...recurringList(uid).find((x) => x.id === rec.id), created });
+  }
+
+  m = p.match(/^\/api\/recurring\/(\d+)$/);
+  if (m) {
+    const old = repo.listRecurring(uid).find((x) => x.id === Number(m[1]));
+    if (!old) return send(res, 404, { error: 'ไม่พบรายการประจำ' });
+    if (method === 'PATCH') {
+      const b = await readJson(req);
+      const r = parseRecurring(uid, b, { old });
+      if (r.error) return send(res, 400, { error: r.error });
+      const c = r.changes;
+      if (c.active === true && !old.active) {
+        const times = c.times !== undefined ? c.times : old.times;
+        if (times && old.runs >= times) return send(res, 400, { error: `ครบ ${times} งวดแล้ว เพิ่มจำนวนงวดก่อนถ้าจะใช้ต่อ` });
+        // เปิดใช้อีกครั้ง: ไม่จดย้อนหลังช่วงที่หยุดไว้
+        if (c.start_date === undefined) c.start_date = now().date;
+      }
+      // เพิ่มจำนวนงวดของรายการที่ครบแล้ว → ใช้ต่อ (ระบบปิดให้เองตอนครบ)
+      if (c.times !== undefined && old.times && old.runs >= old.times && (c.times === null || c.times > old.runs) && c.active === undefined) {
+        c.active = true;
+        if (c.start_date === undefined) c.start_date = now().date;
+      }
+      repo.updateRecurring(uid, old.id, c);
+      const created = runRecurringFor(uid);
+      return send(res, 200, { ...recurringList(uid).find((x) => x.id === old.id), created });
+    }
+    if (method === 'DELETE') {
+      repo.deleteRecurring(uid, old.id);
+      return send(res, 200, { ok: true });
+    }
+  }
+
   // --- bills ---
   if (p === '/api/bills' && method === 'GET') {
     const n = now();
@@ -898,6 +996,7 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, HOST, () => {
   log.info(`💰 money-bot พร้อมแล้วที่พอร์ต ${PORT} (ผู้ใช้ ${repo.listUsers().length} คน)`);
+  startRecurring();
   startReminders();
 });
 

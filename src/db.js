@@ -177,6 +177,8 @@ export function deleteUser(id) {
     db.prepare('DELETE FROM budgets WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM transfers WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM accounts WHERE user_id = ?').run(id);
+    db.prepare('DELETE FROM recurring_runs WHERE user_id = ?').run(id);
+    db.prepare('DELETE FROM recurring WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM users WHERE id = ?').run(id);
     db.exec('COMMIT');
@@ -406,7 +408,7 @@ export function restoreTx(userId, row) {
 
 /**
  * รายการที่จดบ่อย (ปุ่มลัดในหน้าจดรายการ): กลุ่มตาม ประเภท + รายละเอียด + หมวด
- * นับเฉพาะ days วันล่าสุด ต้องจดอย่างน้อย minCount ครั้ง ไม่นับบิล (มีปุ่มจ่ายของตัวเอง)
+ * นับเฉพาะ days วันล่าสุด ต้องจดอย่างน้อย minCount ครั้ง ไม่นับบิล (มีปุ่มจ่ายของตัวเอง) และรายการประจำ (ระบบจดให้)
  * amount = ยอดของครั้งล่าสุด
  */
 export function frequentTx(userId, { limit = 5, days = 90, minCount = 2 } = {}) {
@@ -416,7 +418,7 @@ export function frequentTx(userId, { limit = 5, days = 90, minCount = 2 } = {}) 
        FROM (
          SELECT type, note, category, COUNT(*) AS n, MAX(id) AS last_id
          FROM transactions
-         WHERE user_id = ? AND date >= ? AND note != '' AND source != 'bill'
+         WHERE user_id = ? AND date >= ? AND note != '' AND source NOT IN ('bill', 'recurring')
          GROUP BY type, note, category
          HAVING COUNT(*) >= ?
        ) g
@@ -479,12 +481,12 @@ export function monthlyTotals(userId, fromMonth, toMonth) {
     .all(userId, `${fromMonth}-01`, `${toMonth}-31`);
 }
 
-/** รายจ่ายประจำของเดือน (จ่ายบิล หรือหมวดบิลและที่พัก) ใช้แยกออกจากค่าใช้จ่ายรายวันในรายงาน */
+/** รายจ่ายประจำของเดือน (จ่ายบิล, รายการประจำอัตโนมัติ หรือหมวดบิลและที่พัก) ใช้แยกออกจากค่าใช้จ่ายรายวันในรายงาน */
 export function fixedExpense(userId, month, billCategory) {
   return db
     .prepare(
       `SELECT COALESCE(SUM(amount), 0) AS total FROM transactions
-       WHERE user_id = ? AND substr(date, 1, 7) = ? AND type = 'expense' AND (source = 'bill' OR category = ?)`
+       WHERE user_id = ? AND substr(date, 1, 7) = ? AND type = 'expense' AND (source IN ('bill', 'recurring') OR category = ?)`
     )
     .get(userId, month, billCategory).total;
 }
@@ -660,6 +662,90 @@ export function addTransfer(userId, { from, to, amount, note = '', date }) {
 
 export function deleteTransfer(userId, id) {
   return db.prepare('DELETE FROM transfers WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
+}
+
+// ---------- รายการประจำอัตโนมัติ (ทุกฟังก์ชันจำกัดเฉพาะข้อมูลของผู้ใช้คนนั้น) ----------
+export const RECURRING_FIELDS = ['type', 'amount', 'category', 'note', 'account_id', 'day', 'times', 'start_date', 'active'];
+
+export const getRecurring = (userId, id) =>
+  db.prepare('SELECT * FROM recurring WHERE id = ? AND user_id = ?').get(id, userId);
+
+/** รายการประจำทั้งหมดของผู้ใช้ + จำนวนครั้งที่สร้างแล้ว และเดือน/วันที่ล่าสุด */
+export function listRecurring(userId) {
+  return db
+    .prepare(
+      `SELECT r.*,
+         (SELECT COUNT(*) FROM recurring_runs x WHERE x.recurring_id = r.id AND x.user_id = r.user_id) AS runs,
+         (SELECT MAX(month) FROM recurring_runs x WHERE x.recurring_id = r.id AND x.user_id = r.user_id) AS last_month,
+         (SELECT MAX(date) FROM recurring_runs x WHERE x.recurring_id = r.id AND x.user_id = r.user_id) AS last_date
+       FROM recurring r WHERE r.user_id = ? ORDER BY r.active DESC, r.day, r.id`
+    )
+    .all(userId);
+}
+
+/** ผู้เรียกตรวจค่ามาแล้ว (server.js / bot.js) */
+export function addRecurring(userId, r) {
+  const n = now();
+  const info = db
+    .prepare(
+      `INSERT INTO recurring (user_id, type, amount, category, note, account_id, day, times, start_date, active, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+    )
+    .run(userId, r.type, round2(r.amount), r.category, r.note ?? '', r.account_id ?? null, r.day, r.times ?? null, r.start_date || n.date, n.stamp);
+  return getRecurring(userId, Number(info.lastInsertRowid));
+}
+
+/** แก้เฉพาะช่องที่ส่งมา (ผู้เรียกตรวจค่ามาแล้ว) */
+export function updateRecurring(userId, id, changes) {
+  const keys = RECURRING_FIELDS.filter((k) => changes[k] !== undefined);
+  if (keys.length) {
+    const val = (k) => (k === 'active' ? (changes[k] ? 1 : 0) : k === 'amount' ? round2(changes[k]) : changes[k]);
+    db.prepare(`UPDATE recurring SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND user_id = ?`)
+      .run(...keys.map(val), now().stamp, id, userId);
+  }
+  return getRecurring(userId, id);
+}
+
+/** ลบรายการประจำ (รายการรับจ่ายที่สร้างไปแล้วยังอยู่) */
+export function deleteRecurring(userId, id) {
+  db.prepare('DELETE FROM recurring_runs WHERE recurring_id = ? AND user_id = ?').run(id, userId);
+  return db.prepare('DELETE FROM recurring WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
+}
+
+/**
+ * สร้างรายการของเดือน month (วันที่ date) ให้รายการประจำ id ครั้งเดียว
+ * คืนรายการที่สร้าง · false = เดือนนี้สร้างไปแล้ว · null = หยุด/ครบงวด/ไม่พบ (ไม่ต้องลองเดือนถัดไป)
+ */
+export function runRecurringOnce(userId, id, month, date) {
+  db.exec('BEGIN');
+  try {
+    const r = getRecurring(userId, id);
+    const runs = r && db.prepare('SELECT COUNT(*) AS c FROM recurring_runs WHERE recurring_id = ? AND user_id = ?').get(id, userId).c;
+    if (!r || !r.active || (r.times && runs >= r.times)) {
+      db.exec('ROLLBACK');
+      return null;
+    }
+    const claimed = db
+      .prepare('INSERT OR IGNORE INTO recurring_runs (recurring_id, user_id, month, date, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(id, userId, month, date, now().stamp).changes;
+    if (!claimed) {
+      db.exec('ROLLBACK');
+      return false;
+    }
+    // กระเป๋าที่ปิดใช้/ลบไปแล้ว → กระเป๋าหลัก
+    const acc = r.account_id && getAccount(userId, r.account_id);
+    const tx = addTx(userId, {
+      type: r.type, amount: r.amount, category: r.category, note: r.note, date,
+      source: 'recurring', account_id: acc && !acc.archived ? acc.id : null,
+    });
+    db.prepare('UPDATE recurring_runs SET tx_id = ? WHERE recurring_id = ? AND month = ?').run(tx.id, id, month);
+    if (r.times && runs + 1 >= r.times) db.prepare('UPDATE recurring SET active = 0 WHERE id = ? AND user_id = ?').run(id, userId); // ครบงวด
+    db.exec('COMMIT');
+    return tx;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
 }
 
 export function rangeSummary(userId, from, to) {

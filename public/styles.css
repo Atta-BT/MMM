@@ -317,6 +317,23 @@ button.danger-fill { background: var(--expense); border-color: var(--expense); c
 .acc-pick { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
 .acc-pick select { flex: 1; min-width: 0; color: var(--text); }
 
+/* ---------- รายการประจำ ---------- */
+.recur { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 10px 0; border-bottom: 1px dashed var(--line); }
+.recur:last-child { border-bottom: none; }
+.recur .ic { font-size: 22px; text-align: center; grid-row: span 2; }
+.recur .name b { overflow-wrap: anywhere; }
+.recur .sub { color: var(--muted); font-size: 12px; }
+.recur .amt { font-weight: 600; }
+.recur .acts { grid-column: 2 / -1; display: flex; justify-content: flex-end; gap: 2px; }
+.recur.off .name, .recur.off .amt, .recur.off .ic { opacity: .55; }
+.recur-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+.recur-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); min-width: 0; }
+.recur-form label input, .recur-form label select { color: var(--text); width: 100%; min-width: 0; }
+.recur-form .wide { grid-column: 1 / -1; }
+.recur-form .hint { margin: 0; }
+.recur-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.recur-actions .primary { flex: 1; }
+
 /* ---------- งบประมาณ ---------- */
 .bud-row { margin: 12px 0; }
 .bud-row:first-child { margin-top: 0; }

@@ -217,6 +217,7 @@ const VIEWS = {
   summary: { title: '📊 สรุป', load: loadSummary, month: true, skel: '#cats' },
   budget:  { title: '🎯 งบประมาณ', load: loadBudget, month: true, skel: '#budgetList' },
   wallets: { title: '👛 กระเป๋าเงิน', load: loadWallets, skel: '#walletList' },
+  recurring: { title: '🔁 รายการประจำ', load: loadRecurring, skel: '#recurList' },
   bills:   { title: '🧾 บิลรายเดือน', load: loadBills, skel: '#bills' },
   account: { title: '👤 บัญชีของฉัน', load: async () => renderAccount() },
   users:   { title: '👥 จัดการผู้ใช้', load: loadUsers, admin: true, skel: '#users' },
@@ -284,14 +285,16 @@ $('#next').onclick = () => shiftMonth(1);
 async function loadHome() {
   const cur = thisMonth();
   const today = todayStr();
-  const [s, txs, bills, users, budget, acc] = await Promise.all([
+  const [s, txs, bills, users, budget, acc, recur] = await Promise.all([
     api(`/api/summary?month=${cur}`),
     api(`/api/transactions?month=${cur}`),
     api('/api/bills'),
     me?.is_admin ? api('/api/users') : null,
     api(`/api/budgets?month=${cur}`),
     loadAccounts(),
+    api('/api/recurring'),
   ]);
+  $('#tRecurring').textContent = recurTileText(recur);
   $('#tBudget').textContent = budgetTileText(budget);
   const nAcc = acc.accounts.filter((a) => !a.archived).length;
   $('#tWallets').textContent = nAcc > 1 ? `รวม ${money(acc.total)} บาท · ${nAcc} กระเป๋า` : `มี ${money(acc.total)} บาท`;
@@ -333,7 +336,7 @@ function txRow(t) {
   txById.set(String(t.id), t);
   return `<div class="tx" data-edit="${t.id}" role="button" tabindex="0" title="แตะเพื่อแก้ไขหรือลบ">
     <div>${icon(t.category)}</div>
-    <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${ACCOUNTS.length > 1 && accountById(t.account_id) ? ' · ' + esc(accountById(t.account_id).name) : ''}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : t.source === 'slip' ? ' · สลิป' : ''}</div></div>
+    <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${ACCOUNTS.length > 1 && accountById(t.account_id) ? ' · ' + esc(accountById(t.account_id).name) : ''}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : t.source === 'slip' ? ' · สลิป' : t.source === 'recurring' ? ' · อัตโนมัติ' : ''}</div></div>
     <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
     <span class="edit" aria-hidden="true">✎</span>
   </div>`;
@@ -499,7 +502,7 @@ function renderPace(p) {
     tiles.push({
       label: 'คาดว่าทั้งเดือนจะจ่าย',
       value: `${fmt(Math.round(p.forecast))} บาท`,
-      sub: `จ่ายแล้ว ${fmt(p.expense)}${left ? ` + อีก ${left} วัน` : ''}${p.unpaidBills ? ` + บิลที่ยังไม่จ่าย ${fmt(p.unpaidBills)}` : ''}`,
+      sub: `จ่ายแล้ว ${fmt(p.expense)}${left ? ` + อีก ${left} วัน` : ''}${p.unpaidBills ? ` + บิลที่ยังไม่จ่าย ${fmt(p.unpaidBills)}` : ''}${p.recurringDue ? ` + รายการประจำ ${fmt(p.recurringDue)}` : ''}`,
     });
   }
   // เดือนนี้ยังไม่จบ: เอายอดคาดการณ์ไปเทียบกับทั้งเดือนก่อน (เทียบยอดที่จ่ายไปแล้วจะดูน้อยเกินจริง)
@@ -514,7 +517,7 @@ function renderPace(p) {
     <div class="value ${t.cls || ''}">${t.value}</div><div class="sub">${t.sub}</div></div>`).join('');
   const hints = [];
   if (p.forecast !== null && p.daysPassed < 7) hints.push(`เพิ่งผ่านไป ${p.daysPassed} วัน ตัวเลขคาดการณ์ยังเปลี่ยนได้มาก`);
-  if (p.forecast !== null) hints.push('คาดการณ์ = ที่จ่ายแล้ว + ค่าใช้จ่ายทั่วไปเฉลี่ยต่อวัน × วันที่เหลือ + บิลที่ยังไม่จ่ายเดือนนี้');
+  if (p.forecast !== null) hints.push('คาดการณ์ = ที่จ่ายแล้ว + ค่าใช้จ่ายทั่วไปเฉลี่ยต่อวัน × วันที่เหลือ + บิลที่ยังไม่จ่ายเดือนนี้ + รายการประจำที่ยังไม่ถึงวัน');
   $('#paceHint').textContent = hints.join(' · ');
 }
 
@@ -1307,6 +1310,154 @@ $('#billForm').onsubmit = async (ev) => {
   } catch (e) { showError(e); }
 };
 
+// ================= รายการประจำอัตโนมัติ =================
+let recurById = new Map();
+let recurEditing = null;
+const recurDayLabel = (day) => (day >= 31 ? 'ทุกสิ้นเดือน' : `ทุกวันที่ ${day}`);
+const recurName = (r) => r.note || r.category;
+
+function recurTileText(list) {
+  const on = list.filter((r) => r.active);
+  if (!list.length) return 'เงินเดือน ค่าผ่อน จดให้เอง';
+  if (!on.length) return `หยุดไว้ทั้งหมด ${list.length} รายการ`;
+  const next = on.map((r) => r.next_date).filter(Boolean).sort()[0];
+  return `${on.length} รายการ${next ? ` · ถัดไป ${dayName(next)}` : ''}`;
+}
+
+function recurRow(r) {
+  const status = r.active && r.next_date ? `ถัดไป ${dayName(r.next_date)}` : ''; // หยุด/ครบแล้ว มีป้ายข้างชื่ออยู่แล้ว
+  const acc = multiAccounts() && r.account_id && accountById(r.account_id);
+  const sub = [recurDayLabel(r.day), status, r.times ? `งวด ${Math.min(r.runs, r.times)}/${r.times}` : '', acc ? acc.name : '']
+    .filter(Boolean).map(esc).join(' · ');
+  const name = esc(recurName(r));
+  const toggle = r.ended
+    ? ''
+    : `<button class="ghost" data-ractive="${r.active ? 'off' : 'on'}" data-id="${r.id}" aria-label="${r.active ? 'หยุด' : 'ใช้ต่อ'} ${name}" title="${r.active ? 'หยุดชั่วคราว' : 'ใช้ต่อ'}">${r.active ? '⏸' : '▶'}</button>`;
+  return `<div class="recur${r.active ? '' : ' off'}">
+    <span class="ic" aria-hidden="true">${esc(r.icon || icon(r.category))}</span>
+    <div class="main"><div class="name"><b>${name}</b>${r.active ? '' : ` <span class="badge">${r.ended ? 'ครบแล้ว' : 'หยุดไว้'}</span>`}</div><div class="sub">${sub}</div></div>
+    <div class="amt ${r.type}">${r.type === 'income' ? '+' : '-'}${fmt(r.amount)}</div>
+    <div class="acts">
+      <button class="ghost edit" data-redit="${r.id}" aria-label="แก้ไข ${name}" title="แก้ไข">✎</button>
+      ${toggle}
+      <button class="ghost" data-rdel="${r.id}" data-name="${name}" aria-label="ลบ ${name}" title="ลบ">✕</button>
+    </div>
+  </div>`;
+}
+
+async function loadRecurring() {
+  const [list] = await Promise.all([api('/api/recurring'), loadAccounts()]);
+  recurById = new Map(list.map((r) => [r.id, r]));
+  $('#recurList').innerHTML = list.length
+    ? list.map(recurRow).join('')
+    : emptyState('ยังไม่มีรายการประจำ', 'เช่น เงินเดือนเข้าทุกวันที่ 25 หรือค่าผ่อนตัดทุกวันที่ 1 ตั้งไว้ครั้งเดียว ระบบจดให้ทุกเดือน');
+  if (!$('#rDay').options.length) {
+    $('#rDay').innerHTML = Array.from({ length: 30 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('') +
+      '<option value="31">สิ้นเดือน</option>';
+  }
+  if (!recurEditing && !$('#recurForm').contains(document.activeElement)) resetRecurForm();
+  else renderRecurPickers();
+}
+
+function renderRecurCats(keep) {
+  const type = $('#rType').value;
+  const cats = CATS.filter((c) => c.type === type);
+  $('#rCategory').innerHTML = cats.map((c) => `<option value="${esc(c.name)}">${esc(c.icon)} ${esc(c.name)}</option>`).join('');
+  const fallback = type === 'expense' ? cats.find((c) => /บิล|ประจำ/.test(c.name)) || cats[0] : cats[0];
+  $('#rCategory').value = cats.some((c) => c.name === keep) ? keep : fallback?.name ?? '';
+}
+
+function renderRecurPickers(accountId = Number($('#rAccount').value) || null) {
+  const act = activeAccounts();
+  const cur = accountId && accountById(accountId);
+  // กระเป๋าที่ปิดใช้ไปแล้วแต่รายการนี้ยังเลือกอยู่: แสดงไว้ให้เห็น
+  const list = cur && cur.archived ? [...act, cur] : act;
+  $('#rAccount').innerHTML = accountOptions(list);
+  const def = ACCOUNTS.find((a) => a.is_default);
+  $('#rAccount').value = cur ? cur.id : def?.id ?? '';
+  $('#rAccountRow').hidden = list.length < 2;
+}
+
+function resetRecurForm() {
+  recurEditing = null;
+  $('#recurForm').reset();
+  $('#rType').value = 'expense';
+  renderRecurCats();
+  $('#rDay').value = String(Math.min(Number(todayStr().slice(8)), 31));
+  setDate('#rStart', todayStr());
+  renderRecurPickers(null);
+  $('#recurFormTitle').textContent = '+ เพิ่มรายการประจำ';
+  $('#rSave').textContent = 'เพิ่มรายการประจำ';
+  $('#rCancel').hidden = true;
+  $('#rMsg').textContent = '';
+}
+
+function openRecurEdit(r) {
+  if (!r) return;
+  recurEditing = r;
+  $('#rType').value = r.type;
+  renderRecurCats(r.category);
+  $('#rAmount').value = String(r.amount);
+  $('#rNote').value = r.note;
+  $('#rDay').value = String(Math.min(r.day, 31));
+  $('#rTimes').value = r.times ? String(r.times) : '';
+  setDate('#rStart', r.start_date);
+  renderRecurPickers(r.account_id);
+  $('#recurFormTitle').textContent = `✏️ แก้ไข "${recurName(r)}"`;
+  $('#rSave').textContent = 'บันทึกการแก้ไข';
+  $('#rCancel').hidden = false;
+  $('#rMsg').textContent = r.ended ? `ครบ ${r.times} งวดแล้ว เพิ่มจำนวนงวดถ้าจะใช้ต่อ` : '';
+  $('#recurCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('#rAmount').focus({ preventScroll: true });
+}
+
+$('#rType').onchange = () => renderRecurCats($('#rCategory').value);
+$('#rCancel').onclick = () => resetRecurForm();
+
+$('#recurForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const msg = $('#rMsg');
+  msg.textContent = '';
+  const amount = Number(cleanMoney($('#rAmount').value));
+  if (!(amount > 0)) {
+    msg.textContent = 'ใส่จำนวนเงินมากกว่า 0';
+    $('#rAmount').focus();
+    return;
+  }
+  const timesRaw = $('#rTimes').value.trim();
+  const times = timesRaw ? Number(timesRaw) : null;
+  if (timesRaw && !(Number.isInteger(times) && times >= 1)) {
+    msg.textContent = 'จำนวนงวดต้องเป็นจำนวนเต็มตั้งแต่ 1 (เว้นว่าง = ไม่มีกำหนด)';
+    $('#rTimes').focus();
+    return;
+  }
+  const body = {
+    type: $('#rType').value, amount, note: $('#rNote').value.trim(), category: $('#rCategory').value,
+    day: Number($('#rDay').value), times,
+  };
+  if (!$('#rAccountRow').hidden) body.account_id = Number($('#rAccount').value) || null;
+  const start = $('#rStart').value || todayStr();
+  const old = recurEditing;
+  if (!old || start !== old.start_date) body.start_date = start;
+  const btn = $('#rSave');
+  btn.disabled = true;
+  try {
+    const r = old
+      ? await api(`/api/recurring/${old.id}`, { method: 'PATCH', body: JSON.stringify(body) })
+      : await api('/api/recurring', { method: 'POST', body: JSON.stringify(body) });
+    const made = r.created.length;
+    const madeText = made ? ` · จดให้แล้ว ${made} รายการ${made > 1 ? ' (รวมย้อนหลัง)' : ''}` : '';
+    toast(`${old ? '✏️ แก้ไข' : '🔁 เพิ่ม'} "${recurName(r)}" แล้ว${madeText}${!made && r.next_date ? ` · ครั้งถัดไป ${dayName(r.next_date)}` : ''}`);
+    resetRecurForm();
+    document.activeElement?.blur();
+    await loadRecurring();
+  } catch (e) {
+    msg.textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+};
+
 // ================= ปุ่มในรายการ =================
 document.addEventListener('click', async (ev) => {
   const t = ev.target.closest('button, .tx[data-edit]');
@@ -1387,6 +1538,21 @@ document.addEventListener('click', async (ev) => {
       await api(`/api/transfers/${t.dataset.xdel}`, { method: 'DELETE' });
       toast('ลบการโอนแล้ว');
       loadWallets();
+    } else if (t.dataset.redit) {
+      openRecurEdit(recurById.get(Number(t.dataset.redit)));
+    } else if (t.dataset.ractive) {
+      const on = t.dataset.ractive === 'on';
+      const r = await api(`/api/recurring/${t.dataset.id}`, { method: 'PATCH', body: JSON.stringify({ active: on }) });
+      toast(on
+        ? `▶️ ใช้ "${recurName(r)}" ต่อแล้ว${r.created.length ? ` · จดให้ ${r.created.length} รายการ` : ''} (ช่วงที่หยุดไว้ไม่จดย้อนหลัง)`
+        : `⏸️ หยุด "${recurName(r)}" ไว้แล้ว ระบบจะไม่จดจนกว่าจะกดใช้ต่อ`);
+      loadRecurring();
+    } else if (t.dataset.rdel) {
+      if (!await confirmBox(`ลบรายการประจำ "${t.dataset.name}"?`, 'รายการที่ระบบจดให้ไปแล้วยังอยู่ครบ', { ok: 'ลบ', danger: true })) return;
+      await api(`/api/recurring/${t.dataset.rdel}`, { method: 'DELETE' });
+      if (recurEditing?.id === Number(t.dataset.rdel)) resetRecurForm();
+      toast('ลบรายการประจำแล้ว');
+      loadRecurring();
     } else if ('clearfilters' in t.dataset) {
       $('#fClear').click();
     } else if (t.dataset.themeSet) {
@@ -1431,7 +1597,7 @@ function openEdit(tx) {
 
 $('#editCancel').onclick = () => $('#editDlg').close();
 
-const SOURCE_NAME = { web: 'หน้าเว็บ', line: 'LINE', bill: 'จ่ายบิล', slip: 'สลิป' };
+const SOURCE_NAME = { web: 'หน้าเว็บ', line: 'LINE', bill: 'จ่ายบิล', slip: 'สลิป', recurring: 'รายการประจำ (อัตโนมัติ)' };
 /** "จดจาก LINE · 2 ธ.ค. 15:01 · แก้ไขล่าสุด 2 ธ.ค. 15:30" (เวลาในฐานข้อมูลเป็นเวลาไทยอยู่แล้ว) */
 function editInfo(tx) {
   const when = (stamp) => `${dayName(stamp.slice(0, 10)).replace(/^\S+\s/, '')} ${stamp.slice(11, 16)}`;

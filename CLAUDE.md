@@ -27,13 +27,14 @@
 | `src/parser.js` | แปลง "ข้าว 60" → `{type, amount, note, category, dateOffset}` และเดาหมวด (เลือก keyword ที่ยาวที่สุด) |
 | `src/accounts.js` | กระเป๋าเงิน: ชนิด/ไอคอน, `findAccount(list, word)` (จาก @ชื่อ), `parseTransfer(text)` (โอน 5000 ก > ข), เดาชนิดจากชื่อ ข้อมูลอยู่ในตาราง `accounts` `transfers` (ฟังก์ชันใน db.js) ทุกรายการมี `account_id` (ไม่ระบุ = `defaultAccountId(userId)`) ในระบบเรียก "กระเป๋า" ไม่ใช่ "บัญชี" (ชนกับบัญชีผู้ใช้) |
 | `src/budget.js` | ข้อความเตือนงบหลังจดรายจ่าย (`budgetAlerts(userId, txs)` ข้าม 80% / ครบ / เกินงบ) ใช้ทั้ง bot และ API งบเก็บในตาราง `budgets` (`category = ''` = งบรวม) |
+| `src/recurring.js` | รายการประจำอัตโนมัติ: `startRecurring()` ตรวจตอนเปิดระบบ + ทุก 5 นาที, `runRecurringFor(userId, n)` จดที่ถึงวัน (รวมย้อนหลัง ≤ 24 เดือน) กันซ้ำด้วยตาราง `recurring_runs` (รายการประจำ + เดือน), `nextDue()`, วันที่ 31 = สิ้นเดือน ไม่ส่ง push |
 | `src/slip.js` | อ่านสลิปโอนเงิน: เรียก Tesseract (`TESSERACT_PATH`, ค่าเริ่มต้น `C:\Program Files\Tesseract-OCR\tesseract.exe`) และ `parseSlip(text)` แยกยอด/วันที่/ชื่อ/เลขอ้างอิง |
 | `src/migrations.js` | โครงสร้างตารางแบบมีเลขเวอร์ชัน (`schema_migrations`) เพิ่มของใหม่ต่อท้ายเท่านั้น สำรอง DB อัตโนมัติก่อนรัน |
 | `src/db.js` | เปิด DB + เรียก `migrate()`, ฟังก์ชันเข้าถึงข้อมูลทั้งหมด, hash รหัสผ่าน (scrypt) |
 | `src/config.js` | ตรวจค่า `.env` ตอนเปิดระบบ (`src/preflight.js` เรียกเป็นอันแรกใน server.js) เพิ่ม env ใหม่ต้องเพิ่มการตรวจที่นี่ |
 | `src/time.js` | วันเวลาตามโซน `Asia/Bangkok` (`now()`, `monthLabel()`, `shortDate()`, `thaiDate()`, `fmt()`) แสดงวันที่ปี พ.ศ. ด้วย `TH_LOCALE` เท่านั้น ห้ามใช้ `'th-TH'` เปล่าๆ หรือบวก 543 เอง |
 | `src/log.js` | `log.info/warn/error` มีเวลาไทยนำหน้า (ใช้แทน `console.*`) |
-| `test/` | เทสต์อัตโนมัติ (`node --test`) ตัวช่วยเปิด server ทดสอบอยู่ใน `test/helpers.js` |
+| `test/` | เทสต์อัตโนมัติ (`node --test`) ตัวช่วยเปิด server ทดสอบอยู่ใน `test/helpers.js` **ห้าม import ไฟล์ใน src ที่แตะ db.js แบบ static** (bot, server, budget, recurring) ให้ตั้ง `DATA_DIR` แล้ว `await import()` ใน `before()` (db.js โยน error ถ้าลืม) |
 | `public/index.html` + `app.js` + `styles.css` | หน้าเว็บหลัก (โครง HTML / vanilla JS / CSS) ไม่ฝัง `<script>` `<style>` ในหน้า (เตรียมทำ CSP) แจ้งผลใช้ `toast()` ถาม/ยืนยันใช้ `ask()` `confirmBox()` ห้ามใช้ alert/confirm/prompt วันที่ใช้ `thDate()`/`dayName()` ตั้งค่าช่องวันที่ด้วย `setDate()` ช่องกรอกใหม่ต้องมีป้ายชื่อ (aria-label หรือ `<label>`) |
 | `public/theme.js` | ตั้งธีมสว่าง/มืดจาก localStorage ก่อนโหลด CSS (ทุกหน้าต้องใส่ก่อน `<link rel="stylesheet">`) |
 | `public/login.html` + `login.js` + `login.css` | หน้าเข้าสู่ระบบ (session cookie `sid`, ตาราง `sessions` เก็บแค่ hash, `login_attempts` กันเดารหัส) |
