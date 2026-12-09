@@ -293,6 +293,17 @@ export const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 12,
+    name: 'ผูกเป้าหมายการออมกับกระเป๋า (goals.account_id, goal_entries.transfer_id)',
+    up(db) {
+      // goals.account_id: กระเป๋าที่เก็บเงินของเป้านี้ (NULL = ไม่ผูก แค่จดว่ากันเงินไว้ เหมือนเดิม)
+      // goal_entries.transfer_id: การโอนที่เกิดพร้อมรายการนี้ (เก็บ = โอนเข้ากระเป๋าของเป้า, ถอน = โอนออก) ยกเลิกรายการแล้วลบการโอนด้วย
+      ensureColumn(db, 'goals', 'account_id', 'INTEGER');
+      ensureColumn(db, 'goal_entries', 'transfer_id', 'INTEGER');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_goal_entries_transfer ON goal_entries(user_id, transfer_id)');
+    },
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1).version;

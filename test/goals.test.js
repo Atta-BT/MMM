@@ -255,3 +255,149 @@ describe('คำสั่ง LINE', () => {
     assert.equal(repo.getTx(u.id, tx.id).amount, 60);
   });
 });
+
+describe('ผูกเป้ากับกระเป๋า', () => {
+  // กระเป๋า: เงินสด (หลัก) · ออมทรัพย์ · กสิกร
+  const setup = () => {
+    const u = newUser();
+    const cash = repo.getAccount(u.id, repo.defaultAccountId(u.id));
+    const save = repo.addAccount(u.id, { name: 'ออมทรัพย์', type: 'bank' });
+    const kbank = repo.addAccount(u.id, { name: 'กสิกร', type: 'bank', opening_balance: 10000 });
+    return { u, cash, save, kbank };
+  };
+  const bal = (u, a) => repo.listAccounts(u.id).find((x) => x.id === a.id).balance;
+  const transfers = (u) => repo.db.prepare('SELECT COUNT(*) AS c FROM transfers WHERE user_id = ?').get(u.id).c;
+
+  test('API: เก็บ = โอนจากกระเป๋าหลักเข้ากระเป๋าของเป้า, ถอน = โอนออก, ลบรายการ = ยกเลิกการโอนด้วย', async () => {
+    const { u, cash, save, kbank } = setup();
+    const g = (await call(u, 'POST', '/api/goals', { name: 'เที่ยว', target: 10000, account_id: save.id, saved: 3000 })).body;
+    assert.equal(g.account_id, save.id);
+    assert.equal(transfers(u), 0, 'ยอดที่เก็บไว้แล้วไม่โอน (เงินอยู่ที่เดิมแล้ว)');
+
+    const add = (await call(u, 'POST', `/api/goals/${g.id}/entries`, { amount: 2000 })).body;
+    assert.ok(add.entry.transfer_id);
+    assert.deepEqual([add.entry.from_name, add.entry.to_name], ['เงินสด', 'ออมทรัพย์']);
+    assert.deepEqual([bal(u, cash), bal(u, save), add.goal.saved], [-2000, 2000, 5000]);
+
+    const fromK = (await call(u, 'POST', `/api/goals/${g.id}/entries`, { amount: 1000, account_id: kbank.id })).body;
+    assert.deepEqual([bal(u, kbank), bal(u, save)], [9000, 3000]);
+
+    const same = (await call(u, 'POST', `/api/goals/${g.id}/entries`, { amount: 500, account_id: save.id })).body;
+    assert.equal(same.entry.transfer_id, null, 'เงินอยู่ในกระเป๋าของเป้าอยู่แล้ว ไม่ต้องโอน');
+    assert.equal(bal(u, save), 3000);
+
+    const take = (await call(u, 'POST', `/api/goals/${g.id}/entries`, { amount: -700, account_id: kbank.id })).body;
+    assert.deepEqual([take.entry.from_name, take.entry.to_name], ['ออมทรัพย์', 'กสิกร']);
+    assert.deepEqual([bal(u, save), bal(u, kbank), take.goal.saved], [2300, 9700, 5800]);
+
+    // ลบการโอนตรงๆ จากหน้ากระเป๋าไม่ได้ ต้องลบที่เป้า
+    const del = await call(u, 'DELETE', `/api/transfers/${fromK.entry.transfer_id}`);
+    assert.equal(del.status, 400);
+    assert.match(del.body.error, /มาจากเป้า "เที่ยว"/);
+    assert.equal((await call(u, 'DELETE', `/api/goals/${g.id}/entries/${fromK.entry.id}`)).status, 200);
+    assert.deepEqual([bal(u, kbank), bal(u, save)], [10700, 1300]);
+    assert.equal(repo.getTransfer(u.id, fromK.entry.transfer_id), undefined);
+
+    const hist = (await call(u, 'GET', `/api/goals/${g.id}/entries`)).body;
+    assert.deepEqual(hist.map((e) => e.to_name), ['กสิกร', null, 'ออมทรัพย์', null]);
+    assert.equal((await call(u, 'GET', '/api/summary')).body.expense, 0, 'ไม่นับเป็นรายจ่าย');
+
+    // ลบเป้า: การโอนที่เกิดแล้วยังอยู่ (เงินย้ายไปจริง)
+    const before = transfers(u);
+    assert.equal((await call(u, 'DELETE', `/api/goals/${g.id}`)).status, 200);
+    assert.equal(transfers(u), before);
+  });
+
+  test('API: เปลี่ยน/เลิกผูก, กระเป๋าที่ใช้ไม่ได้', async () => {
+    const { u, cash, save } = setup();
+    const other = setup();
+    const g = (await call(u, 'POST', '/api/goals', { name: 'รถ', target: 5000 })).body;
+    assert.equal(g.account_id, null);
+    const e = (await call(u, 'POST', `/api/goals/${g.id}/entries`, { amount: 100 })).body.entry;
+    assert.equal(e.transfer_id, null, 'ไม่ผูก = ไม่โอน');
+
+    assert.equal((await call(u, 'PATCH', `/api/goals/${g.id}`, { account_id: save.id })).body.account_id, save.id);
+    assert.equal(bal(u, save), 0, 'ผูกทีหลัง: เงินที่เก็บไว้แล้วไม่ย้ายตาม');
+    for (const bad of [other.save.id, 999999, 'x', -1]) {
+      assert.equal((await call(u, 'PATCH', `/api/goals/${g.id}`, { account_id: bad })).status, 400, `account_id ${bad}`);
+      assert.equal((await call(u, 'POST', `/api/goals/${g.id}/entries`, { amount: 1, account_id: bad })).status, 400, `entry account_id ${bad}`);
+    }
+    assert.equal((await call(u, 'POST', '/api/goals', { name: 'แฮก', target: 1, account_id: other.save.id })).status, 400);
+
+    // กระเป๋าที่ปิดใช้: ผูกใหม่ไม่ได้ แต่เป้าที่ผูกไว้แล้วแก้อย่างอื่นได้ และเก็บเงินแบบไม่โอน
+    repo.updateAccount(u.id, save.id, { archived: true });
+    assert.equal((await call(u, 'PATCH', `/api/goals/${g.id}`, { name: 'รถใหม่', account_id: save.id })).status, 200);
+    const e2 = (await call(u, 'POST', `/api/goals/${g.id}/entries`, { amount: 100 })).body.entry;
+    assert.equal(e2.transfer_id, null);
+    const g2 = (await call(u, 'POST', '/api/goals', { name: 'ใหม่', target: 1, account_id: save.id }));
+    assert.equal(g2.status, 400);
+
+    assert.equal((await call(u, 'PATCH', `/api/goals/${g.id}`, { account_id: null })).body.account_id, null);
+    assert.equal(bal(u, cash), 0);
+  });
+
+  test('ลบกระเป๋าที่ยังไม่มีรายการ → เป้าที่ผูกไว้กลับเป็นไม่ผูก', () => {
+    const { u, save } = setup();
+    const g = repo.addGoal(u.id, { name: 'ก', target: 100, account_id: save.id });
+    assert.equal(repo.deleteAccount(u.id, save.id), true);
+    assert.equal(repo.getGoal(u.id, g.id).account_id, null);
+  });
+
+  test('LINE: ตั้งเป้า @กระเป๋า, เก็บ/ถอนโอนให้, ยกเลิกได้, ผูก/เลิกผูก', () => {
+    const { u, cash, save, kbank } = setup();
+    assert.match(textOf(bot.handleText(u, 'ตั้งเป้า เที่ยว 10000 @ไม่มีกระเป๋านี้')), /ไม่รู้จักกระเป๋า "ไม่มีกระเป๋านี้"/);
+    const t = textOf(bot.handleText(u, 'ตั้งเป้า เที่ยว 10000 ภายใน 6 เดือน @ออมทรัพย์'));
+    assert.match(t, /ตั้งเป้า "เที่ยว" 10,000 บาทแล้ว[\s\S]*🏦 เก็บไว้ใน 🏦 ออมทรัพย์/);
+    const g = repo.listGoals(u.id)[0];
+    assert.deepEqual([g.deadline !== null, g.account_id], [true, save.id]);
+
+    const r = bot.handleText(u, 'เก็บ 2000');
+    assert.match(r.text, /เก็บเข้า "เที่ยว" 2,000 บาทแล้วครับ\n🔁 โอน เงินสด → ออมทรัพย์ แล้ว/);
+    assert.deepEqual([bal(u, cash), bal(u, save)], [-2000, 2000]);
+    assert.match(textOf(bot.handleText(u, 'เก็บ 1000 เที่ยว @กสิกร')), /โอน กสิกร → ออมทรัพย์/);
+    assert.equal(bal(u, kbank), 9000);
+    assert.match(textOf(bot.handleText(u, 'ถอนเป้า 500 @กสิกร')), /ถอนจาก "เที่ยว" 500 บาท[\s\S]*โอน ออมทรัพย์ → กสิกร/);
+    assert.deepEqual([bal(u, save), bal(u, kbank)], [2500, 9500]);
+    assert.match(textOf(bot.handleText(u, 'เก็บ 10 @ไม่มี')), /ไม่รู้จักกระเป๋า/);
+
+    // ปุ่มยกเลิกการโอนจากหน้ากระเป๋าใช้ไม่ได้ ต้องยกเลิกที่เป้า
+    const e = repo.listGoalEntries(u.id, g.id).find((x) => x.amount === 2000);
+    assert.match(textOf(bot.handlePostback(u, `xdel:${e.transfer_id}`)), /มาจากเป้า "เที่ยว"/);
+    const undo = r.quick.find((q) => q.data?.startsWith('gundo:'));
+    assert.match(textOf(bot.handlePostback(u, undo.data)), /ยกเลิกแล้วครับ \(ยกเลิกการโอน เงินสด → ออมทรัพย์ ด้วย\)/);
+    assert.deepEqual([bal(u, cash), bal(u, save)], [0, 500]);
+
+    assert.match(textOf(bot.handleText(u, 'ผูกเป้า เที่ยว @กสิกร')), /ผูกเป้า "เที่ยว" กับ 🏦 กสิกร แล้ว[\s\S]*ไม่ได้ย้ายให้/);
+    assert.equal(repo.getGoal(u.id, g.id).account_id, kbank.id);
+    assert.match(textOf(bot.handleText(u, 'ผูกเป้า เที่ยว')), /รูปแบบ: ผูกเป้า/);
+    assert.match(textOf(bot.handleText(u, 'เลิกผูกเป้า')), /เลิกผูกเป้า "เที่ยว" กับ กสิกร แล้ว/);
+    assert.equal(repo.getGoal(u.id, g.id).account_id, null);
+    assert.match(textOf(bot.handleText(u, 'เก็บ 100 @กสิกร')), /ไม่ได้ผูกกระเป๋า จึงไม่ได้โอนเงิน/);
+    assert.equal(bal(u, kbank), 9500);
+    assert.match(textOf(bot.handleText(u, 'เลิกผูกเป้า เที่ยว')), /ไม่ได้ผูกกระเป๋าอยู่แล้ว/);
+  });
+
+  test('LINE: หลายเป้า + @กระเป๋า → ปุ่มเลือกเป้าจำกระเป๋าไว้', () => {
+    const { u, save, kbank } = setup();
+    bot.handleText(u, 'ตั้งเป้า ก 1000 @ออมทรัพย์');
+    bot.handleText(u, 'ตั้งเป้า ข 1000 @ออมทรัพย์');
+    const r = bot.handleText(u, 'เก็บ 300 @กสิกร');
+    const btn = r.quick.find((q) => q.label.includes('ก'));
+    assert.equal(btn.data, `gsave:${repo.listGoals(u.id)[0].id}:300:${kbank.id}`);
+    assert.match(textOf(bot.handlePostback(u, btn.data)), /โอน กสิกร → ออมทรัพย์/);
+    assert.deepEqual([bal(u, kbank), bal(u, save)], [9700, 300]);
+    // กระเป๋าถูกปิดใช้หลังส่งปุ่ม
+    repo.updateAccount(u.id, kbank.id, { archived: true });
+    assert.match(textOf(bot.handlePostback(u, btn.data)), /ถูกลบหรือปิดใช้ไปแล้ว/);
+  });
+
+  test('ข้อมูลแยกรายผู้ใช้: ปุ่มเก็บเงินใส่กระเป๋าของคนอื่นไม่ได้', () => {
+    const a = setup();
+    const b = setup();
+    bot.handleText(a.u, 'ตั้งเป้า ก 1000 @ออมทรัพย์');
+    const id = repo.listGoals(a.u.id)[0].id;
+    assert.match(textOf(bot.handlePostback(a.u, `gsave:${id}:100:${b.kbank.id}`)), /ถูกลบหรือปิดใช้ไปแล้ว/);
+    assert.equal(bal(b.u, b.kbank), 10000);
+    assert.equal(repo.goalSaved(a.u.id, id), 0);
+  });
+});

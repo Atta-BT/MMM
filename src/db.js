@@ -669,6 +669,7 @@ export function deleteAccount(userId, id) {
     db.prepare('SELECT 1 FROM transactions WHERE user_id = ? AND account_id = ? LIMIT 1').get(userId, id) ||
     db.prepare('SELECT 1 FROM transfers WHERE user_id = ? AND (from_account = ? OR to_account = ?) LIMIT 1').get(userId, id, id);
   if (used) return false;
+  db.prepare('UPDATE goals SET account_id = NULL WHERE user_id = ? AND account_id = ?').run(userId, id); // เป้าที่ผูกไว้กลับเป็นไม่ผูก
   return db.prepare('DELETE FROM accounts WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
 }
 
@@ -783,10 +784,18 @@ export function runRecurringOnce(userId, id, month, date) {
   }
 }
 
-// ---------- เป้าหมายการออม (เงินเข้าเป้าไม่นับเป็นรายจ่าย และไม่ย้ายเงินระหว่างกระเป๋า) ----------
-export const GOAL_FIELDS = ['name', 'target', 'deadline', 'archived'];
+// ---------- เป้าหมายการออม (เงินเข้าเป้าไม่นับเป็นรายจ่าย) ----------
+// เป้าที่ผูกกับกระเป๋า (account_id): เก็บ =โอนจากกระเป๋าอื่นเข้ากระเป๋าของเป้า, ถอน = โอนออก (จดใน transfers แล้วเก็บ transfer_id ไว้)
+// เป้าที่ไม่ผูก: แค่จดว่ากันเงินไว้ ไม่ย้ายเงินระหว่างกระเป๋า
+export const GOAL_FIELDS = ['name', 'target', 'deadline', 'archived', 'account_id'];
 
 export const getGoal = (userId, id) => db.prepare('SELECT * FROM goals WHERE id = ? AND user_id = ?').get(id, userId);
+
+/** กระเป๋าของเป้า (ยังใช้อยู่) หรือ null ถ้าไม่ผูก / กระเป๋าถูกปิดใช้หรือลบไปแล้ว (ถือว่าไม่ผูก) */
+export function goalAccount(userId, goal) {
+  const a = goal?.account_id ? getAccount(userId, goal.account_id) : null;
+  return a && !a.archived ? a : null;
+}
 
 /** เป้าทั้งหมดของผู้ใช้ + ยอดเก็บแล้ว (saved) ยอดเก็บเดือนนี้ (this_month) และจำนวนครั้ง (entries) เรียงเป้าที่ยังเปิดก่อน */
 export function listGoals(userId, month = now().month) {
@@ -804,14 +813,14 @@ export function listGoals(userId, month = now().month) {
 export const goalNameTaken = (userId, name, exceptId = 0) =>
   !!db.prepare('SELECT 1 FROM goals WHERE user_id = ? AND lower(name) = lower(?) AND id != ?').get(userId, name, exceptId);
 
-/** ผู้เรียกตรวจค่ามาแล้ว · saved = ยอดที่เก็บไว้แล้วก่อนเริ่มจด (บันทึกเป็นรายการแรก) */
-export function addGoal(userId, { name, target, deadline = null, saved = 0 }) {
+/** ผู้เรียกตรวจค่ามาแล้ว · saved = ยอดที่เก็บไว้แล้วก่อนเริ่มจด (บันทึกเป็นรายการแรก ไม่โอนเงิน เพราะเงินอยู่ที่เดิมแล้ว) */
+export function addGoal(userId, { name, target, deadline = null, account_id = null, saved = 0 }) {
   const n = now();
   db.exec('BEGIN');
   try {
-    const id = Number(db.prepare('INSERT INTO goals (user_id, name, target, deadline, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(userId, name, round2(target), deadline, n.stamp).lastInsertRowid);
-    if (saved > 0) addGoalEntry(userId, id, { amount: saved, date: n.date, note: 'ยอดที่เก็บไว้แล้ว' });
+    const id = Number(db.prepare('INSERT INTO goals (user_id, name, target, deadline, account_id, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(userId, name, round2(target), deadline, account_id || null, n.stamp).lastInsertRowid);
+    if (saved > 0) addGoalEntry(userId, id, { amount: saved, date: n.date, note: 'ยอดที่เก็บไว้แล้ว', move: false });
     db.exec('COMMIT');
     return getGoal(userId, id);
   } catch (e) {
@@ -820,16 +829,18 @@ export function addGoal(userId, { name, target, deadline = null, saved = 0 }) {
   }
 }
 
+/** แก้เฉพาะช่องที่ส่งมา · เปลี่ยนกระเป๋าของเป้า: เงินที่เก็บไว้ก่อนหน้าไม่ย้ายตาม */
 export function updateGoal(userId, id, changes) {
   const keys = GOAL_FIELDS.filter((k) => changes[k] !== undefined);
   if (keys.length) {
-    const val = (k) => (k === 'archived' ? (changes[k] ? 1 : 0) : k === 'target' ? round2(changes[k]) : changes[k]);
+    const val = (k) => (k === 'archived' ? (changes[k] ? 1 : 0) : k === 'target' ? round2(changes[k]) : k === 'account_id' ? changes[k] || null : changes[k]);
     db.prepare(`UPDATE goals SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND user_id = ?`)
       .run(...keys.map(val), now().stamp, id, userId);
   }
   return getGoal(userId, id);
 }
 
+/** ลบเป้าและประวัติ · การโอนที่เกิดจากเป้านี้ไม่ลบ (เงินย้ายไปจริงแล้ว ยังอยู่ในกระเป๋านั้น) */
 export function deleteGoal(userId, id) {
   db.exec('BEGIN');
   try {
@@ -846,22 +857,75 @@ export function deleteGoal(userId, id) {
 export const goalSaved = (userId, goalId) =>
   round2(db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM goal_entries WHERE goal_id = ? AND user_id = ?').get(goalId, userId).s);
 
-/** บันทึกเงินเข้า (+) / ถอนออก (−) คืนรายการ หรือ null ถ้าไม่ใช่เป้าของผู้ใช้คนนี้ (ผู้เรียกตรวจยอดถอนแล้ว) */
-export function addGoalEntry(userId, goalId, { amount, date, note = '', source = 'web' }) {
-  if (!getGoal(userId, goalId)) return null;
-  const n = now();
-  const id = Number(db.prepare('INSERT INTO goal_entries (goal_id, user_id, amount, date, note, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(goalId, userId, round2(amount), date || n.date, note, source, n.stamp).lastInsertRowid);
-  return getGoalEntry(userId, id);
+/** ทำใน SAVEPOINT: ใช้ได้ทั้งตอนอยู่ใน BEGIN ของผู้เรียก (addGoal) และตอนเรียกเดี่ยวๆ */
+function inSavepoint(fn) {
+  db.exec('SAVEPOINT goal_sp');
+  try {
+    const r = fn();
+    db.exec('RELEASE goal_sp');
+    return r;
+  } catch (e) {
+    db.exec('ROLLBACK TO goal_sp');
+    db.exec('RELEASE goal_sp');
+    throw e;
+  }
 }
 
-export const getGoalEntry = (userId, id) => db.prepare('SELECT * FROM goal_entries WHERE id = ? AND user_id = ?').get(id, userId);
+/**
+ * บันทึกเงินเข้า (+) / ถอนออก (−) คืนรายการ หรือ null ถ้าไม่ใช่เป้าของผู้ใช้คนนี้ (ผู้เรียกตรวจยอดถอนแล้ว)
+ * เป้าที่ผูกกระเป๋า: โอนระหว่างกระเป๋าของเป้ากับ account_id (กระเป๋าต้นทางตอนเก็บ / ปลายทางตอนถอน ไม่ระบุ = กระเป๋าหลัก)
+ * ถ้าเป็นกระเป๋าใบเดียวกัน (เงินอยู่ในกระเป๋าของเป้าอยู่แล้ว) ไม่ต้องโอน · move = false ไม่โอนเลย
+ */
+export function addGoalEntry(userId, goalId, { amount, date, note = '', source = 'web', account_id = null, move = true }) {
+  const g = getGoal(userId, goalId);
+  if (!g) return null;
+  const n = now();
+  const d = date || n.date;
+  return inSavepoint(() => {
+    let transferId = null;
+    const home = move ? goalAccount(userId, g) : null;
+    if (home) {
+      const other = ownAccountId(userId, account_id);
+      if (other !== home.id) {
+        const x = addTransfer(userId, {
+          from: amount > 0 ? other : home.id, to: amount > 0 ? home.id : other, amount: Math.abs(amount),
+          note: `${amount > 0 ? 'เก็บเข้าเป้า' : 'ถอนจากเป้า'} ${g.name}`.slice(0, 100), date: d,
+        });
+        transferId = x?.id ?? null;
+      }
+    }
+    const id = Number(db.prepare('INSERT INTO goal_entries (goal_id, user_id, amount, date, note, source, transfer_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(goalId, userId, round2(amount), d, note, source, transferId, n.stamp).lastInsertRowid);
+    return getGoalEntry(userId, id);
+  });
+}
+
+// รายการ + ชื่อกระเป๋าต้นทาง/ปลายทางของการโอนที่เกิดพร้อมกัน (ไม่มีการโอน = null)
+const GOAL_ENTRY_SELECT = `SELECT e.*, f.name AS from_name, f.type AS from_type, t.name AS to_name, t.type AS to_type
+  FROM goal_entries e
+  LEFT JOIN transfers x ON x.id = e.transfer_id AND x.user_id = e.user_id
+  LEFT JOIN accounts f ON f.id = x.from_account AND f.user_id = e.user_id
+  LEFT JOIN accounts t ON t.id = x.to_account AND t.user_id = e.user_id`;
+
+export const getGoalEntry = (userId, id) => db.prepare(`${GOAL_ENTRY_SELECT} WHERE e.id = ? AND e.user_id = ?`).get(id, userId);
 
 export const listGoalEntries = (userId, goalId, limit = 50) =>
-  db.prepare('SELECT * FROM goal_entries WHERE goal_id = ? AND user_id = ? ORDER BY date DESC, id DESC LIMIT ?').all(goalId, userId, limit);
+  db.prepare(`${GOAL_ENTRY_SELECT} WHERE e.goal_id = ? AND e.user_id = ? ORDER BY e.date DESC, e.id DESC LIMIT ?`).all(goalId, userId, limit);
 
-export const deleteGoalEntry = (userId, id) =>
-  db.prepare('DELETE FROM goal_entries WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
+/** รายการเป้าที่สร้างการโอนนี้ (ใช้กันลบการโอนตรงๆ จากหน้ากระเป๋า) */
+export const goalEntryByTransfer = (userId, transferId) =>
+  db.prepare(`SELECT e.*, g.name AS goal_name FROM goal_entries e JOIN goals g ON g.id = e.goal_id AND g.user_id = e.user_id
+    WHERE e.transfer_id = ? AND e.user_id = ?`).get(transferId, userId);
+
+/** ลบรายการ และการโอนที่เกิดพร้อมกัน (ยอดกระเป๋ากลับเป็นเหมือนเดิม) */
+export function deleteGoalEntry(userId, id) {
+  const e = getGoalEntry(userId, id);
+  if (!e) return false;
+  return inSavepoint(() => {
+    if (e.transfer_id) deleteTransfer(userId, e.transfer_id);
+    return db.prepare('DELETE FROM goal_entries WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
+  });
+}
 
 export function rangeSummary(userId, from, to) {
   const totals = db

@@ -74,10 +74,11 @@ const showError = (e) => toast(e.message || String(e), { type: 'err' });
 /**
  * กล่องถาม คืน Promise: ตกลง → true (หรือค่าที่พิมพ์ ถ้ามี input) / ยกเลิก → null
  * input = { label, value, type, inputmode, min, step, maxlength, readonly }
+ * select = { label, options: [{ value, text }], value } มีช่องเลือกด้วย → ตกลงคืน { value, choice } แทน
  * validate(value) คืนข้อความผิด หรือ '' ถ้าใช้ได้
  */
 let askState = null;
-function ask({ title, message = '', input = null, ok = 'ตกลง', cancel = 'ยกเลิก', danger = false, validate = null }) {
+function ask({ title, message = '', input = null, select = null, ok = 'ตกลง', cancel = 'ยกเลิก', danger = false, validate = null }) {
   if (askState) askState.resolve(null); // มีกล่องเก่าค้าง ถือว่ายกเลิก
   $('#askTitle').textContent = title;
   $('#askMsg').textContent = message;
@@ -95,12 +96,18 @@ function ask({ title, message = '', input = null, ok = 'ตกลง', cancel = 
       else inp.removeAttribute(a);
     }
   }
+  $('#askSelField').hidden = !select;
+  if (select) {
+    $('#askSelLabel').textContent = select.label || '';
+    $('#askSelect').innerHTML = select.options.map((o) => `<option value="${esc(o.value)}">${esc(o.text)}</option>`).join('');
+    $('#askSelect').value = select.value ?? select.options[0]?.value ?? '';
+  }
   $('#askOk').textContent = ok;
   $('#askOk').className = danger ? 'danger-fill' : 'primary';
   $('#askCancel').textContent = cancel || '';
   $('#askCancel').hidden = !cancel;
   return new Promise((resolve) => {
-    askState = { resolve, input, validate };
+    askState = { resolve, input, select, validate };
     $('#askDlg').showModal();
     if (input) { inp.focus(); inp.select(); }
     else (danger && cancel ? $('#askCancel') : $('#askOk')).focus(); // ลบ/ยกเลิก: ปุ่มที่โฟกัสก่อนคือ "ยกเลิก" กด Enter พลาดก็ไม่เสียหาย
@@ -124,7 +131,7 @@ $('#askForm').onsubmit = (ev) => {
     $('#askInput').focus();
     return;
   }
-  finishAsk(value);
+  finishAsk(askState.select ? { value, choice: $('#askSelect').value } : value);
 };
 $('#askCancel').onclick = () => finishAsk(null);
 $('#askDlg').addEventListener('cancel', (ev) => { ev.preventDefault(); finishAsk(null); }); // ปุ่ม Esc / ย้อนกลับ
@@ -1339,6 +1346,17 @@ function goalPlan(g) {
   return lines.length ? `<div class="goal-plan">${lines.join('<br>')}</div>` : '';
 }
 
+/** กระเป๋าของเป้า (ยังใช้อยู่) หรือ null */
+const goalAccountOf = (g) => {
+  const a = g.account_id ? accountById(g.account_id) : null;
+  return a && !a.archived ? a : null;
+};
+
+function goalAccountLine(g) {
+  const a = goalAccountOf(g);
+  return a ? `<div class="goal-plan">🏦 เก็บไว้ใน ${esc(a.icon)} ${esc(a.name)} · ยอดในกระเป๋า ${money(a.balance)} บาท</div>` : '';
+}
+
 function goalRow(g) {
   const name = esc(g.name);
   const acts = g.archived
@@ -1355,6 +1373,7 @@ function goalRow(g) {
     <div class="bud-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${g.percent}"
       aria-label="${name} เก็บได้ ${g.percent}% ของเป้า"><div class="bud-fill" style="width:${g.percent}%"></div></div>
     <div class="goal-nums">${fmt(g.saved)} / ${fmt(g.target)} บาท${g.done ? '' : ` · เหลือ ${fmt(g.remaining)}`}</div>
+    ${goalAccountLine(g)}
     ${g.archived ? '' : goalPlan(g)}
     <div class="goal-acts">${acts}</div>
     <div class="goal-hist" id="gHist${g.id}" hidden></div>
@@ -1362,7 +1381,7 @@ function goalRow(g) {
 }
 
 async function loadGoals() {
-  const r = await api('/api/goals');
+  const [r] = await Promise.all([api('/api/goals'), loadAccounts()]);
   goalById = new Map(r.goals.map((g) => [g.id, g]));
   const open = r.goals.filter((g) => !g.archived);
   const arch = r.goals.filter((g) => g.archived);
@@ -1377,9 +1396,19 @@ async function loadGoals() {
   if (!goalEditing && !$('#goalForm').contains(document.activeElement)) resetGoalForm();
 }
 
+/** ช่องเลือกกระเป๋าของเป้า: แสดงเมื่อมีกระเป๋ามากกว่า 1 ใบ หรือเป้าที่แก้อยู่ผูกไว้แล้ว */
+function renderGoalAccount(g = null) {
+  const act = activeAccounts();
+  const cur = g ? goalAccountOf(g) : null;
+  $('#gAccount').innerHTML = '<option value="">ไม่ผูก (แค่จดว่ากันเงินไว้)</option>' + accountOptions(act);
+  $('#gAccount').value = cur ? String(cur.id) : '';
+  $('#gAccountRow').hidden = act.length < 2 && !cur;
+}
+
 function resetGoalForm() {
   goalEditing = null;
   $('#goalForm').reset();
+  renderGoalAccount();
   setDate('#gDeadline', '');
   $('#gSavedRow').hidden = false;
   $('#goalFormTitle').textContent = '+ ตั้งเป้าใหม่';
@@ -1394,6 +1423,7 @@ function openGoalEdit(g) {
   $('#gName').value = g.name;
   $('#gTarget').value = String(g.target);
   setDate('#gDeadline', g.deadline || '');
+  renderGoalAccount(g);
   $('#gSavedRow').hidden = true; // แก้ยอดที่เก็บ: ใช้ปุ่มเก็บเงิน/ถอน
   $('#goalFormTitle').textContent = `✏️ แก้ไข "${g.name}"`;
   $('#gSave').textContent = 'บันทึกการแก้ไข';
@@ -1418,6 +1448,12 @@ $('#goalForm').onsubmit = async (ev) => {
   if (!goalEditing && savedRaw) body.saved = Number(savedRaw);
   const old = goalEditing;
   if (old && body.deadline === old.deadline) delete body.deadline; // ไม่ได้เปลี่ยน (เป้าที่เลยกำหนดแล้วแก้ชื่อได้)
+  if (!$('#gAccountRow').hidden) {
+    const acc = $('#gAccount').value ? Number($('#gAccount').value) : null;
+    if (!old || acc !== (goalAccountOf(old)?.id ?? null)) body.account_id = acc;
+    if (old && acc !== (goalAccountOf(old)?.id ?? null) && old.saved > 0
+      && !await confirmBox('เปลี่ยนกระเป๋าของเป้า?', `เงินที่เก็บไว้แล้ว ${fmt(old.saved)} บาท จะไม่ย้ายตามให้ (ย้ายเองได้ที่ "โอน" ในหน้ากระเป๋าเงิน) ต่อไปเก็บเงินจะใช้กระเป๋าใหม่`, { ok: 'เปลี่ยน' })) return;
+  }
   const btn = $('#gSave');
   btn.disabled = true;
   try {
@@ -1438,7 +1474,17 @@ $('#goalForm').onsubmit = async (ev) => {
 /** เก็บ (+1) / ถอน (−1) ถามจำนวนก่อน */
 async function goalMoneyAsk(g, sign) {
   if (!g) return;
-  const amt = await ask({
+  const home = goalAccountOf(g);
+  const others = activeAccounts();
+  // ค่าเริ่มต้น: กระเป๋าหลัก (ถ้ากระเป๋าหลักคือกระเป๋าของเป้า ใช้ใบอื่นใบแรก)
+  const pick = others.find((a) => a.is_default && a.id !== home?.id) || others.find((a) => a.id !== home?.id);
+  const select = home && pick ? {
+    label: sign > 0 ? `โอนจากกระเป๋า → ${home.name}` : `${home.name} → โอนเข้ากระเป๋า`,
+    options: others.map((a) => ({ value: String(a.id), text: a.id === home.id ? `${a.icon} ${a.name} (ไม่โอน เงินอยู่ในนี้แล้ว)` : `${a.icon} ${a.name} · ${money(a.balance)}` })),
+    value: String(pick.id),
+  } : null;
+  const res = await ask({
+    select,
     title: sign > 0 ? `🐷 เก็บเข้า "${g.name}"` : `↩️ ถอนจาก "${g.name}"`,
     message: sign > 0
       ? (g.per_month && !g.done ? `ต้องเก็บเดือนละ ${fmt(g.per_month)} บาท` : `เก็บแล้ว ${fmt(g.saved)} / ${fmt(g.target)} บาท`)
@@ -1447,10 +1493,14 @@ async function goalMoneyAsk(g, sign) {
     ok: sign > 0 ? 'เก็บเงิน' : 'ถอนเงิน',
     validate: (v) => (!(Number(v) > 0) ? 'ใส่จำนวนเงินมากกว่า 0' : sign < 0 && Number(v) > g.saved ? `ถอนได้ไม่เกิน ${fmt(g.saved)} บาท` : ''),
   });
-  if (amt === null) return;
-  const r = await api(`/api/goals/${g.id}/entries`, { method: 'POST', body: JSON.stringify({ amount: sign * Number(amt) }) });
+  if (res === null) return;
+  const amt = select ? res.value : res;
+  const body = { amount: sign * Number(amt) };
+  if (select) body.account_id = Number(res.choice);
+  const r = await api(`/api/goals/${g.id}/entries`, { method: 'POST', body: JSON.stringify(body) });
   const done = r.goal.done && !g.done;
-  toast(done ? `🎉 ครบเป้า "${g.name}" แล้ว เก่งมาก!` : sign > 0 ? `🐷 เก็บเข้า "${g.name}" ${fmt(amt)} บาท · ${r.goal.percent}%` : `↩️ ถอนจาก "${g.name}" ${fmt(amt)} บาท`, {
+  const moved = r.entry.transfer_id ? ` · โอน ${r.entry.from_name} → ${r.entry.to_name}` : '';
+  toast((done ? `🎉 ครบเป้า "${g.name}" แล้ว เก่งมาก!` : sign > 0 ? `🐷 เก็บเข้า "${g.name}" ${fmt(amt)} บาท · ${r.goal.percent}%` : `↩️ ถอนจาก "${g.name}" ${fmt(amt)} บาท`) + moved, {
     action: {
       label: 'เลิกทำ',
       run: async () => {
@@ -1474,9 +1524,9 @@ async function toggleGoalHistory(btn) {
   const rows = await api(`/api/goals/${id}/entries`);
   box.innerHTML = rows.length
     ? rows.map((e) => `<div class="goal-entry">
-        <span>${dayName(e.date)}${e.note ? ' · ' + esc(e.note) : ''}${e.source === 'line' ? ' · LINE' : ''}</span>
+        <span>${dayName(e.date)}${e.note ? ' · ' + esc(e.note) : ''}${e.source === 'line' ? ' · LINE' : ''}${e.transfer_id && e.from_name ? ` · 🔁 ${esc(e.from_name)} → ${esc(e.to_name)}` : ''}</span>
         <span class="amt ${e.amount > 0 ? 'income' : 'expense'}">${e.amount > 0 ? '+' : '-'}${fmt(Math.abs(e.amount))}</span>
-        <button class="ghost" data-gentdel="${e.id}" data-goal="${id}" aria-label="ลบรายการ ${dayName(e.date)} ${fmt(Math.abs(e.amount))} บาท" title="ลบ">✕</button>
+        <button class="ghost" data-gentdel="${e.id}" data-goal="${id}"${e.transfer_id ? ' data-moved="1"' : ''} aria-label="ลบรายการ ${dayName(e.date)} ${fmt(Math.abs(e.amount))} บาท" title="ลบ">✕</button>
       </div>`).join('')
     : '<div class="muted small">ยังไม่มีการเก็บเงิน</div>';
 }
@@ -1904,13 +1954,13 @@ document.addEventListener('click', async (ev) => {
       loadGoals();
     } else if (t.dataset.gdel) {
       const g = goalById.get(Number(t.dataset.gdel));
-      if (!await confirmBox(`ลบเป้า "${t.dataset.name}"?`, `เก็บไว้แล้ว ${fmt(g?.saved ?? 0)} บาท ประวัติการเก็บเงินของเป้านี้จะหายทั้งหมด (ไม่กระทบรายรับรายจ่าย)`, { ok: 'ลบเป้า', danger: true })) return;
+      if (!await confirmBox(`ลบเป้า "${t.dataset.name}"?`, `เก็บไว้แล้ว ${fmt(g?.saved ?? 0)} บาท ประวัติการเก็บเงินของเป้านี้จะหายทั้งหมด (ไม่กระทบรายรับรายจ่าย${g && goalAccountOf(g) ? ` และเงินใน ${goalAccountOf(g).name} ยังอยู่เหมือนเดิม` : ''})`, { ok: 'ลบเป้า', danger: true })) return;
       await api(`/api/goals/${t.dataset.gdel}`, { method: 'DELETE' });
       if (goalEditing?.id === Number(t.dataset.gdel)) resetGoalForm();
       toast('ลบเป้าแล้ว');
       loadGoals();
     } else if (t.dataset.gentdel) {
-      if (!await confirmBox('ลบรายการเก็บเงินนี้?', 'ยอดที่เก็บของเป้านี้จะเปลี่ยนตาม', { ok: 'ลบ', danger: true })) return;
+      if (!await confirmBox('ลบรายการเก็บเงินนี้?', t.dataset.moved ? 'ยอดที่เก็บของเป้านี้จะเปลี่ยนตาม และยกเลิกการโอนเงินระหว่างกระเป๋าของรายการนี้ด้วย' : 'ยอดที่เก็บของเป้านี้จะเปลี่ยนตาม', { ok: 'ลบ', danger: true })) return;
       await api(`/api/goals/${t.dataset.goal}/entries/${t.dataset.gentdel}`, { method: 'DELETE' });
       toast('ลบรายการแล้ว');
       await loadGoals();

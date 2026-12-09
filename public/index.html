@@ -312,7 +312,7 @@
         <summary>เป้าที่ปิดแล้ว (<span id="goalArchivedCount">0</span>)</summary>
         <div id="goalArchived"></div>
       </details>
-      <div class="hint">เงินเข้าเป้าเป็นการกันเงินไว้ ไม่นับเป็นรายจ่าย และไม่ย้ายเงินระหว่างกระเป๋า (ถ้าโอนเข้าบัญชีออมจริง ใช้ "โอน" ในหน้ากระเป๋าเงิน) · ใน LINE พิมพ์ <b>เก็บ 2000 เที่ยวญี่ปุ่น</b></div>
+      <div class="hint">เงินเข้าเป้าไม่นับเป็นรายจ่าย · เป้าที่ผูกกระเป๋า: กดเก็บเงินแล้วระบบโอนเงินเข้ากระเป๋านั้นให้ (ถอน = โอนออก) · เป้าที่ไม่ผูก: แค่จดว่ากันเงินไว้ ยอดกระเป๋าไม่เปลี่ยน · ใน LINE พิมพ์ <b>เก็บ 2000 เที่ยวญี่ปุ่น</b></div>
     </section>
     <section class="card" id="goalCard">
       <h2 id="goalFormTitle">+ ตั้งเป้าใหม่</h2>
@@ -320,8 +320,9 @@
         <label class="wide"><span>ชื่อเป้าหมาย</span><input id="gName" type="text" maxlength="50" autocomplete="off" placeholder="เช่น เที่ยวญี่ปุ่น, เงินสำรองฉุกเฉิน"></label>
         <label><span>ยอดเป้าหมาย (บาท)</span><input id="gTarget" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
         <label><span>อยากได้ภายในวันที่</span><input id="gDeadline" type="date"><span class="be-date" id="gDeadlineBe" aria-hidden="true"></span></label>
+        <label class="wide" id="gAccountRow" hidden><span>เก็บเงินไว้ในกระเป๋า</span><select id="gAccount"></select></label>
         <label class="wide" id="gSavedRow"><span>เก็บไว้แล้ว (บาท)</span><input id="gSaved" type="text" inputmode="decimal" autocomplete="off" placeholder="ไม่มีก็เว้นว่าง"></label>
-        <div class="hint wide">ใส่วันที่ต้องการ ระบบจะบอกว่าต้องเก็บเดือนละเท่าไร (เว้นว่างได้)</div>
+        <div class="hint wide">ใส่วันที่ต้องการ ระบบจะบอกว่าต้องเก็บเดือนละเท่าไร (เว้นว่างได้) · เลือกกระเป๋า เช่น บัญชีออมทรัพย์ แล้วเงินที่เก็บจะโอนเข้ากระเป๋านั้นให้ (ยอดที่เก็บไว้แล้วไม่โอน)</div>
         <div class="recur-actions wide">
           <button class="primary" type="submit" id="gSave">ตั้งเป้า</button>
           <button type="button" id="gCancel" hidden>ยกเลิกการแก้ไข</button>
@@ -587,6 +588,9 @@
     <p class="ask-msg" id="askMsg"></p>
     <label id="askField"><span id="askLabel"></span>
       <input id="askInput" autocomplete="off">
+    </label>
+    <label id="askSelField" hidden><span id="askSelLabel"></span>
+      <select id="askSelect"></select>
     </label>
     <div class="msg err" id="askErr"></div>
     <div class="buttons">

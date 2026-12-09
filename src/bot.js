@@ -262,6 +262,7 @@ const HELP = `📝 วิธีจด
 • ตั้งเป้า เที่ยวญี่ปุ่น 50000 ภายใน มิ.ย. 70
 • เก็บ 2000 เที่ยวญี่ปุ่น → เก็บเงินเข้าเป้า
 • ถอนเป้า 1000 เที่ยวญี่ปุ่น
+• ผูกเป้า เที่ยวญี่ปุ่น @ออมทรัพย์ → เก็บเงินแล้วโอนเข้ากระเป๋านั้นให้
 • ลบเป้า เที่ยวญี่ปุ่น
 
 🔁 รายการประจำ (จดให้เองทุกเดือน)
@@ -377,7 +378,8 @@ const SEARCH_CMD = /^ค้นหา\s*(.*)$/;
 const isViewCommand = (t) => (MONTH_CMD.test(t) && !!parseMonthArg(t.match(MONTH_CMD)[1])) || WEEK_CMD.test(t) || SEARCH_CMD.test(t) || DAY_CMD.test(t) ||
   BUDGET_CMD.test(t) || WALLET_CMD.test(t) || ADD_WALLET_CMD.test(t) || (/[>→]/.test(t) && !!parseTransfer(t)) ||
   RECUR_LIST.test(t) || RECUR_ADD.test(t) || RECUR_DEL.test(t) ||
-  GOAL_LIST.test(t) || GOAL_ADD.test(t) || GOAL_DEL.test(t) || GOAL_TAKE.test(t) || (GOAL_SAVE.test(t) && /\d/.test(t));
+  GOAL_LIST.test(t) || GOAL_ADD.test(t) || GOAL_DEL.test(t) || GOAL_TAKE.test(t) || (GOAL_SAVE.test(t) && /\d/.test(t)) ||
+  GOAL_LINK.test(t) || GOAL_UNLINK.test(t);
 
 const MONTH_NAMES = [
   ['มค', 'มกราคม', 'มกรา'], ['กพ', 'กุมภาพันธ์', 'กุมภา'], ['มีค', 'มีนาคม', 'มีนา'], ['เมย', 'เมษายน', 'เมษา'],
@@ -736,9 +738,23 @@ const GOAL_ADD = /^ตั้งเป้า(?:หมาย)?\s*(.*)$/;
 const GOAL_SAVE = /^(?:ออม|เก็บ(?:เงิน)?|หยอด(?:กระปุก)?)\s*(.*)$/;
 const GOAL_TAKE = /^ถอน(?:เงิน)?(?:จาก)?เป้า(?:หมาย)?\s*(.*)$/;
 const GOAL_DEL = /^ลบเป้า(?:หมาย)?\s*(.*)$/;
-const GOAL_USAGE = 'รูปแบบ: ตั้งเป้า เที่ยวญี่ปุ่น 50000 ภายใน มิ.ย. 70\nหรือ ตั้งเป้า เงินสำรอง 100000 (ไม่กำหนดวัน)\nวันที่ต้องการพิมพ์ได้หลายแบบ เช่น 30/6/2570, ภายใน 6 เดือน, 1 ปี, สิ้นปี';
+const GOAL_LINK = /^ผูกเป้า(?:หมาย)?\s*(.*)$/;
+const GOAL_UNLINK = /^(?:ยกเลิก|เลิก)ผูกเป้า(?:หมาย)?\s*(.*)$/;
+const GOAL_USAGE = 'รูปแบบ: ตั้งเป้า เที่ยวญี่ปุ่น 50000 ภายใน มิ.ย. 70\nหรือ ตั้งเป้า เงินสำรอง 100000 (ไม่กำหนดวัน)\nวันที่ต้องการพิมพ์ได้หลายแบบ เช่น 30/6/2570, ภายใน 6 เดือน, 1 ปี, สิ้นปี\nใส่ @กระเป๋า ท้ายคำสั่ง เพื่อเก็บเงินไว้ในกระเป๋านั้น';
 const NUM_WORD = /^[\d,]+(?:\.\d+)?$/;
-const goals = (uid) => { const today = now().date; return repo.listGoals(uid).map((g) => goalView(g, today)); };
+/** เป้าทั้งหมด + account = กระเป๋าของเป้า (ยังใช้อยู่) หรือ null ถ้าไม่ผูก */
+const goals = (uid) => {
+  const today = now().date;
+  const accounts = repo.listAccounts(uid);
+  return repo.listGoals(uid).map((g) => ({ ...goalView(g, today), account: accounts.find((a) => a.id === g.account_id && !a.archived) ?? null }));
+};
+
+/** แยก @กระเป๋า ออกจากข้อความ → { rest, word } (word = null ถ้าไม่ได้พิมพ์ @) */
+function splitAccountWord(text) {
+  const at = String(text ?? '').match(AT_ACCOUNT);
+  if (!at) return { rest: String(text ?? '').trim(), word: null };
+  return { rest: text.replace(at[0], ' ').trim().replace(/\s+/g, ' '), word: at[1] };
+}
 const goalViewOf = (uid, id) => goals(uid).find((g) => g.id === id);
 
 function goalLines(v) {
@@ -747,6 +763,7 @@ function goalLines(v) {
     `${bar(v.percent)} ${v.percent}%`,
     `${fmt(v.saved)} / ${fmt(v.target)} บาท${v.done ? '' : ` · เหลือ ${fmt(v.remaining)}`}`,
   ];
+  if (v.account) lines.push(`🏦 เก็บไว้ใน ${accName(v.account)}`);
   if (v.done) lines.push('ครบเป้าแล้ว เก่งมากครับ 👏');
   else if (v.overdue) lines.push(`⏰ เลยวันที่ต้องการ (${shortDate(v.deadline)}) แล้ว ยังขาด ${fmt(v.remaining)} บาท`);
   else if (v.deadline) {
@@ -769,7 +786,10 @@ function goalsText(uid) {
 }
 
 /** ตั้งเป้า <ชื่อ> <ยอด> [ภายใน <วันที่ / 6 เดือน / มิ.ย. 70>] */
-function addGoalCommand(uid, rest) {
+function addGoalCommand(uid, text) {
+  const { rest, word } = splitAccountWord(text);
+  const account = word ? findAccount(repo.listAccounts(uid), word) : null;
+  if (word && !account) return unknownAccount(uid, word);
   const words = rest.trim().split(/\s+/).filter(Boolean);
   let pick = null;
   let lastError = null;
@@ -787,13 +807,14 @@ function addGoalCommand(uid, rest) {
   if (!(pick.target > 0) || pick.target >= 1e9) return 'ยอดเป้าหมายไม่ถูกต้องครับ';
   if (repo.goalNameTaken(uid, nm.name)) return `มีเป้าชื่อ "${nm.name}" อยู่แล้วครับ`;
   if (repo.listGoals(uid).length >= MAX_GOALS) return `มีเป้าหมายได้ไม่เกิน ${MAX_GOALS} เป้าครับ`;
-  const g = repo.addGoal(uid, { name: nm.name, target: pick.target, deadline: pick.deadline });
+  const g = repo.addGoal(uid, { name: nm.name, target: pick.target, deadline: pick.deadline, account_id: account?.id ?? null });
   const v = goalViewOf(uid, g.id);
   return {
     text: [
       `🐷 ตั้งเป้า "${v.name}" ${fmt(v.target)} บาทแล้วครับ`,
       v.deadline ? `📅 ภายใน ${shortDate(v.deadline)} (${v.days_left <= 31 ? `อีก ${v.days_left} วัน` : `อีก ${v.months_left} เดือน`})` : null,
       v.per_month ? `💡 ต้องเก็บ${v.months_left === 1 ? '' : 'เดือนละ'} ${fmt(v.per_month)} บาท` : null,
+      v.account ? `🏦 เก็บไว้ใน ${accName(v.account)} (เก็บเงินแล้วโอนจากกระเป๋าหลักเข้าให้)` : null,
       '',
       `เก็บเงินเข้าเป้า: เก็บ 2000 ${v.name}`,
     ].filter((x) => x !== null).join('\n'),
@@ -811,8 +832,11 @@ function amountAndName(rest) {
 }
 
 /** เก็บ / ถอน (sign = 1 / -1) */
-function goalMoneyCommand(uid, rest, sign) {
+function goalMoneyCommand(uid, text, sign) {
   const verb = sign > 0 ? 'เก็บ' : 'ถอนเป้า';
+  const { rest, word } = splitAccountWord(text);
+  const acc = word ? findAccount(repo.listAccounts(uid), word) : null;
+  if (word && !acc) return unknownAccount(uid, word);
   const r = amountAndName(rest);
   if (!r) return `รูปแบบ: ${verb} 2000 เที่ยวญี่ปุ่น`;
   if (!(r.amount > 0) || r.amount >= 1e9) return 'จำนวนเงินไม่ถูกต้องครับ';
@@ -827,23 +851,28 @@ function goalMoneyCommand(uid, rest, sign) {
   if (!goal) {
     return {
       text: `${r.name ? `ไม่เจอเป้าชื่อ "${r.name}" ครับ\n` : ''}${sign > 0 ? 'เก็บเข้า' : 'ถอนจาก'}เป้าไหนครับ? (${fmt(r.amount)} บาท)`,
-      quick: [...list.slice(0, 12).map((g) => qPost(`🐷 ${g.name}`, `gsave:${g.id}:${sign * r.amount}`, `${verb} ${r.amount} ${g.name}`)), CANCEL],
+      quick: [...list.slice(0, 12).map((g) => qPost(`🐷 ${g.name}`, `gsave:${g.id}:${sign * r.amount}${acc ? `:${acc.id}` : ''}`, `${verb} ${r.amount} ${g.name}`)), CANCEL],
     };
   }
-  return goalMoney(uid, goal.id, sign * r.amount, 'line');
+  return goalMoney(uid, goal.id, sign * r.amount, 'line', acc);
 }
 
-/** บันทึกเงินเข้า/ออกเป้า แล้วตอบความคืบหน้า */
-function goalMoney(uid, goalId, amount, source) {
+/**
+ * บันทึกเงินเข้า/ออกเป้า แล้วตอบความคืบหน้า
+ * acc = กระเป๋าที่พิมพ์ @ มา (ต้นทางตอนเก็บ / ปลายทางตอนถอน) ใช้เฉพาะเป้าที่ผูกกระเป๋า ไม่ระบุ = กระเป๋าหลัก
+ */
+function goalMoney(uid, goalId, amount, source, acc = null) {
   const before = goalViewOf(uid, goalId);
   if (!before || before.archived) return 'เป้านี้ถูกลบหรือปิดไปแล้วครับ';
   if (amount < 0 && before.saved + amount < -0.001) return `ถอนได้ไม่เกินยอดที่เก็บไว้ (${fmt(before.saved)} บาท) ครับ`;
-  const e = repo.addGoalEntry(uid, goalId, { amount, date: now().date, source });
+  const e = repo.addGoalEntry(uid, goalId, { amount, date: now().date, source, account_id: acc?.id ?? null });
   const v = goalViewOf(uid, goalId);
   const head = amount > 0 ? `🐷 เก็บเข้า "${v.name}" ${fmt(amount)} บาทแล้วครับ` : `↩️ ถอนจาก "${v.name}" ${fmt(-amount)} บาทแล้วครับ`;
+  const moved = e.transfer_id ? `\n🔁 โอน ${e.from_name} → ${e.to_name} แล้ว (ไม่นับเป็นรายจ่าย)`
+    : acc && !before.account ? '\n(เป้านี้ไม่ได้ผูกกระเป๋า จึงไม่ได้โอนเงิน)' : '';
   const cheer = amount > 0 && v.done && !before.done ? '\n\n🎉 ครบเป้าแล้ว! เก่งมากครับ' : '';
   return {
-    text: `${head}\n\n${goalLines(v)}${cheer}`,
+    text: `${head}${moved}\n\n${goalLines(v)}${cheer}`,
     quick: [qPost('↩️ ยกเลิก', `gundo:${e.id}`, 'ยกเลิกรายการนี้'), qText('🐷 ดูเป้าทั้งหมด', 'เป้า'), ...MENU],
   };
 }
@@ -862,8 +891,30 @@ function deleteGoalCommand(uid, name) {
   return confirmDeleteGoal(g);
 }
 
+/** ผูกเป้า <ชื่อ> @กระเป๋า / เลิกผูกเป้า <ชื่อ> (เป้าเดียวไม่ต้องพิมพ์ชื่อ) */
+function linkGoalCommand(uid, text, link) {
+  const { rest, word } = splitAccountWord(text);
+  const usage = link ? 'รูปแบบ: ผูกเป้า เที่ยวญี่ปุ่น @ออมทรัพย์' : 'รูปแบบ: เลิกผูกเป้า เที่ยวญี่ปุ่น';
+  const list = goals(uid).filter((g) => !g.archived);
+  if (!list.length) return 'ยังไม่มีเป้าหมายการออมครับ';
+  if (link && !word) return `${usage}\n(เก็บเงินเข้าเป้าแล้ว ระบบจะโอนจากกระเป๋าหลักเข้ากระเป๋านั้นให้)`;
+  const acc = word ? findAccount(repo.listAccounts(uid), word) : null;
+  if (word && !acc) return unknownAccount(uid, word);
+  const g = rest ? findGoal(list, rest) : list.length === 1 ? list[0] : null;
+  if (!g) return `${rest ? `ไม่เจอเป้าชื่อ "${rest}" ครับ\n` : ''}${usage}\nเป้าที่มี: ${list.map((x) => x.name).join(', ')}`;
+  if (!link && !g.account) return `เป้า "${g.name}" ไม่ได้ผูกกระเป๋าอยู่แล้วครับ`;
+  repo.updateGoal(uid, g.id, { account_id: link ? acc.id : null });
+  const note = g.saved > 0 ? `\nเงินที่เก็บไว้แล้ว ${fmt(g.saved)} บาท ไม่ได้ย้ายให้ (ย้ายเองได้ด้วยคำสั่ง โอน)` : '';
+  return {
+    text: link
+      ? `🏦 ผูกเป้า "${g.name}" กับ ${accName(acc)} แล้วครับ\nต่อไปเก็บเงินเข้าเป้า ระบบจะโอนจากกระเป๋าหลักเข้า ${acc.name} ให้ (เก็บ 2000 @กระเป๋า เพื่อเลือกต้นทาง)${note}`
+      : `เลิกผูกเป้า "${g.name}" กับ ${g.account.name} แล้วครับ\nต่อไปเก็บเงินเข้าเป้าจะไม่ย้ายเงินระหว่างกระเป๋า`,
+    quick: [qText('🐷 ดูเป้าทั้งหมด', 'เป้า'), ...MENU],
+  };
+}
+
 const confirmDeleteGoal = (g) => ({
-  text: `ลบเป้า "${g.name}" ใช่ไหมครับ?\nเก็บไว้แล้ว ${fmt(g.saved)} บาท ประวัติการเก็บเงินของเป้านี้จะหายทั้งหมด\n(ไม่กระทบรายรับรายจ่าย)`,
+  text: `ลบเป้า "${g.name}" ใช่ไหมครับ?\nเก็บไว้แล้ว ${fmt(g.saved)} บาท ประวัติการเก็บเงินของเป้านี้จะหายทั้งหมด\n(ไม่กระทบรายรับรายจ่าย${g.account ? ` และเงินใน ${g.account.name} ยังอยู่เหมือนเดิม` : ''})`,
   quick: [qPost('🗑️ ลบเลย', `gdel:${g.id}`, 'ลบเป้า'), CANCEL],
 });
 
@@ -1321,9 +1372,12 @@ export function handlePostback(user, data) {
   }
 
   if (action === 'gsave') {
-    const amount = Number(arg);
+    const [amt, accId] = arg.split(':');
+    const amount = Number(amt);
     if (!Number.isFinite(amount) || !amount || Math.abs(amount) >= 1e9) return 'ปุ่มนี้ใช้ไม่ได้แล้วครับ';
-    return goalMoney(uid, Number(idPart), amount, 'line');
+    const acc = accId ? activeAccounts(uid).find((a) => a.id === Number(accId)) : null;
+    if (accId && !acc) return 'กระเป๋านี้ถูกลบหรือปิดใช้ไปแล้วครับ';
+    return goalMoney(uid, Number(idPart), amount, 'line', acc);
   }
   if (action === 'gundo') {
     const e = repo.getGoalEntry(uid, Number(idPart));
@@ -1331,7 +1385,8 @@ export function handlePostback(user, data) {
     if (repo.goalSaved(uid, e.goal_id) - e.amount < -0.001) return 'ยกเลิกไม่ได้ เพราะยอดเก็บจะติดลบ (มีการถอนไปแล้ว)';
     repo.deleteGoalEntry(uid, e.id);
     const v = goalViewOf(uid, e.goal_id);
-    return { text: `↩️ ยกเลิกแล้วครับ${v ? `\n\n${goalLines(v)}` : ''}`, quick: [qText('🐷 ดูเป้าทั้งหมด', 'เป้า'), ...MENU] };
+    const moved = e.transfer_id ? ` (ยกเลิกการโอน ${e.from_name} → ${e.to_name} ด้วย)` : '';
+    return { text: `↩️ ยกเลิกแล้วครับ${moved}${v ? `\n\n${goalLines(v)}` : ''}`, quick: [qText('🐷 ดูเป้าทั้งหมด', 'เป้า'), ...MENU] };
   }
   if (action === 'gdelask' || action === 'gdel') {
     const g = goalViewOf(uid, Number(idPart));
@@ -1351,6 +1406,8 @@ export function handlePostback(user, data) {
 
   if (action === 'xdel') {
     const x = repo.getTransfer(uid, Number(idPart));
+    const ge = x && repo.goalEntryByTransfer(uid, x.id);
+    if (ge) return `การโอนนี้มาจากเป้า "${ge.goal_name}" ครับ ยกเลิกได้ที่ประวัติของเป้าในหน้าเว็บ`;
     if (!x || !repo.deleteTransfer(uid, x.id)) return 'การโอนนี้ถูกยกเลิกไปแล้วครับ';
     return { text: `↩️ ยกเลิกการโอน ${fmt(x.amount)} บาท (${x.from_name} → ${x.to_name}) แล้วครับ`, quick: [qText('👛 ดูกระเป๋า', 'กระเป๋า'), ...MENU] };
   }
@@ -1511,6 +1568,10 @@ export function handleText(user, input) {
   if (m && !m[1]) return goalsText(uid); // "เก็บ" / "เก็บเงิน" เฉยๆ
   m = t.match(GOAL_DEL);
   if (m) return deleteGoalCommand(uid, m[1]);
+  m = t.match(GOAL_UNLINK);
+  if (m) return linkGoalCommand(uid, m[1], false);
+  m = t.match(GOAL_LINK);
+  if (m) return linkGoalCommand(uid, m[1], true);
   if (RECUR_LIST.test(t)) return recurringText(uid);
   m = t.match(RECUR_ADD);
   if (m) return addRecurringCommand(uid, m[1]);

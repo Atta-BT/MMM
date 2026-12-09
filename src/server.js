@@ -592,6 +592,13 @@ function parseGoal(uid, b, { create = false, id = 0 } = {}) {
     if (typeof b.archived !== 'boolean') return { error: 'archived ต้องเป็น true หรือ false' };
     c.archived = b.archived;
   }
+  if (b.account_id !== undefined) {
+    // กระเป๋าที่เก็บเงินของเป้า (null = ไม่ผูก) · กระเป๋าที่ปิดใช้แล้วผูกใหม่ไม่ได้ แต่ส่งค่าเดิมกลับมาได้
+    const old = id ? repo.getGoal(uid, id) : null;
+    const a = pickAccount(uid, b.account_id, { keepId: old?.account_id ?? null });
+    if (a.error) return a;
+    c.account_id = a.id;
+  }
   let saved = 0;
   if (create && b.saved !== undefined && b.saved !== null && b.saved !== '') {
     saved = Number(b.saved);
@@ -1050,6 +1057,8 @@ async function route(req, res) {
 
   m = p.match(/^\/api\/transfers\/(\d+)$/);
   if (m && method === 'DELETE') {
+    const ge = repo.goalEntryByTransfer(uid, Number(m[1]));
+    if (ge) return send(res, 400, { error: `การโอนนี้มาจากเป้า "${ge.goal_name}" ยกเลิกได้ที่ประวัติของเป้าในหน้าเป้าหมายการออม` });
     if (!repo.deleteTransfer(uid, Number(m[1]))) return send(res, 404, { error: 'ไม่พบรายการโอน' });
     return send(res, 200, { ok: true });
   }
@@ -1092,9 +1101,12 @@ async function route(req, res) {
         if (b.date !== undefined && (!realDate(String(b.date)) || b.date > now().date)) return send(res, 400, { error: 'วันที่ไม่ถูกต้อง (ต้องไม่เกินวันนี้)' });
         const note = String(b.note ?? '').trim();
         if (note.length > 100) return send(res, 400, { error: 'บันทึกยาวไม่เกิน 100 ตัวอักษร' });
+        // เป้าที่ผูกกระเป๋า: account_id = กระเป๋าต้นทาง (เก็บ) / ปลายทาง (ถอน) ไม่ระบุ = กระเป๋าหลัก
+        const acc = pickAccount(uid, b.account_id);
+        if (acc.error) return send(res, 400, { error: acc.error });
         const saved = repo.goalSaved(uid, goal.id);
         if (amount < 0 && saved + amount < -0.001) return send(res, 400, { error: `ถอนได้ไม่เกินยอดที่เก็บไว้ (${saved.toLocaleString('en-US')} บาท)` });
-        const entry = repo.addGoalEntry(uid, goal.id, { amount, date: b.date, note, source: 'web' });
+        const entry = repo.addGoalEntry(uid, goal.id, { amount, date: b.date, note, source: 'web', account_id: acc.id });
         return send(res, 201, { entry, goal: goalById(uid, goal.id) });
       }
     } else if (method === 'DELETE') {
