@@ -59,6 +59,9 @@
       <a class="tile" href="#budget" style="--c:#0b8a7a">
         <span class="ic">🎯</span><b>งบประมาณ</b><small id="tBudget">ตั้งงบรายเดือน</small>
       </a>
+      <a class="tile" href="#goals" style="--c:#c2508a">
+        <span class="ic">🐷</span><b>เป้าหมายออม</b><small id="tGoals">ตั้งเป้าเก็บเงิน</small>
+      </a>
       <a class="tile" href="#recurring" style="--c:#4a6fd0">
         <span class="ic">🔁</span><b>รายการประจำ</b><small id="tRecurring">เงินเดือน ค่าผ่อน จดให้เอง</small>
       </a>
@@ -297,6 +300,34 @@
       </form>
       <div class="msg err" id="wMsg" role="alert"></div>
       <div class="hint">ยอดเงินตอนนี้ = เงินที่มีอยู่จริงก่อนเริ่มจด (บัตรเครดิตใส่ยอดค้างเป็นค่าติดลบ เช่น -2500) · จดรายการเข้ากระเป๋าไหนเลือกได้ตอนจด ใน LINE พิมพ์ <b>ข้าว 60 @บัตร</b></div>
+    </section>
+  </section>
+
+  <!-- ================= เป้าหมายการออม ================= -->
+  <section class="view" id="view-goals" hidden>
+    <section class="card">
+      <div class="wallet-total" id="goalTotalRow" hidden><span>เก็บรวมทุกเป้า</span><b id="goalTotal">–</b></div>
+      <div id="goalList"></div>
+      <details class="archived" id="goalArchivedBox" hidden>
+        <summary>เป้าที่ปิดแล้ว (<span id="goalArchivedCount">0</span>)</summary>
+        <div id="goalArchived"></div>
+      </details>
+      <div class="hint">เงินเข้าเป้าเป็นการกันเงินไว้ ไม่นับเป็นรายจ่าย และไม่ย้ายเงินระหว่างกระเป๋า (ถ้าโอนเข้าบัญชีออมจริง ใช้ "โอน" ในหน้ากระเป๋าเงิน) · ใน LINE พิมพ์ <b>เก็บ 2000 เที่ยวญี่ปุ่น</b></div>
+    </section>
+    <section class="card" id="goalCard">
+      <h2 id="goalFormTitle">+ ตั้งเป้าใหม่</h2>
+      <form class="recur-form" id="goalForm" novalidate>
+        <label class="wide"><span>ชื่อเป้าหมาย</span><input id="gName" type="text" maxlength="50" autocomplete="off" placeholder="เช่น เที่ยวญี่ปุ่น, เงินสำรองฉุกเฉิน"></label>
+        <label><span>ยอดเป้าหมาย (บาท)</span><input id="gTarget" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+        <label><span>อยากได้ภายในวันที่</span><input id="gDeadline" type="date"><span class="be-date" id="gDeadlineBe" aria-hidden="true"></span></label>
+        <label class="wide" id="gSavedRow"><span>เก็บไว้แล้ว (บาท)</span><input id="gSaved" type="text" inputmode="decimal" autocomplete="off" placeholder="ไม่มีก็เว้นว่าง"></label>
+        <div class="hint wide">ใส่วันที่ต้องการ ระบบจะบอกว่าต้องเก็บเดือนละเท่าไร (เว้นว่างได้)</div>
+        <div class="recur-actions wide">
+          <button class="primary" type="submit" id="gSave">ตั้งเป้า</button>
+          <button type="button" id="gCancel" hidden>ยกเลิกการแก้ไข</button>
+        </div>
+        <div class="msg err wide" id="gMsg" role="alert"></div>
+      </form>
     </section>
   </section>
 

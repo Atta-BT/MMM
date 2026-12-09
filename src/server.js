@@ -10,6 +10,7 @@ import { ALL_CATEGORIES, BILL_CATEGORY, DEFAULT_ICON, publicCategories, icon as 
 import { verifySignature, handleWebhook, startReminders } from './bot.js';
 import { now, addMonths, daysInMonth, addDays } from './time.js';
 import { budgetAlerts } from './budget.js';
+import { goalView, cleanGoalName, checkDeadline, MAX_GOALS } from './goals.js';
 import {
   parseCsv, guessHeader, guessMapping, buildItems, markDuplicates, countStatus,
   IMPORT_FIELDS, DEFAULT_TYPES, MAX_IMPORT_ROWS, MAX_IMPORT_CHARS,
@@ -558,6 +559,52 @@ function analyzeImport(uid, b) {
   return { ...out, items, counts: countStatus(items), problem: null };
 }
 
+/**
+ * ตรวจข้อมูลเป้าหมาย (สร้าง: ต้องมี name target · แก้: ส่งเฉพาะช่องที่จะแก้) คืน { changes, saved } หรือ { error }
+ */
+function parseGoal(uid, b, { create = false, id = 0 } = {}) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return { error: 'ข้อมูลไม่ถูกต้อง' };
+  const c = {};
+  if (create || b.name !== undefined) {
+    const r = cleanGoalName(b.name);
+    if (r.error) return r;
+    if (repo.goalNameTaken(uid, r.name, id)) return { error: `มีเป้าชื่อ "${r.name}" อยู่แล้ว` };
+    c.name = r.name;
+  }
+  if (create || b.target !== undefined) {
+    const t = Number(b.target);
+    if (!Number.isFinite(t) || t <= 0 || t >= 1e9) return { error: 'ยอดเป้าหมายต้องมากกว่า 0' };
+    c.target = t;
+  }
+  if (b.deadline !== undefined) {
+    if (b.deadline === null || b.deadline === '') c.deadline = null;
+    else {
+      if (!realDate(String(b.deadline))) return { error: 'วันที่ต้องการไม่ถูกต้อง' };
+      const err = checkDeadline(b.deadline, now().date);
+      // แก้เป้าเดิมที่เลยกำหนดไปแล้ว: ส่งวันเดิมกลับมาได้
+      const old = id ? repo.getGoal(uid, id) : null;
+      if (err && b.deadline !== old?.deadline) return { error: err };
+      c.deadline = b.deadline;
+    }
+  }
+  if (b.archived !== undefined) {
+    if (typeof b.archived !== 'boolean') return { error: 'archived ต้องเป็น true หรือ false' };
+    c.archived = b.archived;
+  }
+  let saved = 0;
+  if (create && b.saved !== undefined && b.saved !== null && b.saved !== '') {
+    saved = Number(b.saved);
+    if (!Number.isFinite(saved) || saved < 0 || saved >= 1e9) return { error: 'ยอดที่เก็บไว้แล้วไม่ถูกต้อง' };
+  }
+  return { changes: c, saved };
+}
+
+const goalsList = (uid) => {
+  const today = now().date;
+  return repo.listGoals(uid).map((g) => goalView(g, today));
+};
+const goalById = (uid, id) => goalsList(uid).find((g) => g.id === id);
+
 const importItemView = (t) => ({
   line: t.line, status: t.status, error: t.error, warning: t.warning,
   date: t.date, type: t.type, amount: t.amount, category: t.category, note: t.note, account: t.account,
@@ -1004,6 +1051,59 @@ async function route(req, res) {
   if (m && method === 'DELETE') {
     if (!repo.deleteTransfer(uid, Number(m[1]))) return send(res, 404, { error: 'ไม่พบรายการโอน' });
     return send(res, 200, { ok: true });
+  }
+
+  // --- เป้าหมายการออม ---
+  if (p === '/api/goals' && method === 'GET') {
+    const goals = goalsList(uid);
+    return send(res, 200, { goals, total_saved: Math.round(goals.filter((g) => !g.archived).reduce((sum, g) => sum + g.saved, 0) * 100) / 100 });
+  }
+
+  if (p === '/api/goals' && method === 'POST') {
+    if (repo.listGoals(uid).length >= MAX_GOALS) return send(res, 400, { error: `มีเป้าหมายได้ไม่เกิน ${MAX_GOALS} เป้า (ลบเป้าที่ไม่ใช้ก่อน)` });
+    const r = parseGoal(uid, await readJson(req), { create: true });
+    if (r.error) return send(res, 400, { error: r.error });
+    const g = repo.addGoal(uid, { ...r.changes, saved: r.saved });
+    return send(res, 201, goalById(uid, g.id));
+  }
+
+  m = p.match(/^\/api\/goals\/(\d+)(\/entries(?:\/(\d+))?)?$/);
+  if (m) {
+    const goal = repo.getGoal(uid, Number(m[1]));
+    if (!goal) return send(res, 404, { error: 'ไม่พบเป้าหมาย' });
+    if (!m[2]) {
+      if (method === 'PATCH') {
+        const r = parseGoal(uid, await readJson(req), { id: goal.id });
+        if (r.error) return send(res, 400, { error: r.error });
+        repo.updateGoal(uid, goal.id, r.changes);
+        return send(res, 200, goalById(uid, goal.id));
+      }
+      if (method === 'DELETE') {
+        repo.deleteGoal(uid, goal.id);
+        return send(res, 200, { ok: true });
+      }
+    } else if (!m[3]) {
+      if (method === 'GET') return send(res, 200, repo.listGoalEntries(uid, goal.id, 100));
+      if (method === 'POST') {
+        const b = await readJson(req);
+        const amount = Number(b.amount);
+        if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) >= 1e9) return send(res, 400, { error: 'จำนวนเงินไม่ถูกต้อง' });
+        if (b.date !== undefined && (!realDate(String(b.date)) || b.date > now().date)) return send(res, 400, { error: 'วันที่ไม่ถูกต้อง (ต้องไม่เกินวันนี้)' });
+        const note = String(b.note ?? '').trim();
+        if (note.length > 100) return send(res, 400, { error: 'บันทึกยาวไม่เกิน 100 ตัวอักษร' });
+        const saved = repo.goalSaved(uid, goal.id);
+        if (amount < 0 && saved + amount < -0.001) return send(res, 400, { error: `ถอนได้ไม่เกินยอดที่เก็บไว้ (${saved.toLocaleString('en-US')} บาท)` });
+        const entry = repo.addGoalEntry(uid, goal.id, { amount, date: b.date, note, source: 'web' });
+        return send(res, 201, { entry, goal: goalById(uid, goal.id) });
+      }
+    } else if (method === 'DELETE') {
+      const e = repo.getGoalEntry(uid, Number(m[3]));
+      if (!e || e.goal_id !== goal.id) return send(res, 404, { error: 'ไม่พบรายการนี้' });
+      // ลบรายการเก็บเงินที่ทำให้ยอดติดลบไม่ได้ (เช่น ลบรายการเก็บ แต่ถอนไปแล้ว)
+      if (repo.goalSaved(uid, goal.id) - e.amount < -0.001) return send(res, 400, { error: 'ลบไม่ได้ เพราะจะทำให้ยอดเก็บติดลบ (ลบรายการถอนก่อน)' });
+      repo.deleteGoalEntry(uid, e.id);
+      return send(res, 200, { ok: true, goal: goalById(uid, goal.id) });
+    }
   }
 
   // --- รายการประจำอัตโนมัติ ---

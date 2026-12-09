@@ -62,9 +62,11 @@ export function parseCsv(input) {
 
 // ---------------- แปลงค่าในช่อง ----------------
 const pad = (n) => String(n).padStart(2, '0');
-function isoDate(y, m, d) {
-  if (y < 100) y = y >= 50 ? 2500 + y - 543 : 2000 + y; // 69 = พ.ศ. 2569, 26 = ค.ศ. 2026
-  else if (y > 2400) y -= 543; // ปี พ.ศ.
+/** ปีในไฟล์ → ค.ศ.: 69 = พ.ศ. 2569, 26 = ค.ศ. 2026, 2569 = พ.ศ. */
+export const fullYear = (y) => (y < 100 ? (y >= 50 ? 2500 + y - 543 : 2000 + y) : y > 2400 ? y - 543 : y);
+
+export function isoDate(y, m, d) {
+  y = fullYear(y);
   const s = `${y}-${pad(m)}-${pad(d)}`;
   const t = new Date(`${s}T00:00:00Z`);
   return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s ? s : null;

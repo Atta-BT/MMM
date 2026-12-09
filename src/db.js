@@ -179,6 +179,8 @@ export function deleteUser(id) {
     db.prepare('DELETE FROM accounts WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM recurring_runs WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM recurring WHERE user_id = ?').run(id);
+    db.prepare('DELETE FROM goal_entries WHERE user_id = ?').run(id);
+    db.prepare('DELETE FROM goals WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM users WHERE id = ?').run(id);
     db.exec('COMMIT');
@@ -780,6 +782,86 @@ export function runRecurringOnce(userId, id, month, date) {
     throw e;
   }
 }
+
+// ---------- เป้าหมายการออม (เงินเข้าเป้าไม่นับเป็นรายจ่าย และไม่ย้ายเงินระหว่างกระเป๋า) ----------
+export const GOAL_FIELDS = ['name', 'target', 'deadline', 'archived'];
+
+export const getGoal = (userId, id) => db.prepare('SELECT * FROM goals WHERE id = ? AND user_id = ?').get(id, userId);
+
+/** เป้าทั้งหมดของผู้ใช้ + ยอดเก็บแล้ว (saved) ยอดเก็บเดือนนี้ (this_month) และจำนวนครั้ง (entries) เรียงเป้าที่ยังเปิดก่อน */
+export function listGoals(userId, month = now().month) {
+  return db
+    .prepare(
+      `SELECT g.*,
+         COALESCE((SELECT SUM(e.amount) FROM goal_entries e WHERE e.goal_id = g.id AND e.user_id = g.user_id), 0) AS saved,
+         COALESCE((SELECT SUM(e.amount) FROM goal_entries e WHERE e.goal_id = g.id AND e.user_id = g.user_id AND substr(e.date, 1, 7) = ?), 0) AS this_month,
+         (SELECT COUNT(*) FROM goal_entries e WHERE e.goal_id = g.id AND e.user_id = g.user_id) AS entries
+       FROM goals g WHERE g.user_id = ? ORDER BY g.archived, g.id`
+    )
+    .all(month, userId);
+}
+
+export const goalNameTaken = (userId, name, exceptId = 0) =>
+  !!db.prepare('SELECT 1 FROM goals WHERE user_id = ? AND lower(name) = lower(?) AND id != ?').get(userId, name, exceptId);
+
+/** ผู้เรียกตรวจค่ามาแล้ว · saved = ยอดที่เก็บไว้แล้วก่อนเริ่มจด (บันทึกเป็นรายการแรก) */
+export function addGoal(userId, { name, target, deadline = null, saved = 0 }) {
+  const n = now();
+  db.exec('BEGIN');
+  try {
+    const id = Number(db.prepare('INSERT INTO goals (user_id, name, target, deadline, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(userId, name, round2(target), deadline, n.stamp).lastInsertRowid);
+    if (saved > 0) addGoalEntry(userId, id, { amount: saved, date: n.date, note: 'ยอดที่เก็บไว้แล้ว' });
+    db.exec('COMMIT');
+    return getGoal(userId, id);
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+export function updateGoal(userId, id, changes) {
+  const keys = GOAL_FIELDS.filter((k) => changes[k] !== undefined);
+  if (keys.length) {
+    const val = (k) => (k === 'archived' ? (changes[k] ? 1 : 0) : k === 'target' ? round2(changes[k]) : changes[k]);
+    db.prepare(`UPDATE goals SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND user_id = ?`)
+      .run(...keys.map(val), now().stamp, id, userId);
+  }
+  return getGoal(userId, id);
+}
+
+export function deleteGoal(userId, id) {
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM goal_entries WHERE goal_id = ? AND user_id = ?').run(id, userId);
+    const ok = db.prepare('DELETE FROM goals WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
+    db.exec('COMMIT');
+    return ok;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+export const goalSaved = (userId, goalId) =>
+  round2(db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM goal_entries WHERE goal_id = ? AND user_id = ?').get(goalId, userId).s);
+
+/** บันทึกเงินเข้า (+) / ถอนออก (−) คืนรายการ หรือ null ถ้าไม่ใช่เป้าของผู้ใช้คนนี้ (ผู้เรียกตรวจยอดถอนแล้ว) */
+export function addGoalEntry(userId, goalId, { amount, date, note = '', source = 'web' }) {
+  if (!getGoal(userId, goalId)) return null;
+  const n = now();
+  const id = Number(db.prepare('INSERT INTO goal_entries (goal_id, user_id, amount, date, note, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(goalId, userId, round2(amount), date || n.date, note, source, n.stamp).lastInsertRowid);
+  return getGoalEntry(userId, id);
+}
+
+export const getGoalEntry = (userId, id) => db.prepare('SELECT * FROM goal_entries WHERE id = ? AND user_id = ?').get(id, userId);
+
+export const listGoalEntries = (userId, goalId, limit = 50) =>
+  db.prepare('SELECT * FROM goal_entries WHERE goal_id = ? AND user_id = ? ORDER BY date DESC, id DESC LIMIT ?').all(goalId, userId, limit);
+
+export const deleteGoalEntry = (userId, id) =>
+  db.prepare('DELETE FROM goal_entries WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
 
 export function rangeSummary(userId, from, to) {
   const totals = db

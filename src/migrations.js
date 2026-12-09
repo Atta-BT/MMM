@@ -260,6 +260,39 @@ export const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 11,
+    name: 'เป้าหมายการออม (goals, goal_entries)',
+    up(db) {
+      // เงินเข้าเป้าเป็นบัญชีแยก (กันเงินไว้) ไม่นับเป็นรายจ่ายและไม่ย้ายเงินระหว่างกระเป๋า
+      // goal_entries.amount: บวก = เก็บเข้า, ลบ = ถอนออก ยอดเก็บแล้ว = SUM(amount)
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS goals (
+          id          INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id     INTEGER NOT NULL,
+          name        TEXT NOT NULL,
+          target      REAL NOT NULL CHECK (target > 0),
+          deadline    TEXT,                         -- YYYY-MM-DD (NULL = ไม่กำหนดวัน)
+          archived    INTEGER NOT NULL DEFAULT 0,   -- ปิดเป้าแล้ว (ซ่อนจากรายการหลัก ประวัติยังอยู่)
+          created_at  TEXT NOT NULL,
+          updated_at  TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_goals_user ON goals(user_id);
+
+        CREATE TABLE IF NOT EXISTS goal_entries (
+          id          INTEGER PRIMARY KEY AUTOINCREMENT,
+          goal_id     INTEGER NOT NULL,
+          user_id     INTEGER NOT NULL,
+          amount      REAL NOT NULL CHECK (amount <> 0),
+          date        TEXT NOT NULL,
+          note        TEXT NOT NULL DEFAULT '',
+          source      TEXT NOT NULL DEFAULT 'web',  -- web | line
+          created_at  TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_goal_entries_goal ON goal_entries(user_id, goal_id, date);
+      `);
+    },
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1).version;

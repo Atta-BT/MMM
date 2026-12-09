@@ -317,6 +317,26 @@ button.danger-fill { background: var(--expense); border-color: var(--expense); c
 .acc-pick { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
 .acc-pick select { flex: 1; min-width: 0; color: var(--text); }
 
+/* ---------- เป้าหมายการออม ---------- */
+.goal { padding: 12px 0; border-bottom: 1px dashed var(--line); }
+.goal:last-child { border-bottom: none; }
+.goal-head { display: flex; align-items: baseline; gap: 8px; }
+.goal-head b { font-size: 16px; overflow-wrap: anywhere; min-width: 0; }
+.goal-head .pct { margin-left: auto; font-weight: 600; }
+.goal .bud-track { margin-top: 6px; }
+.goal.done .bud-fill { background: var(--income); }
+.goal-nums { font-size: 13px; margin-top: 4px; }
+.goal-plan { font-size: 13px; color: var(--muted); margin-top: 4px; line-height: 1.6; }
+.goal-plan b { color: var(--text); }
+.goal-plan .warn { color: var(--warn); font-weight: 600; }
+.goal-plan.ok { color: var(--income); font-weight: 600; }
+.goal-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.goal-icons { display: flex; gap: 2px; margin-left: auto; } /* ปุ่มไอคอนอยู่ด้วยกันเสมอ */
+.goal.off .goal-head, .goal.off .goal-nums { opacity: .6; }
+.goal-hist { margin-top: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.goal-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; font-size: 13px; padding: 2px 0; border-bottom: 1px dashed var(--line); }
+.goal-entry:last-child { border-bottom: none; }
+
 /* ---------- นำเข้า CSV ---------- */
 .csv-links { white-space: nowrap; }
 .file-pick { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
@@ -407,6 +427,7 @@ button.danger-fill { background: var(--expense); border-color: var(--expense); c
   .user .actions button { padding: 8px 12px; }
   .filter-foot .ghost { padding: 8px 12px; }
   label.check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+  .archived summary { min-height: 44px; line-height: 44px; padding: 0; } /* คงลูกศร ▶ ไว้ (display: list-item) */
   .table-view summary { display: flex; align-items: center; min-height: 44px; }
   #exportLink { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
   .tx[data-edit] { min-height: 52px; }
