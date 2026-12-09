@@ -218,12 +218,13 @@ const VIEWS = {
   budget:  { title: '🎯 งบประมาณ', load: loadBudget, month: true, skel: '#budgetList' },
   wallets: { title: '👛 กระเป๋าเงิน', load: loadWallets, skel: '#walletList' },
   recurring: { title: '🔁 รายการประจำ', load: loadRecurring, skel: '#recurList' },
+  import:  { title: '📥 นำเข้า CSV', load: async () => {} },
   bills:   { title: '🧾 บิลรายเดือน', load: loadBills, skel: '#bills' },
   account: { title: '👤 บัญชีของฉัน', load: async () => renderAccount() },
   users:   { title: '👥 จัดการผู้ใช้', load: loadUsers, admin: true, skel: '#users' },
 };
 let current = 'home';
-const NO_FAB = ['add', 'account', 'users']; // หน้าที่ไม่แสดงปุ่มลอย +
+const NO_FAB = ['add', 'account', 'users', 'import']; // หน้าที่ไม่แสดงปุ่มลอย +
 
 function route() {
   let v = location.hash.slice(1) || 'home';
@@ -336,7 +337,7 @@ function txRow(t) {
   txById.set(String(t.id), t);
   return `<div class="tx" data-edit="${t.id}" role="button" tabindex="0" title="แตะเพื่อแก้ไขหรือลบ">
     <div>${icon(t.category)}</div>
-    <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${ACCOUNTS.length > 1 && accountById(t.account_id) ? ' · ' + esc(accountById(t.account_id).name) : ''}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : t.source === 'slip' ? ' · สลิป' : t.source === 'recurring' ? ' · อัตโนมัติ' : ''}</div></div>
+    <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${ACCOUNTS.length > 1 && accountById(t.account_id) ? ' · ' + esc(accountById(t.account_id).name) : ''}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : t.source === 'slip' ? ' · สลิป' : t.source === 'recurring' ? ' · อัตโนมัติ' : t.source === 'import' ? ' · นำเข้า' : ''}</div></div>
     <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
     <span class="edit" aria-hidden="true">✎</span>
   </div>`;
@@ -1310,6 +1311,186 @@ $('#billForm').onsubmit = async (ev) => {
   } catch (e) { showError(e); }
 };
 
+// ================= นำเข้า CSV =================
+// ไฟล์อ่านในเครื่อง แล้วส่งข้อความให้ server ตรวจ (ดูตัวอย่าง) ก่อนกดนำเข้าจริง
+const IMP_FIELDS = [
+  ['date', 'วันที่', true], ['amount', 'จำนวนเงิน', true], ['type', 'ประเภท (รับ/จ่าย)'],
+  ['note', 'รายละเอียด'], ['category', 'หมวด'], ['account', 'กระเป๋า'],
+];
+const imp = { text: '', name: '', header: undefined, mapping: undefined, defaultType: 'expense', last: null, result: null, seq: 0 };
+
+/** UTF-8 ก่อน ถ้าไม่ใช่ (Excel ภาษาไทยรุ่นเก่าบันทึกเป็น TIS-620) ใช้ windows-874 */
+function decodeCsv(buf) {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {
+    return new TextDecoder('windows-874').decode(buf);
+  }
+}
+
+function resetImport({ clearFile = true } = {}) {
+  Object.assign(imp, { text: '', name: '', header: undefined, mapping: undefined, defaultType: 'expense', last: null });
+  if (clearFile) $('#impFile').value = '';
+  $('#impMapCard').hidden = true;
+  $('#impCheckCard').hidden = true;
+  $('#impMap').dataset.sig = '';
+}
+
+$('#impFile').onchange = async () => {
+  const f = $('#impFile').files[0];
+  $('#impFileMsg').textContent = '';
+  $('#impMsg').textContent = '';
+  if (!f) return;
+  if (f.size > 3 * 1024 * 1024) {
+    $('#impFileMsg').textContent = 'ไฟล์ใหญ่เกิน 3 MB แบ่งเป็นหลายไฟล์ก่อนนะครับ';
+    return;
+  }
+  const text = decodeCsv(await f.arrayBuffer());
+  resetImport({ clearFile: false }); // ไฟล์ใหม่: ล้างตัวเลือกเดิม แต่ช่องไฟล์ยังแสดงชื่อไฟล์ที่เลือก
+  Object.assign(imp, { text, name: f.name });
+  $('#impDoneCard').hidden = true;
+  await importPreview();
+};
+
+async function importPreview() {
+  const seq = ++imp.seq;
+  const body = { text: imp.text, default_type: imp.defaultType };
+  if (imp.header !== undefined) body.header = imp.header;
+  if (imp.mapping) body.mapping = imp.mapping;
+  try {
+    const r = await api('/api/import/preview', { method: 'POST', body: JSON.stringify(body) });
+    if (seq === imp.seq) renderImport(r); // เปลี่ยนตัวเลือกเร็วๆ: ใช้เฉพาะผลล่าสุด
+  } catch (e) {
+    if (seq !== imp.seq) return;
+    $('#impFileMsg').textContent = e.message;
+    $('#impMapCard').hidden = true;
+    $('#impCheckCard').hidden = true;
+  }
+}
+
+const impCount = (r = imp.last) => (r ? r.counts.ok + ($('#impSkip').checked ? 0 : r.counts.dup) : 0);
+
+function impRow(t) {
+  return `<div class="imp-row">
+    <span class="ic" aria-hidden="true">${esc(t.icon || '')}</span>
+    <div class="main"><div class="note">${esc(t.note || t.category)}</div>
+      <div class="sub">${dayName(t.date)} · ${esc(t.category)}${t.account ? ' · ' + esc(t.account) : ''}</div></div>
+    <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
+  </div>`;
+}
+
+function renderImport(r) {
+  Object.assign(imp, { last: r, header: r.header, mapping: r.mapping, defaultType: r.default_type });
+  $('#impMapCard').hidden = false;
+  $('#impCheckCard').hidden = false;
+  $('#impFileInfo').textContent = `📄 ${imp.name} · ${fmt(r.total)} แถว`;
+  $('#impHeader').checked = r.header;
+
+  // สร้างช่องเลือกใหม่เฉพาะเมื่อคอลัมน์เปลี่ยน (ไม่ให้โฟกัสหลุดระหว่างเลือก)
+  const map = $('#impMap');
+  const sig = r.headers.join('\u0001');
+  if (map.dataset.sig !== sig) {
+    map.dataset.sig = sig;
+    const opts = '<option value="-1">— ไม่มี —</option>' + r.headers.map((h, i) => `<option value="${i}">${esc(h)}</option>`).join('');
+    map.innerHTML = IMP_FIELDS.map(([f, label, need]) =>
+      `<label><span>${label}${need ? ' *' : ''}</span><select data-impfield="${f}">${opts}</select></label>`).join('');
+  }
+  for (const s of map.querySelectorAll('select')) s.value = String(r.mapping[s.dataset.impfield]);
+  $('#impDefaultRow').hidden = r.mapping.type >= 0;
+  $('#impDefault').value = r.default_type;
+
+  const fieldOf = Object.fromEntries(IMP_FIELDS.filter(([f]) => r.mapping[f] >= 0).map(([f, label]) => [r.mapping[f], label]));
+  $('#impSample').innerHTML = r.sample.length ? `<table class="imp-sample"><caption class="sr-only">ตัวอย่าง 3 แถวแรกในไฟล์</caption>
+    <thead><tr>${r.headers.map((h, i) => `<th scope="col">${esc(h)}${fieldOf[i] ? `<small>→ ${fieldOf[i]}</small>` : ''}</th>`).join('')}</tr></thead>
+    <tbody>${r.sample.map((row) => `<tr>${row.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '';
+
+  const c = r.counts;
+  $('#impCounts').innerHTML = r.problem
+    ? `<div class="msg err">${esc(r.problem)}</div>`
+    : `<span class="ok">✓ พร้อมนำเข้า <b>${fmt(c.ok)}</b></span>${c.dup ? `<span class="dup">ซ้ำ <b>${fmt(c.dup)}</b></span>` : ''}${c.error ? `<span class="bad">อ่านไม่ได้ <b>${fmt(c.error)}</b></span>` : ''}`;
+  $('#impSkipRow').hidden = !c.dup;
+
+  const more = (shown, total) => (total > shown ? `<li class="muted">… และอีก ${fmt(total - shown)} รายการ</li>` : '');
+  const parts = [];
+  if (r.errors.length) {
+    parts.push(`<details class="imp-box bad" open><summary>⚠️ อ่านไม่ได้ ${fmt(c.error)} แถว (จะข้ามไป)</summary><ul>
+      ${r.errors.map((e) => `<li>แถว ${e.line}: ${esc(e.error)}</li>`).join('')}${more(r.errors.length, c.error)}</ul></details>`);
+  }
+  if (r.dups.length) {
+    parts.push(`<details class="imp-box dup"><summary>🔁 ซ้ำกับที่มีอยู่แล้ว ${fmt(c.dup)} รายการ</summary><ul>
+      ${r.dups.map((t) => `<li>แถว ${t.line}: ${dayName(t.date)} · ${esc(t.note || t.category)} ${fmt(t.amount)}</li>`).join('')}${more(r.dups.length, c.dup)}</ul></details>`);
+  }
+  if (r.warnings.length) parts.push(`<div class="hint">${r.warnings.map(esc).join('<br>')}</div>`);
+  if (r.new_categories.length) parts.push(`<div class="hint">หมวดใหม่ที่ยังไม่มีในระบบ: ${r.new_categories.map(esc).join(', ')}</div>`);
+  $('#impProblems').innerHTML = parts.join('');
+
+  $('#impPreviewTitle').hidden = !r.preview.length;
+  $('#impPreview').innerHTML = r.preview.map(impRow).join('') +
+    (c.ok > r.preview.length ? `<div class="muted small">แสดง ${r.preview.length} รายการแรกจาก ${fmt(c.ok)}</div>` : '');
+  renderImportButton();
+}
+
+function renderImportButton() {
+  const n = impCount();
+  const btn = $('#impGo');
+  btn.hidden = !imp.last || !!imp.last.problem;
+  btn.disabled = !n;
+  btn.textContent = n ? `นำเข้า ${fmt(n)} รายการ` : 'ไม่มีรายการให้นำเข้า';
+}
+
+$('#impHeader').onchange = () => {
+  imp.header = $('#impHeader').checked;
+  imp.mapping = undefined; // ชื่อคอลัมน์เปลี่ยน → ให้ระบบเดาใหม่
+  importPreview();
+};
+$('#impMap').onchange = () => {
+  imp.mapping = Object.fromEntries([...$('#impMap').querySelectorAll('select')].map((s) => [s.dataset.impfield, Number(s.value)]));
+  importPreview();
+};
+$('#impDefault').onchange = () => {
+  imp.defaultType = $('#impDefault').value;
+  importPreview();
+};
+$('#impSkip').onchange = renderImportButton;
+
+$('#impGo').onclick = async () => {
+  const btn = $('#impGo');
+  $('#impMsg').textContent = '';
+  btn.disabled = true;
+  try {
+    const r = await api('/api/import', {
+      method: 'POST',
+      body: JSON.stringify({ text: imp.text, header: imp.header, mapping: imp.mapping, default_type: imp.defaultType, skip_duplicates: $('#impSkip').checked }),
+    });
+    imp.result = r;
+    const range = r.from === r.to ? dayName(r.from) : `${dayName(r.from)} – ${dayName(r.to)}`;
+    $('#impDoneText').textContent = [
+      `นำเข้า ${fmt(r.imported)} รายการ (${range})`,
+      r.skipped_dup ? `ข้ามรายการซ้ำ ${fmt(r.skipped_dup)}` : '',
+      r.skipped_error ? `ข้ามแถวที่อ่านไม่ได้ ${fmt(r.skipped_error)}` : '',
+    ].filter(Boolean).join(' · ');
+    resetImport();
+    $('#impDoneCard').hidden = false;
+    toast(`📥 นำเข้าแล้ว ${fmt(r.imported)} รายการ`);
+    loadAccounts().catch(() => {});
+  } catch (e) {
+    $('#impMsg').textContent = e.message;
+    btn.disabled = false;
+  }
+};
+
+$('#impUndo').onclick = async () => {
+  const r = imp.result;
+  if (!r) return;
+  if (!await confirmBox(`ยกเลิกการนำเข้า ${fmt(r.imported)} รายการ?`, 'รายการที่นำเข้าครั้งนี้จะถูกลบทั้งหมด รายการอื่นไม่เกี่ยว', { ok: 'ยกเลิกการนำเข้า', danger: true })) return;
+  try {
+    const d = await api('/api/import/undo', { method: 'POST', body: JSON.stringify({ ids: r.ids }) });
+    imp.result = null;
+    $('#impDoneCard').hidden = true;
+    toast(`ยกเลิกการนำเข้าแล้ว (ลบ ${fmt(d.deleted)} รายการ)`);
+  } catch (e) { showError(e); }
+};
+
 // ================= รายการประจำอัตโนมัติ =================
 let recurById = new Map();
 let recurEditing = null;
@@ -1597,7 +1778,7 @@ function openEdit(tx) {
 
 $('#editCancel').onclick = () => $('#editDlg').close();
 
-const SOURCE_NAME = { web: 'หน้าเว็บ', line: 'LINE', bill: 'จ่ายบิล', slip: 'สลิป', recurring: 'รายการประจำ (อัตโนมัติ)' };
+const SOURCE_NAME = { web: 'หน้าเว็บ', line: 'LINE', bill: 'จ่ายบิล', slip: 'สลิป', recurring: 'รายการประจำ (อัตโนมัติ)', import: 'ไฟล์ CSV (นำเข้า)' };
 /** "จดจาก LINE · 2 ธ.ค. 15:01 · แก้ไขล่าสุด 2 ธ.ค. 15:30" (เวลาในฐานข้อมูลเป็นเวลาไทยอยู่แล้ว) */
 function editInfo(tx) {
   const when = (stamp) => `${dayName(stamp.slice(0, 10)).replace(/^\S+\s/, '')} ${stamp.slice(11, 16)}`;

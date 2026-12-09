@@ -392,6 +392,39 @@ export function deleteTx(userId, id) {
   return db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
 }
 
+// ---------- นำเข้า CSV ----------
+/** รายการเดิมในช่วงวันที่ (ใช้หารายการซ้ำก่อนนำเข้า) */
+export const txKeysBetween = (userId, from, to) =>
+  db.prepare('SELECT date, amount, note FROM transactions WHERE user_id = ? AND date BETWEEN ? AND ?').all(userId, from, to);
+
+/** เพิ่มหลายรายการในครั้งเดียว (ผู้เรียกตรวจค่ามาแล้ว) ทั้งหมดหรือไม่มีเลย คืน id ที่สร้าง */
+export function importTxs(userId, items) {
+  db.exec('BEGIN');
+  try {
+    const ids = items.map((t) => addTx(userId, { ...t, source: 'import' }).id);
+    db.exec('COMMIT');
+    return ids;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+/** ยกเลิกการนำเข้า: ลบเฉพาะรายการที่มาจากการนำเข้าของผู้ใช้คนนี้ */
+export function deleteImported(userId, ids) {
+  const del = db.prepare("DELETE FROM transactions WHERE id = ? AND user_id = ? AND source = 'import'");
+  db.exec('BEGIN');
+  try {
+    let n = 0;
+    for (const id of ids) n += Number(del.run(id, userId).changes);
+    db.exec('COMMIT');
+    return n;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
 /**
  * ใส่รายการที่เพิ่งลบกลับคืน (ปุ่ม "เลิกทำ") ด้วย id และทุกช่องเดิม ลิงก์กับสลิปจึงกลับมาครบ
  * row ต้องเป็นของ userId เอง และ id ต้องยังว่างอยู่ คืนรายการ หรือ null ถ้ากู้ไม่ได้

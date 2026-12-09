@@ -10,6 +10,10 @@ import { ALL_CATEGORIES, BILL_CATEGORY, DEFAULT_ICON, publicCategories, icon as 
 import { verifySignature, handleWebhook, startReminders } from './bot.js';
 import { now, addMonths, daysInMonth, addDays } from './time.js';
 import { budgetAlerts } from './budget.js';
+import {
+  parseCsv, guessHeader, guessMapping, buildItems, markDuplicates, countStatus,
+  IMPORT_FIELDS, DEFAULT_TYPES, MAX_IMPORT_ROWS, MAX_IMPORT_CHARS,
+} from './importcsv.js';
 import { startRecurring, runRecurringFor, recurringView, pendingRecurringExpense, MAX_TIMES, MAX_RECURRING } from './recurring.js';
 import { cleanAccountName, findAccount, guessAccountType, ACCOUNT_TYPE_KEYS, MAX_ACCOUNTS, publicAccountTypes } from './accounts.js';
 import { log } from './log.js';
@@ -55,8 +59,8 @@ function readBody(req, limit = 1_000_000) {
   });
 }
 
-async function readJson(req) {
-  const raw = await readBody(req);
+async function readJson(req, limit) {
+  const raw = await readBody(req, limit);
   try { return JSON.parse(raw.toString('utf8') || '{}'); } catch { return {}; }
 }
 
@@ -507,6 +511,59 @@ function parseProfile(b, { allowSettings = true } = {}) {
   return out;
 }
 
+/**
+ * อ่านไฟล์ CSV ที่ส่งมา แล้วแปลง/ตรวจทุกแถว (ใช้ทั้งดูตัวอย่างและนำเข้าจริง ผลจึงตรงกันเสมอ)
+ * b: { text, header?, mapping?: { date: index, ... }, default_type? }
+ * คืน { error } หรือ { header, headers, mapping, default_type, sample, items, counts, problem }
+ */
+function analyzeImport(uid, b) {
+  if (!b || typeof b.text !== 'string' || !b.text.trim()) return { error: 'ไฟล์ว่างหรืออ่านไม่ได้' };
+  if (b.text.length > MAX_IMPORT_CHARS) return { error: 'ไฟล์ใหญ่เกินไป (ไม่เกินประมาณ 3 MB)' };
+  const { rows } = parseCsv(b.text);
+  if (!rows.length) return { error: 'ไม่พบข้อมูลในไฟล์' };
+  const header = typeof b.header === 'boolean' ? b.header : guessHeader(rows);
+  const data = header ? rows.slice(1) : rows;
+  if (data.length > MAX_IMPORT_ROWS) return { error: `นำเข้าได้ครั้งละไม่เกิน ${MAX_IMPORT_ROWS.toLocaleString('en-US')} แถว (ไฟล์นี้มี ${data.length.toLocaleString('en-US')} แถว) แบ่งไฟล์ก่อนนะครับ` };
+  const width = Math.max(...rows.slice(0, 200).map((r) => r.length));
+  const headers = Array.from({ length: width }, (_, i) => (header && rows[0][i] ? String(rows[0][i]).slice(0, 40) : `คอลัมน์ ${i + 1}`));
+
+  let mapping;
+  if (b.mapping !== undefined) {
+    if (!b.mapping || typeof b.mapping !== 'object' || Array.isArray(b.mapping)) return { error: 'การจับคู่คอลัมน์ไม่ถูกต้อง' };
+    mapping = {};
+    for (const f of IMPORT_FIELDS) {
+      const v = b.mapping[f] ?? -1;
+      if (!Number.isInteger(v) || v < -1 || v >= width) return { error: 'การจับคู่คอลัมน์ไม่ถูกต้อง' };
+      mapping[f] = v;
+    }
+    const picked = Object.values(mapping).filter((i) => i >= 0);
+    if (new Set(picked).size !== picked.length) return { error: 'เลือกคอลัมน์เดียวกันซ้ำหลายช่อง' };
+  } else mapping = guessMapping(header ? rows[0] : null, data);
+
+  const default_type = b.default_type ?? 'expense';
+  if (!DEFAULT_TYPES.includes(default_type)) return { error: 'default_type ต้องเป็น expense, income หรือ sign' };
+
+  const out = {
+    header, headers, mapping, default_type, total: data.length,
+    sample: data.slice(0, 3).map((r) => headers.map((_, i) => String(r[i] ?? '').slice(0, 60))),
+  };
+  if (mapping.date < 0 || mapping.amount < 0) {
+    return { ...out, items: [], counts: { ok: 0, dup: 0, error: 0 }, problem: 'เลือกคอลัมน์ "วันที่" และ "จำนวนเงิน" ก่อน' };
+  }
+  const items = buildItems(data, {
+    mapping, defaultType: default_type, firstLine: header ? 2 : 1, today: now().date, accounts: repo.listAccounts(uid),
+  });
+  const dates = items.filter((t) => t.date).map((t) => t.date).sort();
+  if (dates.length) markDuplicates(items, repo.txKeysBetween(uid, dates[0], dates.at(-1)));
+  return { ...out, items, counts: countStatus(items), problem: null };
+}
+
+const importItemView = (t) => ({
+  line: t.line, status: t.status, error: t.error, warning: t.warning,
+  date: t.date, type: t.type, amount: t.amount, category: t.category, note: t.note, account: t.account,
+  icon: t.category ? categoryIcon(t.category) : undefined,
+});
+
 function csvEscape(v) {
   const s = String(v ?? '');
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -810,6 +867,52 @@ async function route(req, res) {
       'Content-Disposition': `attachment; filename="${name}"`,
     });
     return res.end('﻿' + [header, ...lines].join('\n')); // BOM ให้ Excel อ่านภาษาไทยได้
+  }
+
+  // --- นำเข้า CSV: ดูตัวอย่าง → นำเข้า → (ยกเลิกได้) ---
+  if ((p === '/api/import/preview' || p === '/api/import') && method === 'POST') {
+    let b;
+    try {
+      b = await readJson(req, 4 * MAX_IMPORT_CHARS); // ตัวอักษรไทย 1 ตัว = 3 ไบต์
+    } catch {
+      return send(res, 413, { error: 'ไฟล์ใหญ่เกินไป (ไม่เกินประมาณ 3 MB)' });
+    }
+    const a = analyzeImport(uid, b);
+    if (a.error) return send(res, 400, { error: a.error });
+    if (p === '/api/import/preview') {
+      const { items, ...rest } = a;
+      const pick = (status, n) => items.filter((t) => t.status === status).slice(0, n).map(importItemView);
+      return send(res, 200, {
+        ...rest,
+        preview: pick('ok', 20),
+        dups: pick('dup', 100),
+        errors: pick('error', 100),
+        warnings: [...new Set(items.filter((t) => t.status !== 'error' && t.warning).map((t) => t.warning))].slice(0, 20),
+        new_categories: [...new Set(items.filter((t) => t.status !== 'error' && !ALL_CATEGORIES.includes(t.category)).map((t) => t.category))].slice(0, 20),
+      });
+    }
+    if (a.problem) return send(res, 400, { error: a.problem });
+    const skipDup = b.skip_duplicates !== false;
+    const todo = a.items.filter((t) => t.status === 'ok' || (!skipDup && t.status === 'dup'));
+    if (!todo.length) return send(res, 400, { error: 'ไม่มีรายการให้นำเข้า' });
+    const ids = repo.importTxs(uid, todo.map(({ type, amount, category, note, date, account_id }) => ({ type, amount, category, note, date, account_id })));
+    const dates = todo.map((t) => t.date).sort();
+    log.info(`[import] ${repo.getUser(uid)?.username ?? uid} นำเข้า ${ids.length} รายการ`);
+    return send(res, 201, {
+      imported: ids.length, ids,
+      skipped_dup: skipDup ? a.counts.dup : 0, skipped_error: a.counts.error,
+      from: dates[0], to: dates.at(-1),
+    });
+  }
+
+  if (p === '/api/import/undo' && method === 'POST') {
+    let b;
+    try { b = await readJson(req, 200_000); } catch { return send(res, 413, { error: 'ข้อมูลใหญ่เกินไป' }); }
+    const ids = b.ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_IMPORT_ROWS || !ids.every((x) => Number.isInteger(x) && x > 0)) {
+      return send(res, 400, { error: 'ids ไม่ถูกต้อง' });
+    }
+    return send(res, 200, { deleted: repo.deleteImported(uid, ids) });
   }
 
   // --- งบประมาณรายเดือน ---

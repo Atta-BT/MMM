@@ -317,6 +317,35 @@ button.danger-fill { background: var(--expense); border-color: var(--expense); c
 .acc-pick { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
 .acc-pick select { flex: 1; min-width: 0; color: var(--text); }
 
+/* ---------- นำเข้า CSV ---------- */
+.csv-links { white-space: nowrap; }
+.file-pick { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.file-pick input { color: var(--text); max-width: 100%; }
+.imp-map { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0; }
+.imp-map label, .imp-default { display: grid; gap: 4px; font-size: 13px; color: var(--muted); min-width: 0; }
+.imp-map select, .imp-default select { color: var(--text); width: 100%; min-width: 0; }
+.imp-default { margin-bottom: 10px; }
+.imp-sample-wrap { overflow-x: auto; margin-top: 4px; }
+.imp-sample { border-collapse: collapse; font-size: 12px; min-width: 100%; }
+.imp-sample th, .imp-sample td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; max-width: 160px; overflow-wrap: anywhere; }
+.imp-sample th { white-space: nowrap; }
+.imp-sample th small { display: block; color: var(--accent); font-weight: 600; }
+.imp-counts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 6px; }
+.imp-counts .ok { color: var(--income); } .imp-counts .dup { color: var(--warn); } .imp-counts .bad { color: var(--expense); }
+.imp-box { border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; margin: 8px 0; font-size: 13px; }
+.imp-box summary { cursor: pointer; padding: 10px 0; min-height: 24px; }
+.imp-box.bad summary { color: var(--expense); }
+.imp-box ul { margin: 0 0 10px; padding-left: 18px; max-height: 240px; overflow-y: auto; }
+.imp-sub { font-size: 14px; margin: 12px 0 4px; }
+.imp-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.imp-row:last-of-type { border-bottom: none; }
+.imp-row .ic { font-size: 20px; text-align: center; }
+.imp-row .note { overflow-wrap: anywhere; }
+.imp-row .sub { color: var(--muted); font-size: 12px; }
+.imp-go { width: 100%; margin-top: 12px; }
+.imp-done-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.btn-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--accent); border-radius: 10px; text-decoration: none; font-weight: 600; }
+
 /* ---------- รายการประจำ ---------- */
 .recur { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 10px 0; border-bottom: 1px dashed var(--line); }
 .recur:last-child { border-bottom: none; }

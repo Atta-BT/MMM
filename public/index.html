@@ -175,7 +175,7 @@
     <section class="card">
       <div class="row-between">
         <h2 id="txCount">รายการ</h2>
-        <a id="exportLink" href="#" class="small">ดาวน์โหลด CSV</a>
+        <span class="csv-links small"><a href="#import" data-nav>นำเข้า CSV</a> · <a id="exportLink" href="#">ดาวน์โหลด CSV</a></span>
       </div>
       <div id="txList"></div>
       <button type="button" id="txMore" class="more" hidden>โหลดเพิ่ม</button>
@@ -297,6 +297,51 @@
       </form>
       <div class="msg err" id="wMsg" role="alert"></div>
       <div class="hint">ยอดเงินตอนนี้ = เงินที่มีอยู่จริงก่อนเริ่มจด (บัตรเครดิตใส่ยอดค้างเป็นค่าติดลบ เช่น -2500) · จดรายการเข้ากระเป๋าไหนเลือกได้ตอนจด ใน LINE พิมพ์ <b>ข้าว 60 @บัตร</b></div>
+    </section>
+  </section>
+
+  <!-- ================= นำเข้า CSV ================= -->
+  <section class="view" id="view-import" hidden>
+    <section class="card">
+      <h2>1. เลือกไฟล์ CSV</h2>
+      <label class="file-pick"><span>ไฟล์ CSV</span><input type="file" id="impFile" accept=".csv,.txt,text/csv"></label>
+      <div class="msg err" id="impFileMsg" role="alert"></div>
+      <div class="hint">ไฟล์จากปุ่ม "ดาวน์โหลด CSV" ในหน้ารายการใช้ได้ทันที หรือไฟล์จาก Excel / Google Sheets (บันทึกเป็น CSV) ที่มีคอลัมน์วันที่และจำนวนเงิน · วันที่แบบ 2026-12-09, 9/12/2569 หรือ 9 ธ.ค. 69 ได้ · ไม่เกิน 5,000 แถว</div>
+    </section>
+
+    <section class="card" id="impMapCard" hidden>
+      <h2>2. จับคู่คอลัมน์</h2>
+      <div class="small muted" id="impFileInfo"></div>
+      <label class="check"><input type="checkbox" id="impHeader"> แถวแรกเป็นชื่อคอลัมน์</label>
+      <div class="imp-map" id="impMap"></div>
+      <label class="imp-default" id="impDefaultRow"><span>ไม่มีคอลัมน์ประเภท</span><select id="impDefault">
+        <option value="expense">ทุกแถวเป็นรายจ่าย</option>
+        <option value="income">ทุกแถวเป็นรายรับ</option>
+        <option value="sign">ดูจากเครื่องหมาย (ติดลบ = รายจ่าย)</option>
+      </select></label>
+      <div class="imp-sample-wrap" id="impSample" tabindex="0" role="region" aria-label="ตัวอย่างแถวแรกในไฟล์ (เลื่อนซ้ายขวาได้)"></div>
+      <div class="hint">ไม่มีคอลัมน์หมวด ระบบเดาจากรายละเอียดให้ · ไม่มีคอลัมน์กระเป๋า เข้ากระเป๋าหลัก</div>
+    </section>
+
+    <section class="card" id="impCheckCard" hidden>
+      <h2>3. ตรวจก่อนนำเข้า</h2>
+      <div class="imp-counts" id="impCounts"></div>
+      <label class="check" id="impSkipRow"><input type="checkbox" id="impSkip" checked> ข้ามรายการที่ซ้ำกับที่มีอยู่แล้ว (วันที่ จำนวนเงิน และรายละเอียดตรงกัน)</label>
+      <div id="impProblems"></div>
+      <h3 class="imp-sub" id="impPreviewTitle">ตัวอย่างรายการที่จะนำเข้า</h3>
+      <div id="impPreview"></div>
+      <button class="primary imp-go" type="button" id="impGo">นำเข้า</button>
+      <div class="msg err" id="impMsg" role="alert"></div>
+    </section>
+
+    <section class="card" id="impDoneCard" hidden>
+      <h2>✅ นำเข้าเสร็จแล้ว</h2>
+      <p id="impDoneText"></p>
+      <div class="imp-done-actions">
+        <a href="#tx" data-nav class="btn-link">ดูรายการ</a>
+        <button type="button" class="danger-outline" id="impUndo">ยกเลิกการนำเข้าครั้งนี้</button>
+      </div>
+      <div class="hint">ยกเลิกแล้วจะลบเฉพาะรายการที่นำเข้าครั้งนี้</div>
     </section>
   </section>
 

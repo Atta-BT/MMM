@@ -66,7 +66,7 @@ const THAI_MONTHS = [
 ];
 const EN_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
-function monthIndex(word) {
+export function monthIndex(word) {
   const w = word.replace(/[.\s]/g, '').toLowerCase();
   if (!w) return -1;
   const th = THAI_MONTHS.findIndex(([short, full]) => w === short || w === full);
