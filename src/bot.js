@@ -38,7 +38,7 @@ async function lineApi(endpoint, body) {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
       body: JSON.stringify(body),
     });
-    if (!res.ok) log.error('[line] API error', res.status, await res.text());
+    if (!res.ok) log.error(`[line] ${endpoint} ไม่สำเร็จ`, res.status, await res.text());
   } catch (err) {
     log.error('[line] ส่งข้อความไม่สำเร็จ:', err.message);
   }
@@ -97,6 +97,7 @@ export function toMessages(m) {
   });
 }
 export const reply = (replyToken, m) => lineApi('reply', { replyToken, messages: toMessages(m) });
+const replyLine = reply;
 export const push = (to, m) => lineApi('push', { to, messages: toMessages(m) });
 
 export async function handleWebhook(body) {
@@ -148,11 +149,37 @@ function tryLink(lineId, text) {
   return `✅ เชื่อมกับบัญชี "${user.name}" เรียบร้อย!\n\n${WELCOME}`;
 }
 
+// ---------------- log การใช้งาน LINE (ไว้ตามหาว่าคำสั่งไหนใช้ไม่ได้) ----------------
+// ไม่เก็บยอดเงิน (ตัวเลขเป็น #) ไม่เก็บข้อความในสลิป และไม่เก็บข้อความของคนที่ยังไม่เชื่อม (อาจเป็นรหัสเชื่อม)
+const mask = (s, n) => cut(String(s ?? '').split('\n')[0].replace(/\d[\d,.]*/g, '#'), n);
+const replyText = (m) => {
+  const last = Array.isArray(m) ? m[m.length - 1] : m;
+  return typeof last === 'string' ? last : last?.text || '';
+};
+const NOT_UNDERSTOOD = /^(ไม่เข้าใจ|ไม่รู้จัก|ไม่เจอ|รูปแบบ:|พิมพ์ ")/;
+
+/** บรรทัด log หนึ่งบรรทัดต่อ event: ใคร ทำอะไร ได้ผลอะไร ใช้เวลาเท่าไร */
+export function lineLogLine(user, what, m, input, ms) {
+  const out = replyText(m);
+  const who = user ? user.username : 'ยังไม่เชื่อม';
+  // ข้อความที่ระบบไม่เข้าใจ: เก็บคำที่พิมพ์ (ตัวเลขเป็น #) เพื่อเพิ่มคำสั่งที่คนใช้จริง
+  const said = user && input != null && NOT_UNDERSTOOD.test(out) ? ` "${mask(input, 30)}"` : '';
+  return `[line] ${who} ${what}${said} → ${mask(out, 40)} (${ms} ms)`;
+}
+
 async function handleEvent(ev) {
   const lineId = ev.source?.userId;
   if (!lineId || ev.source?.type !== 'user') return; // รับเฉพาะแชตส่วนตัว
 
   const user = repo.getUserByLine(lineId);
+  const started = Date.now();
+  const what = ev.type === 'message' ? `ข้อความ(${ev.message?.type})`
+    : ev.type === 'postback' ? `ปุ่ม(${String(ev.postback?.data || '').split(':')[0].slice(0, 12)})` : ev.type;
+  const input = ev.type === 'message' && ev.message?.type === 'text' ? ev.message.text : null;
+  const reply = async (token, m) => {
+    await replyLine(token, m);
+    log.info(lineLogLine(user, what, m, input, Date.now() - started));
+  };
 
   if (ev.type === 'follow') {
     return reply(ev.replyToken, user ? withMenu(`ยินดีต้อนรับกลับครับ ${user.name} 👋\n\n${WELCOME}`) : NOT_REGISTERED);

@@ -9,7 +9,7 @@
 - URL จริง: `https://168-222-28-132.sslip.io` / LINE webhook: `/webhook`
 - ข้อมูล: `data\money.db` (SQLite, WAL) — **ห้ามลบ ห้ามแก้ตรงๆ ห้าม commit**
 - อ่านสลิป: Tesseract OCR + ภาษาไทย ติดตั้งด้วย `windows\install-tesseract.ps1` (Admin)
-- Log: `logs\app.log` (แอปเขียนเองผ่าน `src/log.js` หมุนไฟล์ที่ 5 MB เก็บ 5 ไฟล์), `logs\app-console.log` (error ที่หลุดจาก logger), `logs\caddy.log`
+- Log: `logs\app.log` (แอปเขียนเองผ่าน `src/log.js` หมุนไฟล์ที่ 5 MB เก็บ 5 ไฟล์ ทุก event จาก LINE มี 1 บรรทัด `[line] ผู้ใช้ ชนิด → ผลที่ตอบ` ตัวเลขเป็น # ข้อความที่ไม่เข้าใจเก็บคำที่พิมพ์ไว้ด้วย ใช้ไล่ว่าคำสั่งไหนใช้ไม่ได้), `logs\app-console.log` (error ที่หลุดจาก logger), `logs\caddy.log`
 
 ## คำสั่ง
 - รีสตาร์ต (ต้องใช้สิทธิ์ Admin): `powershell -ExecutionPolicy Bypass -File windows\restart.ps1` หรือ VS Code `Ctrl+Shift+B`
