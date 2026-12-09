@@ -58,7 +58,7 @@ const signed = (t) => `${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}`;
  * รายการวันนี้
  * @param {{ dateLabel: string, txs: object[], icon: (cat:string)=>string, totalExpense: number, totalIncome: number }} p
  */
-export function todayBubble({ dateLabel, txs, icon, totalExpense, totalIncome }) {
+export function todayBubble({ dateLabel, txs, icon, totalExpense, totalIncome, title = '📅 วันนี้' }) {
   const rows = txs.slice(-MAX_ROWS).map((t) =>
     moneyRow(`${icon(t.category)} ${t.note || t.category}`, signed(t), {
       color: t.type === 'income' ? C.income : C.text,
@@ -67,7 +67,7 @@ export function todayBubble({ dateLabel, txs, icon, totalExpense, totalIncome })
   );
   const hidden = txs.length - rows.length;
   return bubble({
-    title: '📅 วันนี้',
+    title,
     subtitle: `${dateLabel} · ${txs.length} รายการ`,
     color: C.blue,
     body: [

@@ -189,3 +189,58 @@ test('วิธีใช้มีคำสั่งใหม่', () => {
   const help = textOf(bot.handleText(newUser(), 'ช่วย'));
   for (const s of ['เดือน 11', 'สัปดาห์นี้', 'ค้นหา กาแฟ']) assert.ok(help.includes(s), s);
 });
+
+describe('คำที่คนพิมพ์จริงตอนทดสอบ LINE', () => {
+  let u;
+  before(() => {
+    u = newUser();
+    const last = time.prevMonth(time.now().month);
+    add(u, `${last}-10`, 120, 'ข้าว');
+    add(u, time.now(-1).date, 45, 'กาแฟเมื่อวาน');
+  });
+
+  test('"สรุป 11" / "สรุป พ.ย." = สรุปเดือนนั้น ไม่จดเป็นรายจ่าย', () => {
+    const last = time.prevMonth(time.now().month);
+    const mo = Number(last.slice(5));
+    const short = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'][mo - 1];
+    const count = repo.recentTx(u.id, 100).length;
+    for (const cmd of [`สรุป ${mo}`, `สรุป${mo}`, `สรุป ${short}`, `สรุป ${mo}/${Number(last.slice(0, 4)) + 543}`]) {
+      assert.match(textOf(bot.handleText(u, cmd)), new RegExp(time.monthLabel(last)), cmd);
+    }
+    assert.match(textOf(bot.handleText(u, 'สรุป 13')), /เดือนที่ผ่านมาแล้ว/);
+    assert.match(textOf(bot.handleText(u, 'สรุป 500')), /ดูสรุปเดือนไหน/);
+    assert.equal(repo.recentTx(u.id, 100).length, count);
+  });
+
+  test('"สรุปสัปดาห์" ยังเป็นสรุปสัปดาห์ และ "สัปดาห์" เฉยๆ = สัปดาห์นี้', () => {
+    assert.match(bot.handleText(u, 'สรุปสัปดาห์นี้').text, /สัปดาห์นี้/);
+    assert.match(bot.handleText(u, 'สัปดาห์').text, /สัปดาห์นี้/);
+  });
+
+  test('"เมื่อวาน" เฉยๆ = รายการเมื่อวาน (ไม่ใช่ไม่เข้าใจ)', () => {
+    const r = bot.handleText(u, 'เมื่อวาน');
+    assert.match(r.text, /^📅 เมื่อวาน \(/);
+    assert.match(r.text, /กาแฟเมื่อวาน/);
+    assert.equal(r.flex.header.contents[0].text, '📅 เมื่อวาน');
+    assert.match(textOf(bot.handleText(u, 'เมื่อวานซืน')), /เมื่อวานซืน .*ไม่มีรายการ/);
+    assert.match(textOf(bot.handleText(u, 'รายการวันนี้')), /วันนี้/);
+  });
+
+  test('"เมื่อวาน ข้าว 60" ยังจดย้อนหลังได้', () => {
+    assert.match(bot.handleText(u, 'เมื่อวาน ข้าว 60').text, /บันทึกรายจ่าย 60 บาท \(/);
+  });
+
+  test('คำอื่นที่คนพิมพ์บ่อย', () => {
+    for (const cmd of ['เมนู', 'ช่วยเหลือ']) assert.match(textOf(bot.handleText(u, cmd)), /วิธีจด/, cmd);
+    for (const cmd of ['ยอด', 'คงเหลือ', 'ยอดคงเหลือ', 'เงินเหลือ']) assert.match(textOf(bot.handleText(u, cmd)), /กระเป๋าเงิน/, cmd);
+    for (const cmd of ['เก็บ', 'เก็บเงิน']) assert.match(textOf(bot.handleText(u, cmd)), /เป้าหมายการออม/, cmd);
+  });
+
+  test('กำลังแก้ชื่อรายการ แล้วพิมพ์ "เมื่อวาน" → เลิกแก้ ดูรายการเมื่อวาน', () => {
+    bot.handleText(u, 'ข้าว 70');
+    const tx = repo.lastTx(u.id);
+    bot.handlePostback(u, `ask:${tx.id}:note`);
+    assert.match(bot.handleText(u, 'เมื่อวาน').text, /📅 เมื่อวาน/);
+    assert.equal(repo.getTx(u.id, tx.id).note, 'ข้าว');
+  });
+});

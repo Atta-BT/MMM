@@ -238,10 +238,10 @@ const HELP = `📝 วิธีจด
 • ลบข้าว → ลบ "ข้าว" (ถามก่อนลบ)
 
 📊 ดูข้อมูล
-• วันนี้ → รายการวันนี้
+• วันนี้ / เมื่อวาน → รายการของวันนั้น
 • สรุป → สรุปเดือนนี้
 • สรุปเดือนที่แล้ว
-• เดือน 11 → สรุปเดือนที่ระบุ (หรือ เดือน 11/2568, เดือน พ.ย.)
+• สรุป 11 หรือ เดือน 11 → สรุปเดือนที่ระบุ (11/2568, พ.ย. ก็ได้)
 • สัปดาห์นี้ / สัปดาห์ที่แล้ว → แยกรายวัน
 • ค้นหา กาแฟ → หารายการที่มีคำนี้
 
@@ -282,18 +282,27 @@ const HELP = `📝 วิธีจด
 • แจ้งเตือน → ดู/ตั้งเวลาแจ้งเตือน
 • เว็บ → ลิงก์หน้าเว็บ`;
 
-function todayMessage(uid) {
-  const n = now();
+const DAY_WORDS = { 'วันนี้': 0, 'เมื่อวาน': -1, 'เมื่อวานซืน': -2 };
+const DAY_CMD = /^(?:รายการ)?(วันนี้|เมื่อวาน|เมื่อวานซืน)$/;
+
+/** รายการของวัน offset = 0 วันนี้, -1 เมื่อวาน, -2 เมื่อวานซืน */
+function todayMessage(uid, offset = 0) {
+  const n = now(offset);
+  const name = Object.keys(DAY_WORDS).find((k) => DAY_WORDS[k] === offset);
   const txs = repo.listTxByDate(uid, n.date);
-  if (!txs.length) return 'วันนี้ยังไม่มีรายการครับ\nพิมพ์จดได้เลย เช่น "ข้าว 60"';
+  if (!txs.length) {
+    return offset
+      ? `${name} (${shortDate(n.date)}) ไม่มีรายการครับ\nจดย้อนหลังได้ เช่น "${name} ข้าว 60"`
+      : 'วันนี้ยังไม่มีรายการครับ\nพิมพ์จดได้เลย เช่น "ข้าว 60"';
+  }
   const total = (type) => txs.filter((t) => t.type === type).reduce((s, t) => s + t.amount, 0);
   const exp = total('expense');
   const lines = txs.map(
     (t) => `${icon(t.category)} ${t.note || t.category}  ${t.type === 'income' ? '+' : ''}${fmt(t.amount)}`
   );
   return {
-    text: `📅 วันนี้\n${lines.join('\n')}\n\nรวมจ่าย ${fmt(exp)} บาท`,
-    flex: todayBubble({ dateLabel: shortDate(n.date), txs, icon, totalExpense: exp, totalIncome: total('income') }),
+    text: `📅 ${name}${offset ? ` (${shortDate(n.date)})` : ''}\n${lines.join('\n')}\n\nรวมจ่าย ${fmt(exp)} บาท`,
+    flex: todayBubble({ dateLabel: shortDate(n.date), txs, icon, totalExpense: exp, totalIncome: total('income'), title: `📅 ${name}` }),
     quick: MENU,
   };
 }
@@ -360,10 +369,11 @@ function payButtons(bills) {
 }
 
 // ---------------- ดูข้อมูล: เดือนที่ระบุ / สัปดาห์ / ค้นหา ----------------
-const MONTH_CMD = /^(?:สรุป\s*)?เดือน\s*(.+)$/;
-const WEEK_CMD = /^(?:สรุป\s*)?(?:สัปดาห์|อาทิตย์|อาทิตย)\s*(?:นี้|ที่แล้ว|ก่อน)$/;
+// "เดือน 11" "สรุปเดือน 11" "สรุป 11" "สรุป พ.ย." (สรุป + เดือน ต้องอ่านเป็นเดือนได้ ไม่งั้น "สรุป 11" จะกลายเป็นรายจ่าย 11 บาท)
+const MONTH_CMD = /^(?:สรุป\s*(?:เดือน)?|เดือน)\s*(.+)$/;
+const WEEK_CMD = /^(?:สรุป\s*)?(?:สัปดาห์|อาทิตย์|อาทิตย)\s*(?:นี้|ที่แล้ว|ก่อน)?$/;
 const SEARCH_CMD = /^ค้นหา\s*(.*)$/;
-const isViewCommand = (t) => (MONTH_CMD.test(t) && !!parseMonthArg(t.match(MONTH_CMD)[1])) || WEEK_CMD.test(t) || SEARCH_CMD.test(t) ||
+const isViewCommand = (t) => (MONTH_CMD.test(t) && !!parseMonthArg(t.match(MONTH_CMD)[1])) || WEEK_CMD.test(t) || SEARCH_CMD.test(t) || DAY_CMD.test(t) ||
   BUDGET_CMD.test(t) || WALLET_CMD.test(t) || ADD_WALLET_CMD.test(t) || (/[>→]/.test(t) && !!parseTransfer(t)) ||
   RECUR_LIST.test(t) || RECUR_ADD.test(t) || RECUR_DEL.test(t) ||
   GOAL_LIST.test(t) || GOAL_ADD.test(t) || GOAL_DEL.test(t) || GOAL_TAKE.test(t) || (GOAL_SAVE.test(t) && /\d/.test(t));
@@ -522,7 +532,7 @@ function budgetCommand(uid, t) {
 }
 
 // ---------------- กระเป๋าเงิน ----------------
-const WALLET_CMD = /^(?:กระเป๋า(?:เงิน)?|ยอดเงิน|ยอดกระเป๋า)$/;
+const WALLET_CMD = /^(?:กระเป๋า(?:เงิน)?|ยอด(?:เงิน|กระเป๋า|คงเหลือ)?|(?:เงิน)?คงเหลือ|เงินเหลือ)$/;
 const ADD_WALLET_CMD = /^เพิ่มกระเป๋า(?:เงิน)?(?:\s*(.*?))?(?:\s+(-?[\d,]+(?:\.\d+)?)\s*(?:บาท)?)?$/;
 
 const activeAccounts = (uid) => repo.listAccounts(uid).filter((a) => !a.archived);
@@ -1436,7 +1446,7 @@ export function handleText(user, input) {
 
   if (/^(ยกเลิก|cancel)$/i.test(t)) return 'ไม่มีอะไรให้ยกเลิกครับ\nถ้าจะลบรายการล่าสุด พิมพ์ "ลบ"';
 
-  if (['ช่วย', 'help', 'วิธีใช้', 'คำสั่ง', '?'].includes(lower)) return HELP;
+  if (['ช่วย', 'ช่วยด้วย', 'ช่วยเหลือ', 'help', 'วิธีใช้', 'คำสั่ง', 'เมนู', 'menu', '?'].includes(lower)) return HELP;
   if (['เว็บ', 'web', 'ลิงก์'].includes(lower)) {
     return PUBLIC_URL ? `${PUBLIC_URL}\nชื่อผู้ใช้: ${user.username}` : 'ยังไม่ได้ตั้ง PUBLIC_URL ครับ';
   }
@@ -1450,7 +1460,8 @@ export function handleText(user, input) {
   if (setting) return setting;
 
   if (/^(เชื่อม|link)\s*[A-Za-z0-9]{6}$/i.test(t)) return 'บัญชี LINE นี้เชื่อมอยู่แล้วครับ';
-  if (t === 'วันนี้') return todayMessage(uid);
+  m = t.match(DAY_CMD);
+  if (m) return todayMessage(uid, DAY_WORDS[m[1]]);
   if (/^สรุป\s*(เดือน)?ที่แล้ว$/.test(t)) return summaryMessage(uid, prevMonth(n.month));
   if (/^สรุป(\s*เดือนนี้)?$/.test(t)) return summaryMessage(uid, n.month);
 
@@ -1461,7 +1472,11 @@ export function handleText(user, input) {
     if (month) return summaryMessage(uid, month);
     // ดูเหมือนเลขเดือนแต่ใช้ไม่ได้ (เช่น เดือน 13 หรือเดือนที่ยังไม่ถึง) ส่วนแบบอื่น เช่น "เดือนละ 500" จดเป็นรายการตามปกติ
     if (/^\d{1,2}(?:\s*[\s/-]\s*\d{2,4})?$/.test(m[1].trim())) {
-      return 'ดูได้เฉพาะเดือนที่ผ่านมาแล้วครับ พิมพ์ เช่น "เดือน 11" หรือ "เดือน 11/2568"';
+      return 'ดูได้เฉพาะเดือนที่ผ่านมาแล้วครับ พิมพ์ เช่น "สรุป 11" หรือ "เดือน 11/2568"';
+    }
+    // "สรุป 500" ไม่ใช่เดือน และไม่น่าใช่รายจ่ายชื่อ "สรุป"
+    if (/^สรุป/.test(t) && /^[\d,.]+$/.test(m[1].trim())) {
+      return 'ดูสรุปเดือนไหนครับ? พิมพ์ เช่น "สรุป" (เดือนนี้) "สรุป 11" หรือ "สรุป พ.ย. 68"';
     }
   }
   if (WEEK_CMD.test(t)) return weekMessage(uid, /ที่แล้ว|ก่อน/.test(t) ? -1 : 0, n);
@@ -1492,6 +1507,7 @@ export function handleText(user, input) {
   if (m) return goalMoneyCommand(uid, m[1], -1);
   m = t.match(GOAL_SAVE);
   if (m && /\d/.test(m[1])) return goalMoneyCommand(uid, m[1], 1);
+  if (m && !m[1]) return goalsText(uid); // "เก็บ" / "เก็บเงิน" เฉยๆ
   m = t.match(GOAL_DEL);
   if (m) return deleteGoalCommand(uid, m[1]);
   if (RECUR_LIST.test(t)) return recurringText(uid);
