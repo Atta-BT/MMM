@@ -2,7 +2,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, api } from './helpers.js';
-import { parseTransfer, findAccount, guessAccountType, cleanAccountName } from '../src/accounts.js';
+import { parseTransfer, findAccount, findAccountByName, parseEntryAccount, guessAccountType, cleanAccountName } from '../src/accounts.js';
 import { parseEntry } from '../src/parser.js';
 
 let srv, repo, bot, time;
@@ -65,6 +65,52 @@ describe('ตัวช่วย (accounts.js / parser.js)', () => {
     assert.ok(cleanAccountName('1234').error);
     assert.ok(cleanAccountName('x'.repeat(31)).error);
     assert.equal(cleanAccountName('  บัตร   KTC ').name, 'บัตร KTC');
+  });
+});
+
+describe('หากระเป๋าแบบที่คนพิมพ์จริง (ทดสอบ LINE 8 ธ.ค.)', () => {
+  const list = [
+    { id: 1, name: 'เงินสด', type: 'cash' }, { id: 4, name: 'SCB', type: 'bank' },
+    { id: 5, name: 'Kasikorn', type: 'bank' }, { id: 6, name: 'Dime', type: 'bank' },
+  ];
+  const wallet = (text) => {
+    const p = parseEntryAccount(text, list);
+    return p && { note: p.entry.note, amount: p.entry.amount, account: p.account?.name ?? null, unknown: p.unknown };
+  };
+
+  test('ชื่อไทย/อังกฤษของธนาคารเดียวกัน: @กสิกร = Kasikorn, @ไทยพาณิชย์ = SCB', () => {
+    for (const w of ['กสิกร', 'kbank', 'K-Bank', 'กสิกรไทย']) assert.equal(findAccount(list, w)?.id, 5, w);
+    for (const w of ['ไทยพาณิชย์', 'scb', 'S.C.B']) assert.equal(findAccount(list, w)?.id, 4, w);
+    assert.equal(findAccountByName(list, 'cash')?.id, 1);
+    assert.equal(findAccountByName(list, 'กรุงไทย'), null, 'ไม่มีกระเป๋าธนาคารนั้น');
+    assert.equal(findAccountByName(list, 'kasi'), null, 'ไม่เดาจากบางส่วน');
+    const two = [...list, { id: 7, name: 'กสิกร ออม', type: 'bank' }];
+    assert.equal(findAccountByName(two, 'kbank'), null, 'มีสองใบ = กำกวม ไม่เลือก');
+    assert.equal(findAccountByName(two, 'กสิกร ออม')?.id, 7, 'ชื่อตรงทั้งคำยังเลือกได้');
+  });
+
+  test('@ ติดตัวเลข หรือเว้นวรรคหลัง @', () => {
+    assert.deepEqual(wallet('ข้าว 50@scb'), { note: 'ข้าว', amount: 50, account: 'SCB', unknown: undefined });
+    assert.deepEqual(wallet('ข้าว 50 @ scb'), { note: 'ข้าว', amount: 50, account: 'SCB', unknown: undefined });
+    assert.equal(parseEntry('ส่งอีเมล a@b.com 50').account, undefined, 'อีเมลไม่ใช่กระเป๋า');
+    assert.equal(wallet('ข้าว 60 @xyz').unknown, 'xyz');
+  });
+
+  test('ชื่อกระเป๋าติดกับจำนวนเงิน ไม่ต้องมี @', () => {
+    assert.deepEqual(wallet('หมูกระทะ 419 kasikorn'), { note: 'หมูกระทะ', amount: 419, account: 'Kasikorn', unknown: undefined });
+    assert.equal(wallet('หมูกระทะ 419 กสิกร').account, 'Kasikorn');
+    assert.equal(wallet('ข้าว 60 บาท scb').account, 'SCB');
+    assert.deepEqual(wallet('ก๋วยเตี๋ยว scb 60'), { note: 'ก๋วยเตี๋ยว', amount: 60, account: 'SCB', unknown: undefined });
+    assert.equal(wallet('+เงินเดือน 30000 kasikorn').account, 'Kasikorn');
+    assert.equal(wallet('เมื่อวาน ข้าว 60 dime').account, 'Dime');
+  });
+
+  test('คำอื่นที่ไม่ใช่ชื่อกระเป๋า = รายละเอียดตามเดิม', () => {
+    assert.deepEqual(wallet('ข้าว 60 ไข่'), { note: 'ข้าว ไข่', amount: 60, account: null, unknown: undefined });
+    assert.deepEqual(wallet('ข้าว ไข่ 60'), { note: 'ข้าว ไข่', amount: 60, account: null, unknown: undefined });
+    assert.equal(wallet('scb 60').note, 'scb', 'ไม่เหลือชื่อรายการ = ไม่ถือเป็นกระเป๋า');
+    assert.equal(wallet('scb 60').account, null);
+    assert.equal(wallet('ข้าว 60 บัตร').account, null, 'คำชนิดกระเป๋าไม่นับ (ต้องตรงชื่อ)');
   });
 });
 
@@ -342,7 +388,11 @@ describe('คำสั่ง LINE', () => {
     assert.doesNotMatch(textOf(bot.handleText(newUser(), 'กาแฟ 45')), /👛/, 'มีใบเดียว: ไม่ต้องบอก');
     const before = repo.searchTx(u.id, {}).length;
     assert.match(textOf(bot.handleText(u, 'ข้าว 60 @ไม่มี')), /ไม่รู้จักกระเป๋า "ไม่มี"[\s\S]*เงินสด, บัตร KTC/);
-    assert.equal(repo.searchTx(u.id, {}).length, before);
+    assert.match(textOf(bot.handleText(u, 'ส้มตำ 80 ktc')), /👛 เงินสด/, 'ไม่ใช่ชื่อเต็ม ไม่มี @ = ไม่เดา');
+    assert.match(textOf(bot.handleText(u, 'ส้มตำ 80 @ktc')), /👛 บัตร KTC/);
+    assert.match(textOf(bot.handleText(u, 'น้ำ 10\nขนม 20 @ บัตร')), /บันทึก 2 รายการ/);
+    assert.equal(repo.lastTx(u.id).account_id, card, 'จดหลายบรรทัดก็ใช้ @ แบบเว้นวรรคได้');
+    assert.equal(repo.searchTx(u.id, {}).length, before + 4);
   });
 
   test('จดหลายบรรทัด: @กระเป๋า รายบรรทัด และบรรทัดที่ไม่รู้จักกระเป๋าไม่บันทึก', () => {

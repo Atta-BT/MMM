@@ -1,6 +1,7 @@
 // กระเป๋าเงิน (บัญชี): ชนิด ไอคอน การหาจากชื่อที่ผู้ใช้พิมพ์ และคำสั่งโอนระหว่างกระเป๋า
 // ข้อมูลอยู่ในตาราง accounts / transfers (ฟังก์ชันเข้าถึงอยู่ใน db.js)
 // ในระบบเรียกว่า "กระเป๋า" เพราะคำว่า "บัญชี" ใช้กับบัญชีผู้ใช้อยู่แล้ว (หน้า "บัญชีของฉัน", คำสั่ง "บัญชี" ใน LINE)
+import { parseEntry } from './parser.js';
 
 export const ACCOUNT_TYPES = {
   cash: { label: 'เงินสด', icon: '💵' },
@@ -24,6 +25,40 @@ const TYPE_WORDS = {
 };
 
 const norm = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '');
+const normAlias = (s) => norm(s).replace(/[.\-]/g, '');
+
+// ชื่อเดียวกันคนละแบบ (ไทย/อังกฤษ/ชื่อแอป) ตั้งกระเป๋าชื่อ "Kasikorn" แล้วพิมพ์ "@กสิกร" ก็เจอ
+const SAME_NAMES = [
+  ['กสิกร', 'กสิกรไทย', 'kbank', 'kasikorn', 'kasikornbank', 'kplus', 'k+', 'เคแบงก์'],
+  ['ไทยพาณิชย์', 'ไทยพานิชย์', 'scb', 'scbeasy', 'siamcommercial'],
+  ['กรุงเทพ', 'bbl', 'bangkokbank', 'บัวหลวง'],
+  ['กรุงไทย', 'ktb', 'krungthai', 'ktbnext'],
+  ['กรุงศรี', 'krungsri', 'bay', 'kma', 'กรุงศรีอยุธยา'],
+  ['ทีทีบี', 'ttb', 'ทหารไทย', 'ธนชาต', 'tmb', 'tbank'],
+  ['ออมสิน', 'gsb', 'mymo'],
+  ['ธกส', 'baac'],
+  ['ยูโอบี', 'uob'],
+  ['ซีไอเอ็มบี', 'cimb'],
+  ['เกียรตินาคิน', 'kkp'],
+  ['ทรูมันนี่', 'truemoney', 'ทรูวอลเล็ท', 'truewallet'],
+  ['เป๋าตัง', 'paotang'],
+  ['ไลน์เพย์', 'linepay', 'rabbitlinepay'],
+  ['ช้อปปี้เพย์', 'shopeepay'],
+  ['เงินสด', 'cash'],
+].map((g) => g.map(normAlias));
+
+/** กระเป๋าที่ชื่อตรงคำนี้ทั้งคำ หรือเป็นชื่อเดียวกันคนละแบบ (กสิกร = Kasikorn) มีอันเดียว · ไม่เดาจากบางส่วนของชื่อ */
+export function findAccountByName(accounts, word) {
+  const w = norm(word).replace(/^@/, '');
+  if (!w) return null;
+  const list = accounts.filter((a) => !a.archived);
+  const exact = list.find((a) => norm(a.name) === w);
+  if (exact) return exact;
+  const group = SAME_NAMES.find((g) => g.includes(normAlias(w)));
+  if (!group) return null;
+  const hits = list.filter((a) => group.some((x) => normAlias(a.name).includes(x)));
+  return hits.length === 1 ? hits[0] : null;
+}
 
 /** เดาชนิดจากชื่อ เช่น "บัตร KTC" → credit, "กสิกร" → bank (เดาไม่ได้ = cash) */
 export function guessAccountType(name) {
@@ -62,8 +97,8 @@ export function findAccount(accounts, word) {
   if (!w) return null;
   const list = accounts.filter((a) => !a.archived);
   const one = (hits) => (hits.length === 1 ? hits[0] : null);
-  const exact = list.find((a) => norm(a.name) === w);
-  if (exact) return exact;
+  const byName = findAccountByName(list, w);
+  if (byName) return byName;
   const byPrefix = one(list.filter((a) => norm(a.name).startsWith(w)));
   if (byPrefix) return byPrefix;
   const byPart = one(list.filter((a) => norm(a.name).includes(w)));
@@ -72,6 +107,31 @@ export function findAccount(accounts, word) {
     if (words.some((x) => norm(x) === w)) return one(list.filter((a) => a.type === type));
   }
   return null;
+}
+
+/**
+ * parseEntry + หากระเป๋าของผู้ใช้: "@ชื่อ" หรือชื่อกระเป๋าที่ติดกับจำนวนเงิน
+ * ("หมูกระทะ 419 kasikorn", "ก๋วยเตี๋ยว scb 60" ต้องเหลือชื่อรายการอย่างน้อยหนึ่งคำ)
+ * คืน null (อ่านไม่ออก) · { entry, account } (account = null คือกระเป๋าหลัก) · { entry, unknown } (พิมพ์ @ชื่อ ที่ไม่มี)
+ */
+export function parseEntryAccount(text, accounts) {
+  const entry = parseEntry(text);
+  if (!entry) return null;
+  if (entry.account) {
+    const account = findAccount(accounts, entry.account);
+    return account ? { entry, account } : { entry, unknown: entry.account };
+  }
+  // คำที่ติดกับจำนวนเงินต้องตรงชื่อกระเป๋าเท่านั้น (ไม่เดาจากบางส่วน) ไม่งั้น "ข้าว 60 ไข่" ก็จะหากระเป๋า
+  const t = String(text ?? '').trim().replace(/\s+/g, ' ');
+  const after = t.match(/^(.*\d\s*(?:บาท|฿)?) ([^\s\d@#+]+)$/); // หมูกระทะ 419 kasikorn
+  const before = t.match(/^(.*\S) ([^\s\d@#+]+) (\d[\d,]*(?:\.\d+)?\s*(?:บาท|฿)?)$/); // ก๋วยเตี๋ยว scb 60
+  const tries = [after && [after[2], after[1]], before && [before[2], `${before[1]} ${before[3]}`]];
+  for (const [word, rest] of tries.filter(Boolean)) {
+    const account = findAccountByName(accounts, word);
+    const e = account && parseEntry(rest);
+    if (e?.note) return { entry: e, account }; // ต้องเหลือชื่อรายการ
+  }
+  return { entry, account: null };
 }
 
 const AMOUNT = String.raw`([\d,]*\.?\d+)\s*(?:บาท|฿)?`;

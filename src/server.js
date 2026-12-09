@@ -16,7 +16,7 @@ import {
   IMPORT_FIELDS, DEFAULT_TYPES, MAX_IMPORT_ROWS, MAX_IMPORT_CHARS,
 } from './importcsv.js';
 import { startRecurring, runRecurringFor, recurringView, pendingRecurringExpense, MAX_TIMES, MAX_RECURRING } from './recurring.js';
-import { cleanAccountName, findAccount, guessAccountType, ACCOUNT_TYPE_KEYS, MAX_ACCOUNTS, publicAccountTypes } from './accounts.js';
+import { cleanAccountName, findAccount, parseEntryAccount, guessAccountType, ACCOUNT_TYPE_KEYS, MAX_ACCOUNTS, publicAccountTypes } from './accounts.js';
 import { log } from './log.js';
 import { parseRemindHour } from './config.js';
 
@@ -272,12 +272,13 @@ function buildReport(uid, month) {
  */
 function quickEntry(uid, b) {
   const text = String(b?.text ?? '').slice(0, 500);
-  const e = parseEntry(text);
-  if (!e) return null;
-  const date = b.date && DATE_RE.test(b.date) ? b.date : now(e.dateOffset).date;
   const accounts = repo.listAccounts(uid);
-  const account = e.account ? findAccount(accounts, e.account) : accounts.find((a) => a.is_default);
-  if (!account) return { error: `ไม่รู้จักกระเป๋า "${e.account}" (มี: ${accounts.filter((a) => !a.archived).map((a) => a.name).join(', ')})` };
+  const p = parseEntryAccount(text, accounts);
+  if (!p) return null;
+  const e = p.entry;
+  const date = b.date && DATE_RE.test(b.date) ? b.date : now(e.dateOffset).date;
+  const account = p.account || (!p.unknown && accounts.find((a) => a.is_default));
+  if (!account) return { error: `ไม่รู้จักกระเป๋า "${p.unknown}" (มี: ${accounts.filter((a) => !a.archived).map((a) => a.name).join(', ')})` };
   return { type: e.type, amount: e.amount, note: e.note, category: e.category, date, account };
 }
 

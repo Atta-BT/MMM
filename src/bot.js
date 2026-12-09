@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import * as repo from './db.js';
-import { parseEntry, guessCategory } from './parser.js';
+import { parseEntry, guessCategory, AT_ACCOUNT } from './parser.js';
 import { ALL_CATEGORIES, EXPENSE_CATEGORIES, INCOME_CATEGORY, DEFAULT_CATEGORY, icon } from './categories.js';
 import { now, prevMonth, monthLabel, shortDate, thaiDate, fmt, addDays, weekday } from './time.js';
 import { todayBubble, summaryBubble, billsBubble } from './flex.js';
@@ -11,7 +11,7 @@ import { RICH_MENU_TEXTS } from './richmenu.js';
 import { budgetAlerts } from './budget.js';
 import { goalView, parseDeadline, cleanGoalName, findGoal, MAX_GOALS } from './goals.js';
 import { runRecurringFor, nextDue, dayLabel, isEnded, MAX_RECURRING, MAX_TIMES } from './recurring.js';
-import { findAccount, parseTransfer, cleanAccountName, guessAccountType, ACCOUNT_TYPES, MAX_ACCOUNTS } from './accounts.js';
+import { findAccount, parseEntryAccount, parseTransfer, cleanAccountName, guessAccountType, ACCOUNT_TYPES, MAX_ACCOUNTS } from './accounts.js';
 
 const SECRET = process.env.LINE_CHANNEL_SECRET || '';
 const TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN || '';
@@ -226,6 +226,7 @@ const HELP = `📝 วิธีจด
 • +เงินเดือน 30000 → รายรับ
 • เมื่อวาน ข้าว 60 → ลงวันที่เมื่อวาน
 • ข้าว 60 @บัตร → จดเข้ากระเป๋า "บัตร"
+  (พิมพ์ชื่อกระเป๋าเต็มๆ ไม่ต้องมี @ ก็ได้ เช่น ข้าว 60 scb)
 • จดหลายรายการ: พิมพ์บรรทัดละรายการในข้อความเดียว
 • ส่งรูปสลิปโอนเงิน → อ่านยอดให้ แล้วกดยืนยันก่อนบันทึก
 
@@ -925,7 +926,7 @@ export function parseEdit(input) {
     out.category = tag[1].slice(0, 50);
     s = s.replace(tag[0], '').trim();
   }
-  const at = s.match(/(?:^|\s)@(\S+)/);
+  const at = s.match(AT_ACCOUNT);
   if (at) {
     out.account = at[1];
     s = s.replace(at[0], ' ').trim();
@@ -1092,10 +1093,10 @@ function recordMany(uid, lines) {
       failed.push(`${line} (คำสั่งแก้/ลบ ส่งทีละข้อความนะครับ)`);
       continue;
     }
-    const e = parseEntry(line);
-    if (!e) { failed.push(line); continue; }
-    const acc = e.account ? findAccount(accounts, e.account) : null;
-    if (e.account && !acc) { failed.push(`${line} (ไม่รู้จักกระเป๋า @${e.account})`); continue; }
+    const p = parseEntryAccount(line, accounts);
+    if (!p) { failed.push(line); continue; }
+    if (p.unknown) { failed.push(`${line} (ไม่รู้จักกระเป๋า @${p.unknown})`); continue; }
+    const { entry: e, account: acc } = p;
     const date = now(e.dateOffset || offset).date;
     saved.push(repo.addTx(uid, { ...e, date, source: 'line', account_id: acc?.id }));
   }
@@ -1543,10 +1544,10 @@ export function handleText(user, input) {
     // ไม่ใช่ชื่อบิล → จดเป็นรายจ่ายปกติด้านล่าง
   }
 
-  const e = parseEntry(t);
-  if (!e) return 'ไม่เข้าใจครับ 😅 ลองพิมพ์ เช่น "ข้าว 60" หรือพิมพ์ "ช่วย"';
-  const acc = e.account ? findAccount(repo.listAccounts(uid), e.account) : null;
-  if (e.account && !acc) return unknownAccount(uid, e.account); // ไม่จดเข้ากระเป๋าผิดใบ
+  const p = parseEntryAccount(t, repo.listAccounts(uid));
+  if (!p) return 'ไม่เข้าใจครับ 😅 ลองพิมพ์ เช่น "ข้าว 60" หรือพิมพ์ "ช่วย"';
+  if (p.unknown) return unknownAccount(uid, p.unknown); // ไม่จดเข้ากระเป๋าผิดใบ
+  const { entry: e, account: acc } = p;
 
   const date = now(e.dateOffset).date;
   const tx = repo.addTx(uid, { ...e, date, source: 'line', account_id: acc?.id });

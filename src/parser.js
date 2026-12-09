@@ -19,6 +19,12 @@ export function guessCategory(note) {
   return best || DEFAULT_CATEGORY;
 }
 
+/**
+ * @กระเป๋า: ต้องขึ้นต้นคำ (กันอีเมลในรายละเอียด) หรือต่อท้ายตัวเลข ("ข้าว 50@scb")
+ * เว้นวรรคหลัง @ ได้ ("@ scb")
+ */
+export const AT_ACCOUNT = /(?:^|\s|(?<=\d))@\s*([^\s@#]+)/;
+
 const NUM_TOKEN = /^([\d,]*\.?\d+)(?:บาท|฿|บ\.?)?$/;
 const toNumber = (s) => Number(s.replace(/,/g, ''));
 
@@ -44,9 +50,8 @@ export function parseEntry(input) {
     text = text.slice(dayWord[0].length);
   }
 
-  // @กระเป๋า: ต้องขึ้นต้นคำ (กันอีเมลในรายละเอียด)
   let account = null;
-  const at = text.match(/(?:^|\s)@(\S+)/);
+  const at = text.match(AT_ACCOUNT);
   if (at) {
     account = at[1];
     text = text.replace(at[0], ' ').trim().replace(/\s+/g, ' ');
