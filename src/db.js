@@ -7,6 +7,10 @@ import { log } from './log.js';
 import { migrate } from './migrations.js';
 import { DEFAULT_ACCOUNT, ACCOUNT_TYPES } from './accounts.js';
 
+// กันเทสต์เปิดฐานข้อมูลจริง (เช่น import ไฟล์ที่แตะ db.js แบบ static ก่อนตั้ง DATA_DIR)
+if (process.env.NODE_TEST_CONTEXT && !process.env.DATA_DIR) {
+  throw new Error('เทสต์ต้องตั้ง DATA_DIR ก่อน import db.js (กันเขียนลงข้อมูลจริง) ให้ import ใน before() หลังตั้ง DATA_DIR');
+}
 const DATA_DIR = process.env.DATA_DIR || path.resolve('data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
