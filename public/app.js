@@ -218,20 +218,22 @@ for (const type of ['input', 'change']) {
 
 // ================= หน้า (เปลี่ยนด้วย #hash เพื่อให้ปุ่มย้อนกลับของมือถือใช้ได้) =================
 const VIEWS = {
-  home:    { title: '💰 เงินของฉัน', load: loadHome },
-  add:     { title: '➕ จดรายการ', load: loadAdd, skel: '#todayList' },
-  tx:      { title: '📋 รายการ', load: loadTx, month: true, skel: '#txList' },
-  summary: { title: '📊 สรุป', load: loadSummary, month: true, skel: '#cats' },
-  budget:  { title: '🎯 งบประมาณ', load: loadBudget, month: true, skel: '#budgetList' },
-  wallets: { title: '👛 กระเป๋าเงิน', load: loadWallets, skel: '#walletList' },
-  goals:   { title: '🐷 เป้าหมายการออม', load: loadGoals, skel: '#goalList' },
-  import:  { title: '📥 นำเข้า CSV', load: async () => {} },
-  bills:   { title: '🧾 บิล & รายการประจำ', load: loadPlans, skel: '#bills' },
-  account: { title: '👤 บัญชีของฉัน', load: async () => renderAccount() },
-  users:   { title: '👥 จัดการผู้ใช้', load: loadUsers, admin: true, skel: '#users' },
+  home:    { title: 'เงินของฉัน', load: loadHome, skel: '#recentList' },
+  add:     { title: 'จดรายการ', load: loadAdd, skel: '#todayList' },
+  tx:      { title: 'รายการ', load: loadTx, month: true, skel: '#txList' },
+  summary: { title: 'สรุป', load: loadSummary, month: true, skel: '#cats' },
+  budget:  { title: 'งบประมาณ', load: loadBudget, month: true, skel: '#budgetList' },
+  wallets: { title: 'กระเป๋าเงิน', load: loadWallets, skel: '#walletList' },
+  goals:   { title: 'เป้าหมายการออม', load: loadGoals, skel: '#goalList' },
+  import:  { title: 'นำเข้า CSV', load: async () => {} },
+  bills:   { title: 'บิล & รายการประจำ', load: loadPlans, skel: '#bills' },
+  account: { title: 'บัญชีของฉัน', load: async () => renderAccount() },
+  users:   { title: 'จัดการผู้ใช้', load: loadUsers, admin: true, skel: '#users' },
 };
 let current = 'home';
-const NO_FAB = ['add', 'account', 'users', 'import']; // หน้าที่ไม่แสดงปุ่มลอย +
+// หน้าที่อยู่ในแถบเมนูล่าง (ไม่ต้องมีปุ่ม ‹ กลับ) หน้าอื่นไฮไลต์ "หน้าแรก" เพราะเข้าจากการ์ดเมนูหน้าแรก
+const TABS = ['home', 'tx', 'summary', 'wallets'];
+const NO_TABBAR = ['add', 'import']; // หน้าที่ซ่อนแถบเมนูล่าง (ให้พื้นที่กับฟอร์ม)
 
 function route() {
   let v = location.hash.slice(1) || 'home';
@@ -240,9 +242,14 @@ function route() {
   current = v;
   for (const id of Object.keys(VIEWS)) $('#view-' + id).hidden = id !== v;
   $('#title').textContent = VIEWS[v].title;
-  $('#back').hidden = v === 'home';
-  $('#fab').hidden = NO_FAB.includes(v);
-  $('#who').hidden = v !== 'home';
+  document.body.dataset.view = v;
+  $('#back').hidden = TABS.includes(v);
+  $('#tabbar').hidden = NO_TABBAR.includes(v);
+  $('#who').hidden = v !== 'home' || !me;
+  $('#greet').hidden = v !== 'home' || !me;
+  const tab = TABS.includes(v) ? v : 'home';
+  for (const a of document.querySelectorAll('.tabbar a[data-tab]')) toggleCurrent(a, a.dataset.tab === tab);
+  for (const a of document.querySelectorAll('.sidebar a[data-tab]')) toggleCurrent(a, a.dataset.tab === v);
   $('#monthNav').hidden = !VIEWS[v].month;
   $('#loadMsg').hidden = true;
   window.scrollTo(0, 0);
@@ -263,22 +270,37 @@ async function refresh() {
   }
 }
 
+function toggleCurrent(a, on) {
+  if (on) a.setAttribute('aria-current', 'page');
+  else a.removeAttribute('aria-current');
+}
+
+// ประวัติการเปิดหน้า: history.state.depth = เปิดต่อจากหน้าแรกมากี่ชั้น
+// ‹ กลับ = ย้อนหนึ่งชั้น, แท็บ "หน้าแรก" = ย้อนกลับไปถึงหน้าแรก ปุ่ม back ของมือถือจึงไม่วนกลับมาหน้าเดิม
+const depth = () => history.state?.depth || 0;
+function goBack() {
+  if (depth()) history.back();
+  else location.hash = '';
+}
 function goHome() {
-  // ถ้าเข้ามาจากหน้าเมนู ให้ย้อนประวัติ (ปุ่ม back ของมือถือจะไม่วนกลับมาหน้านี้)
-  if (history.state?.fromHome) history.back();
+  if (depth()) history.go(-depth());
   else location.hash = '';
 }
 
 window.addEventListener('hashchange', route);
-$('#back').onclick = goHome;
-// การ์ดเมนู ปุ่มลอย + และลิงก์ในหน้า (data-nav): กด ‹ หรือย้อนกลับแล้วกลับมาหน้าเดิม
+$('#back').onclick = goBack;
+// การ์ดเมนู ปุ่ม + และลิงก์ในหน้า (data-nav) = เปิดหน้าใหม่ซ้อน กดกลับแล้วมาหน้าเดิม
+// แถบเมนู (data-tab) = สลับหน้า ไม่ซ้อนประวัติ (เหมือนแอปทั่วไป) ยกเว้นเปิดจากหน้าแรก
 document.addEventListener('click', (ev) => {
-  const a = ev.target.closest('a.tile, a.fab, a[data-nav]');
+  const a = ev.target.closest('a.tile, a[data-nav], a[data-tab]');
   if (!a || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
   ev.preventDefault();
   const href = a.getAttribute('href');
-  if (location.hash === href) return;
-  history.pushState({ fromHome: true }, '', href);
+  const target = href.slice(1) || 'home';
+  if (target === current) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  if (target === 'home') { goHome(); return; }
+  if (a.dataset.tab && current !== 'home') history.replaceState({ depth: depth() || 1 }, '', href);
+  else history.pushState({ depth: depth() + 1 }, '', href);
   route();
 });
 
@@ -337,6 +359,10 @@ async function loadHome() {
   $('#tBillsDot').hidden = !due;
   $('#tBillsDot').textContent = due;
 
+  $('#recentList').innerHTML = txs.length
+    ? txs.slice(0, 5).map(txRow).join('')
+    : emptyState('เดือนนี้ยังไม่มีรายการ', 'จดได้ทั้งที่หน้าเว็บและพิมพ์ในแชต LINE เช่น <b>ข้าว 60</b>', ADD_BUTTON);
+
   if (me) $('#tAccount').textContent = me.line_linked ? '✅ เชื่อม LINE แล้ว' : 'ยังไม่ได้เชื่อม LINE';
   if (users) $('#tUsers').textContent = `ผู้ใช้ ${users.length} คน`;
 }
@@ -347,7 +373,7 @@ let txById = new Map();
 function txRow(t) {
   txById.set(String(t.id), t);
   return `<div class="tx" data-edit="${t.id}" role="button" tabindex="0" title="แตะเพื่อแก้ไขหรือลบ">
-    <div>${icon(t.category)}</div>
+    <div class="tx-ic ${t.type}" aria-hidden="true">${icon(t.category)}</div>
     <div><div class="note">${esc(t.note || t.category)}</div><div class="cat">${esc(t.category)}${ACCOUNTS.length > 1 && accountById(t.account_id) ? ' · ' + esc(accountById(t.account_id).name) : ''}${t.source === 'line' ? ' · LINE' : t.source === 'bill' ? ' · บิล' : t.source === 'slip' ? ' · สลิป' : t.source === 'recurring' ? ' · อัตโนมัติ' : t.source === 'import' ? ' · นำเข้า' : ''}</div></div>
     <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
     <span class="edit" aria-hidden="true">✎</span>
@@ -2368,7 +2394,13 @@ function randomPassword() {
 const hh = (h) => `${String(h).padStart(2, '0')}:00 น.`;
 
 function renderAccount() {
-  $('#who').textContent = `👤 ${me.name}`;
+  const name = String(me.name || '').trim();
+  // ตัวอักษรแรกของชื่อ (ข้ามสระหน้า เ แ โ ใ ไ: 'เอ' → 'อ')
+  $('#who').textContent = (Array.from(name).find((c) => !/[เแโใไ\s]/.test(c)) || '?').toUpperCase();
+  $('#who').title = name;
+  $('#who').setAttribute('aria-label', `บัญชีของฉัน (${name})`);
+  $('#greet').textContent = `สวัสดี ${name} 👋`;
+  if (current === 'home') $('#who').hidden = $('#greet').hidden = false;
   $('#meName').value = me.name;
   renderSettings();
   renderSessions();
@@ -2624,7 +2656,7 @@ if ('serviceWorker' in navigator) {
   try {
     me = await api('/api/me');
     renderAccount();
-    $('#tileUsers').hidden = !me.is_admin;
+    $('#tileUsers').hidden = $('#sideUsers').hidden = !me.is_admin;
   } catch (e) { console.error(e); }
   // โหลดไอคอนหมวดก่อนแสดงหน้าแรก (ถ้าโหลดไม่ได้ ยังใช้งานได้ แค่ไอคอนเป็น 📌)
   await Promise.all([loadCategories().catch((e) => console.error(e)), loadAccounts().catch((e) => console.error(e))]);

@@ -1,66 +1,88 @@
+/* หน้าเข้าสู่ระบบ / สมัครใช้งาน — สีและรูปทรงชุดเดียวกับ styles.css */
 :root {
-  --bg: #f3f5f8; --card: #ffffff; --text: #1d232b; --muted: #6b7480; --line: #e5e8ec;
-  --accent: #2f6fde; --expense: #d0453f; --radius: 16px;
+  --bg: #f3f5fa; --card: #ffffff; --soft: #eef1f6; --text: #141a24; --muted: #687384; --line: #e4e8ef;
+  --accent: #2f6fde; --expense: #d0453f; --radius: 24px;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 12px 32px rgba(16, 24, 40, .08);
+  --glow: radial-gradient(1200px 520px at 50% -180px, rgba(47, 111, 222, .22), transparent 70%),
+          radial-gradient(600px 400px at 100% 0, rgba(106, 79, 214, .14), transparent 70%);
+  --grad: linear-gradient(135deg, #2f6fde 0%, #4a5fe0 50%, #6a4fd6 100%);
+  color-scheme: light;
 }
-:root { color-scheme: light; }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #12161b; --card: #1b2028; --text: #e8ebef; --muted: #96a0ac; --line: #2b323c; --accent: #6b9cff; --expense: #ff7a72;
+  --bg: #0d1015; --card: #161a21; --soft: #20252e; --text: #e9ecf1; --muted: #98a2b1; --line: #272d37; --accent: #6d9dff; --expense: #ff7a72;
+  --shadow: 0 12px 40px rgba(0, 0, 0, .45);
+  --glow: radial-gradient(1200px 520px at 50% -180px, rgba(80, 120, 255, .22), transparent 70%),
+          radial-gradient(600px 400px at 100% 0, rgba(140, 100, 255, .12), transparent 70%);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #12161b; --card: #1b2028; --text: #e8ebef; --muted: #96a0ac; --line: #2b323c; --accent: #6b9cff; --expense: #ff7a72;
+    --bg: #0d1015; --card: #161a21; --soft: #20252e; --text: #e9ecf1; --muted: #98a2b1; --line: #272d37; --accent: #6d9dff; --expense: #ff7a72;
+    --shadow: 0 12px 40px rgba(0, 0, 0, .45);
+    --glow: radial-gradient(1200px 520px at 50% -180px, rgba(80, 120, 255, .22), transparent 70%),
+            radial-gradient(600px 400px at 100% 0, rgba(140, 100, 255, .12), transparent 70%);
   }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 body {
-  margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-  background: var(--bg); color: var(--text); padding: 16px;
-  font: 15px/1.5 -apple-system, "Segoe UI", "Noto Sans Thai", "Sarabun", Tahoma, sans-serif;
+  margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+  background: var(--glow), var(--bg); background-attachment: fixed; color: var(--text);
+  padding: calc(20px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));
+  font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Noto Sans Thai", "Leelawadee UI", "Segoe UI", "Sarabun", Tahoma, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
-.card { width: 100%; max-width: 360px; background: var(--card); border-radius: var(--radius); padding: 28px 24px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
-h1 { font-size: 22px; margin: 0 0 4px; text-align: center; }
-.sub { color: var(--muted); text-align: center; margin: 0 0 22px; font-size: 14px; }
-label { display: block; font-size: 14px; margin: 0 0 4px; color: var(--muted); }
+.card { width: 100%; max-width: 380px; background: var(--card); border-radius: var(--radius); padding: 32px 26px 26px; box-shadow: var(--shadow);
+  border: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.logo { display: block; width: 64px; height: 64px; margin: 0 auto 14px; border-radius: 18px;
+  box-shadow: 0 10px 24px rgba(47, 111, 222, .35); }
+h1 { font-size: 24px; font-weight: 800; letter-spacing: -.01em; margin: 0 0 4px; text-align: center; }
+.sub { color: var(--muted); text-align: center; margin: 0 0 24px; font-size: 14px; }
+label { display: block; font-size: 13px; font-weight: 600; margin: 0 0 6px; color: var(--muted); }
 input[type=text], input[type=password] {
   width: 100%; font: inherit; font-size: 16px; /* 16px: iPhone ไม่ซูมเข้า */
-  color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px;
+  color: inherit; background: var(--soft); border: 1.5px solid transparent; border-radius: 14px; padding: 12px 14px; margin-bottom: 16px;
+  transition: border-color .15s, background-color .15s, box-shadow .15s;
 }
-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+input[type=text]:focus, input[type=password]:focus { outline: none; background: var(--card); border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pw { position: relative; }
-.pw input { padding-right: 64px; }
-.pw button { position: absolute; right: 6px; top: 6px; border: none; background: transparent; color: var(--muted); font: inherit; font-size: 13px; padding: 6px 8px; cursor: pointer; }
-.remember { display: flex; align-items: center; gap: 8px; margin: 2px 0 18px; font-size: 14px; color: var(--text); }
-.remember input { width: 18px; height: 18px; margin: 0; }
-button.primary { width: 100%; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: none; border-radius: 10px; padding: 12px; cursor: pointer; }
-button.primary:disabled { opacity: .6; cursor: default; }
+.pw input { padding-right: 70px; }
+.pw button { position: absolute; right: 6px; top: 6px; border: none; background: transparent; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; padding: 7px 10px; border-radius: 10px; cursor: pointer; }
+.pw button:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.remember { display: flex; align-items: center; gap: 10px; margin: 0 0 20px; font-size: 14px; font-weight: 400; color: var(--text); cursor: pointer; }
+.remember input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+button.primary { width: 100%; font: inherit; font-weight: 700; color: #fff; background: var(--grad); border: none; border-radius: 14px; padding: 13px; cursor: pointer;
+  box-shadow: 0 8px 20px rgba(47, 111, 222, .32); transition: transform .08s, filter .15s; }
+button.primary:hover { filter: brightness(1.06); }
+button.primary:active { transform: scale(.98); }
+button.primary:disabled { opacity: .6; cursor: default; transform: none; }
 .msg { color: var(--expense); font-size: 14px; min-height: 1.4em; margin: 12px 0 0; text-align: center; }
-.hint { color: var(--muted); font-size: 13px; text-align: center; margin: 16px 0 0; }
+.hint { color: var(--muted); font-size: 13px; text-align: center; margin: 16px 0 0; line-height: 1.6; }
 /* จอสัมผัส: จุดกดอย่างน้อย 44px */
 @media (pointer: coarse) {
-  .pw button { top: 1px; bottom: 1px; min-width: 56px; }
-  .remember { min-height: 44px; margin: 0 0 12px; }
-  button.primary { min-height: 48px; }
+  .pw button { top: 3px; bottom: 3px; min-width: 56px; }
+  .remember { min-height: 44px; margin: 0 0 14px; }
+  button.primary { min-height: 50px; }
 }
 /* หน้าสมัครใช้งาน */
 input[type=text]::placeholder, input[type=password]::placeholder { color: var(--muted); opacity: .7; }
 .hint a, .center a { color: var(--accent); font-weight: 600; }
 [hidden] { display: none !important; }
-.closed { text-align: center; color: var(--text); background: var(--bg); border-radius: 10px; padding: 14px; margin: 0; }
+.closed { text-align: center; color: var(--text); background: var(--soft); border-radius: 14px; padding: 14px; margin: 0; }
 .trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .center { text-align: center; }
 .done-title { font-size: 18px; text-align: center; margin: 4px 0 6px; }
-.line-box { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 16px 0; }
+.line-box { background: var(--soft); border-radius: 16px; padding: 14px 16px; margin: 16px 0; }
 .line-box h3 { font-size: 15px; margin: 0 0 10px; }
 .line-box .small { font-size: 13px; margin: 8px 0 0; }
 .muted { color: var(--muted); font-weight: normal; }
-.line-box code { background: var(--bg); padding: 1px 6px; border-radius: 6px; }
+.line-box code { background: var(--card); padding: 1px 6px; border-radius: 6px; }
 #lineButtons { display: grid; gap: 8px; }
-a.btn { display: block; text-align: center; text-decoration: none; font-weight: 600; border-radius: 10px; padding: 11px 12px; }
-a.btn.primary { color: #fff; background: var(--accent); }
+a.btn { display: block; text-align: center; text-decoration: none; font-weight: 700; border-radius: 14px; padding: 12px; }
+a.btn.primary { color: #fff; background: var(--grad); box-shadow: 0 8px 20px rgba(47, 111, 222, .3); }
 a.btn.line { color: #fff; background: #06c755; }
-.line-ok { text-align: center; background: var(--bg); border-radius: 10px; padding: 12px; margin: 16px 0; }
-@media (pointer: coarse) { a.btn { min-height: 48px; display: flex; align-items: center; justify-content: center; } }
+.line-ok { text-align: center; background: var(--soft); border-radius: 14px; padding: 12px; margin: 16px 0; }
+@media (pointer: coarse) { a.btn { min-height: 50px; display: flex; align-items: center; justify-content: center; } }
 .signup { font-size: 14px; color: var(--text); }
