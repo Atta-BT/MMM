@@ -35,7 +35,44 @@ const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..',
 
 // ---------- helpers ----------
 const MONTH_RE = /^\d{4}-\d{2}$/;
+const NOT_FOUND = { error: 'ไม่พบสิ่งที่ขอ' };
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// ---------- security headers (ใส่ให้ทุกคำตอบ ที่ createServer) ----------
+// หน้าเว็บโหลดสคริปต์จากไฟล์ของเราเท่านั้น (ไม่มี inline script) ส่วน style ยังต้อง 'unsafe-inline'
+// เพราะมี style="..." ในหน้า (สีของไทล์ ความกว้างแถบกราฟ) ซึ่งเสี่ยงน้อยกว่าสคริปต์มาก
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self'",
+  "connect-src 'self'",
+  "font-src 'self'",
+  "manifest-src 'self'",
+  "worker-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': CSP,
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'same-origin',
+  'X-Frame-Options': 'DENY', // เบราว์เซอร์เก่าที่ไม่รู้จัก frame-ancestors
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+};
+
+function setSecurityHeaders(req, res) {
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+  // HSTS เฉพาะที่มาทาง HTTPS (Caddy) ไม่ใส่ includeSubDomains เพราะโดเมน sslip.io ไม่ใช่ของเรา
+  if (isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+}
+
+/** request body ใหญ่เกินกำหนด → ตอบ 413 (ไม่ใช่ 500) */
+class BodyTooLarge extends Error {}
 
 function send(res, status, data, headers = {}) {
   const body = typeof data === 'string' ? data : JSON.stringify(data);
@@ -52,7 +89,7 @@ function readBody(req, limit = 1_000_000) {
     let size = 0;
     req.on('data', (c) => {
       size += c.length;
-      if (size > limit) { reject(new Error('body too large')); req.destroy(); return; }
+      if (size > limit) { reject(new BodyTooLarge('body too large')); return; }
       chunks.push(c);
     });
     req.on('end', () => resolve(Buffer.concat(chunks)));
@@ -150,9 +187,6 @@ function sendPage(res, file) {
   res.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-cache',
-    'X-Frame-Options': 'DENY', // ห้ามเว็บอื่นเอาไปซ้อนใน iframe
-    'Referrer-Policy': 'same-origin',
-    'X-Content-Type-Options': 'nosniff',
   });
   res.end(html);
 }
@@ -185,14 +219,13 @@ async function sendStatic(req, res, { file, type }) {
   try {
     data = await fs.promises.readFile(file);
   } catch {
-    return send(res, 404, 'not found');
+    return send(res, 404, NOT_FOUND);
   }
   const etag = '"' + crypto.createHash('sha1').update(data).digest('base64url').slice(0, 20) + '"';
   const headers = {
     'Content-Type': type,
     'Cache-Control': 'no-cache',
     ETag: etag,
-    'X-Content-Type-Options': 'nosniff',
   };
   if (req.headers['if-none-match'] === etag) {
     res.writeHead(304, headers);
@@ -635,7 +668,7 @@ async function route(req, res) {
   // LINE webhook (ไม่ต้องล็อกอิน แต่ต้องมีลายเซ็นถูกต้อง)
   if (p === '/webhook' && method === 'POST') {
     const raw = await readBody(req);
-    if (!verifySignature(raw, req.headers['x-line-signature'])) return send(res, 401, 'invalid signature');
+    if (!verifySignature(raw, req.headers['x-line-signature'])) return send(res, 401, { error: 'ลายเซ็นไม่ถูกต้อง' });
     send(res, 200, 'ok'); // ตอบ LINE ทันที แล้วค่อยประมวลผล
     let body;
     try { body = JSON.parse(raw.toString('utf8')); } catch { return; }
@@ -651,7 +684,7 @@ async function route(req, res) {
 
   // ---------- ทุกอย่างที่เหลือต้องล็อกอิน ----------
   if (!repo.listUsers().length) {
-    return send(res, 503, 'ยังไม่มีผู้ใช้ในระบบ: ตั้งค่า WEB_PASSWORD ในไฟล์ .env แล้วรีสตาร์ต');
+    return send(res, 503, { error: 'ยังไม่มีผู้ใช้ในระบบ: ตั้งค่า WEB_PASSWORD ในไฟล์ .env แล้วรีสตาร์ต' });
   }
   const token = readCookie(req, COOKIE);
   const auth = token ? repo.getSession(token) : null;
@@ -682,7 +715,7 @@ async function route(req, res) {
 
   if (isPage) return sendPage(res, 'index.html');
 
-  if (!p.startsWith('/api/')) return send(res, 404, 'not found');
+  if (!p.startsWith('/api/')) return send(res, 404, NOT_FOUND);
 
   // ---------- บัญชีของฉัน ----------
   if (p === '/api/logout' && method === 'POST') {
@@ -745,7 +778,7 @@ async function route(req, res) {
     }
 
     const m = p.match(/^\/api\/users\/(\d+)(?:\/(password|link-code|line))?$/);
-    if (!m) return send(res, 404, { error: 'not found' });
+    if (!m) return send(res, 404, NOT_FOUND);
     const target = repo.getUser(Number(m[1]));
     if (!target) return send(res, 404, { error: 'ไม่พบผู้ใช้' });
     const action = m[2];
@@ -778,7 +811,7 @@ async function route(req, res) {
       repo.unlinkLine(target.id);
       return send(res, 200, repo.publicUser(repo.getUser(target.id)));
     }
-    return send(res, 404, { error: 'not found' });
+    return send(res, 404, NOT_FOUND);
   }
 
   // ---------- ข้อมูลการเงิน (ของผู้ใช้ที่ล็อกอินเท่านั้น) ----------
@@ -1200,13 +1233,19 @@ async function route(req, res) {
     }
   }
 
-  return send(res, 404, { error: 'not found' });
+  return send(res, 404, NOT_FOUND);
 }
 
 const server = http.createServer((req, res) => {
+  setSecurityHeaders(req, res);
   route(req, res).catch((err) => {
+    if (err instanceof BodyTooLarge) {
+      if (!res.headersSent) send(res, 413, { error: 'ข้อมูลที่ส่งมาใหญ่เกินไป' }, { Connection: 'close' });
+      return;
+    }
+    // รายละเอียด error อยู่ใน log เท่านั้น ไม่ส่ง stack ให้ผู้ใช้
     log.error(`[http] ${req.method} ${String(req.url).split('?')[0]}`, err);
-    if (!res.headersSent) send(res, 500, { error: 'เกิดข้อผิดพลาด' });
+    if (!res.headersSent) send(res, 500, { error: 'เกิดข้อผิดพลาดในระบบ ลองใหม่อีกครั้งครับ' });
   });
 });
 

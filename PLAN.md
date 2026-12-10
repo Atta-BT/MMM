@@ -324,9 +324,13 @@
 - ตาราง `audit_log` บันทึกการกระทำสำคัญ: login สำเร็จ/ล้มเหลว, สร้าง/ลบ/ปิดผู้ใช้, รีเซ็ตรหัส, เชื่อม/ยกเลิก LINE
 - ผู้ดูแลดูได้ในหน้าผู้ใช้ (100 รายการล่าสุด)
 
-### [ ] 5.4 Security headers
+### [x] 5.4 Security headers
 - `Content-Security-Policy` (ไม่อนุญาต inline script ถ้าแยกไฟล์ JS แล้วในข้อ 2.1), `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`, `Strict-Transport-Security`
 - ตรวจว่าทุก endpoint ตอบ error เป็น JSON ภาษาไทย และไม่เปิดเผย stack trace
+- **เสร็จ (2026-12-10):** ใส่ทุกคำตอบที่เดียวใน `createServer` (`setSecurityHeaders`): CSP `script-src 'self'` (ห้าม inline/eval), `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'none'` + nosniff, Referrer-Policy, X-Frame-Options, COOP, Permissions-Policy; HSTS `max-age=31536000` เฉพาะที่มาทาง HTTPS (ไม่มี includeSubDomains เพราะ sslip.io ไม่ใช่โดเมนเรา)
+  - `style-src` ยังมี `'unsafe-inline'` เพราะมี `style="..."` 16 ที่ใน index.html + ความกว้างแถบกราฟใน app.js (ย้ายเป็น class/CSSOM ได้ถ้าต้องการปิด)
+  - error: 404 / ลายเซ็น LINE ผิด / ยังไม่มีผู้ใช้ เป็น JSON ภาษาไทยแล้ว, body ใหญ่เกิน → 413 (เดิม 500), 500 ไม่ส่งรายละเอียด (อยู่ใน log)
+  - ตรวจกับ Edge จริงทุกหน้า (login + 10 หน้าในแอป): ไม่มี CSP violation, service worker และ inline style ยังทำงาน · เทสต์ `test/security.test.js`
 
 ### [ ] 5.5 สำรองข้อมูลออกนอกเครื่อง (ทางเลือก)
 - ผู้ดูแลกดดาวน์โหลดไฟล์สำรองล่าสุดจากหน้าเว็บได้
