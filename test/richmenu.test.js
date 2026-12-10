@@ -87,9 +87,7 @@ describe('กดปุ่มเมนูในแชต', () => {
     assert.match(textOf(bot.handleText(user, 'วันนี้')), /ข้าว/);
     assert.match(textOf(bot.handleText(user, 'สรุป')), /สรุป|เดือน/);
     assert.match(textOf(bot.handleText(user, 'บิล')), /บิล/);
-    const edit = bot.handleText(user, 'แก้');
-    assert.match(edit.text, /จะแก้รายการไหน/);
-    assert.ok(edit.quick.some((q) => q.label.startsWith('ข้าว')));
+    assert.match(textOf(bot.handleText(user, 'กระเป๋า')), /กระเป๋าเงิน/);
     assert.match(textOf(bot.handleText(user, 'เว็บ')), /money\.example\.com/);
     assert.match(textOf(bot.handleText(user, 'ช่วย')), /ข้าว 60/);
     assert.equal(count(), n);

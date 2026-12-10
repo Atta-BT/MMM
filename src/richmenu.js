@@ -3,7 +3,7 @@
 export const RICH_MENU = { name: 'money-bot-menu', width: 2500, height: 1686, chatBarText: 'เมนู' };
 
 /** ข้อความที่ปุ่มเมนูส่งเข้าแชต (กดระหว่างแก้รายการ = เลิกแก้ แล้วทำตามเมนู) */
-export const RICH_MENU_TEXTS = ['วันนี้', 'สรุป', 'บิล', 'แก้', 'เว็บ', 'ช่วย'];
+export const RICH_MENU_TEXTS = ['วันนี้', 'สรุป', 'บิล', 'กระเป๋า', 'เว็บ', 'ช่วย'];
 
 /** รูป 2500x1686 แบ่ง 3 คอลัมน์ x 2 แถว เรียงตามช่องในรูป */
 export function richMenuAreas(publicUrl = '') {
@@ -16,7 +16,8 @@ export function richMenuAreas(publicUrl = '') {
     area(0, 0, { type: 'message', label: 'วันนี้', text: 'วันนี้' }),
     area(1, 0, { type: 'message', label: 'สรุป', text: 'สรุป' }),
     area(2, 0, { type: 'message', label: 'บิล', text: 'บิล' }),
-    area(0, 1, { type: 'message', label: 'แก้ไข', text: 'แก้' }),
+    // แก้ไขกดได้จากปุ่มใต้รายการที่จดอยู่แล้ว ช่องนี้จึงเป็นกระเป๋าเงิน
+    area(0, 1, { type: 'message', label: 'กระเป๋า', text: 'กระเป๋า' }),
     area(1, 1, url
       // เปิดในเบราว์เซอร์ของเครื่อง (จำรหัสผ่านได้) แทนเบราว์เซอร์ใน LINE
       ? { type: 'uri', label: 'หน้าเว็บ', uri: `${url}/?openExternalBrowser=1` }
