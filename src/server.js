@@ -41,7 +41,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // ---------- ตรวจข้อมูลบิล ----------
 /**
  * ตรวจข้อมูลบิลจากหน้าเว็บ partial = แก้บิล (ส่งมาเฉพาะช่องที่เปลี่ยน)
- * freq_months: 1 = ทุกเดือน ... 12 = ทุกปี (ไม่เกิน MAX_BILL_FREQ) start_month: เดือนที่ครบกำหนดรอบหนึ่ง (YYYY-MM)
+ * freq_months: 1 = รายเดือน, 12 = รายปี start_month: เดือนที่ครบกำหนดรอบหนึ่ง (YYYY-MM)
+ * times: จ่ายกี่งวด (null = ไม่มีกำหนด)
  */
 function parseBill(b, { partial = false } = {}) {
   const out = {};
@@ -68,8 +69,14 @@ function parseBill(b, { partial = false } = {}) {
   }
   if (has('freq_months')) {
     const f = Number(b.freq_months);
-    if (!Number.isInteger(f) || f < 1 || f > repo.MAX_BILL_FREQ) return { error: `ความถี่ต้องเป็น 1–${repo.MAX_BILL_FREQ} เดือน` };
+    if (!repo.BILL_FREQS.includes(f)) return { error: 'เลือกได้แค่ รายเดือน (1) หรือ รายปี (12)' };
     out.freq_months = f;
+  }
+  if (b.times !== undefined) {
+    if (b.times !== null && (!Number.isInteger(b.times) || b.times < 1 || b.times > repo.MAX_BILL_TIMES)) {
+      return { error: `จำนวนงวดต้องเป็น 1–${repo.MAX_BILL_TIMES} หรือไม่กำหนด` };
+    }
+    out.times = b.times;
   }
   if (has('start_month')) {
     if (b.start_month !== null && (!MONTH_RE.test(b.start_month) || Number(b.start_month.slice(5)) < 1 || Number(b.start_month.slice(5)) > 12)) {
@@ -330,7 +337,7 @@ function buildReport(uid, month) {
   const rate = daysPassed ? (expense - fixed) / daysPassed : null;
   const isCurrent = month === n.month;
   const unpaidBills = isCurrent
-    ? repo.listBills(uid).map((b) => repo.billStatus(b, n)).filter((b) => b.this_month && !b.paid).reduce((s, b) => s + b.amount, 0)
+    ? repo.listBills(uid).map((b) => repo.billStatus(b, n)).filter((b) => b.this_month && !b.paid && !b.done).reduce((s, b) => s + b.amount, 0)
     : 0;
   const recurringDue = isCurrent ? pendingRecurringExpense(uid, n) : 0;
   const forecast = isCurrent && daysPassed ? round2(expense + rate * (days - daysPassed) + unpaidBills + recurringDue) : null;
@@ -1258,6 +1265,8 @@ async function route(req, res) {
     if (!bill) return send(res, 404, { error: 'ไม่พบบิล' });
     const action = m[2];
     if (action === 'pay' && method === 'POST') {
+      const st = repo.billStatus(bill);
+      if (st.done) return send(res, 400, { error: `บิลนี้จ่ายครบ ${st.times} งวดแล้ว (เพิ่มจำนวนงวดได้ที่แก้ไขบิล)` });
       const b = await readJson(req);
       const amount = b.amount ? Number(b.amount) : undefined;
       if (amount !== undefined && (!Number.isFinite(amount) || amount <= 0 || amount >= 1e9)) return send(res, 400, { error: 'จำนวนเงินไม่ถูกต้อง' });

@@ -416,16 +416,13 @@
         <input id="billName" placeholder="ชื่อบิล เช่น ค่าเน็ต" maxlength="50" required aria-label="ชื่อบิล">
         <input id="billAmount" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="จำนวนเงิน" required aria-label="จำนวนเงิน (บาท)">
         <input id="billDay" type="number" min="1" max="31" inputmode="numeric" placeholder="ครบกำหนดวันที่" required aria-label="ครบกำหนดทุกวันที่ (1-31)">
-        <select id="billFreq" aria-label="ความถี่">
-          <option value="1">ทุกเดือน</option>
-          <option value="2">ทุก 2 เดือน</option>
-          <option value="3">ทุก 3 เดือน</option>
-          <option value="4">ทุก 4 เดือน</option>
-          <option value="6">ทุก 6 เดือน</option>
-          <option value="12">ทุกปี</option>
-          <option value="24">ทุก 2 ปี</option>
-        </select>
-        <select id="billStart" aria-label="ครบกำหนดครั้งถัดไปเดือน" hidden></select>
+        <fieldset class="choice" id="billFreqSet">
+          <legend>จ่ายแบบไหน</legend>
+          <label><input type="radio" name="billFreq" value="1" required> 📅 รายเดือน</label>
+          <label><input type="radio" name="billFreq" value="12"> 📆 รายปี</label>
+        </fieldset>
+        <select id="billStart" aria-label="ครบกำหนดเดือน (บิลรายปี)" hidden></select>
+        <input id="billTimes" type="number" min="1" max="120" inputmode="numeric" placeholder="จ่ายกี่เดือน (ว่าง = ไม่มีกำหนด)" aria-label="จ่ายกี่งวด (ว่าง = ไม่มีกำหนด)">
         <label class="check bill-variable"><input type="checkbox" id="billVariable"> ยอดไม่คงที่ (เช่น ค่าไฟ)</label>
         <button class="primary" type="submit">เพิ่มบิล</button>
       </form>
@@ -584,19 +581,16 @@
     <label>ครบกำหนดวันที่
       <input id="beDay" type="number" min="1" max="31" inputmode="numeric" required>
     </label>
-    <label>ความถี่
-      <select id="beFreq">
-          <option value="1">ทุกเดือน</option>
-          <option value="2">ทุก 2 เดือน</option>
-          <option value="3">ทุก 3 เดือน</option>
-          <option value="4">ทุก 4 เดือน</option>
-          <option value="6">ทุก 6 เดือน</option>
-          <option value="12">ทุกปี</option>
-          <option value="24">ทุก 2 ปี</option>
-      </select>
-    </label>
-    <label id="beStartRow" hidden>ครบกำหนดครั้งถัดไป
+    <fieldset class="choice">
+      <legend>จ่ายแบบไหน</legend>
+      <label><input type="radio" name="beFreq" value="1"> 📅 รายเดือน</label>
+      <label><input type="radio" name="beFreq" value="12"> 📆 รายปี</label>
+    </fieldset>
+    <label id="beStartRow" hidden>ครบกำหนดเดือน
       <select id="beStart"></select>
+    </label>
+    <label><span><span id="beTimesLabel">จ่ายกี่เดือน</span> (ว่าง = ไม่มีกำหนด)</span>
+      <input id="beTimes" type="number" min="1" max="120" inputmode="numeric" autocomplete="off">
     </label>
     <label>หมวด
       <select id="beCategory"></select>

@@ -292,13 +292,13 @@ const HELP_TOPICS = [
     body: `🧾 บิล (เตือนก่อนครบกำหนด กดจ่ายเอง)
 • บิล → ดูบิลทั้งหมด
 • บิล ค่าไฟ → ประวัติการจ่าย 12 ครั้งล่าสุด
-• เพิ่มบิล ค่าเน็ต 599 วันที่ 5
-• เพิ่มบิล ภาษีรถ 1500 วันที่ 15 มี.ค. ทุกปี
-• เพิ่มบิล ค่าน้ำ 300 วันที่ 10 ทุก 2 เดือน
+• เพิ่มบิล ค่าเน็ต 599 วันที่ 5 → ระบบถามว่ารายเดือน/รายปี และจ่ายกี่งวด
+• เพิ่มบิล ผ่อนโทรศัพท์ 1200 วันที่ 5 รายเดือน 10 เดือน
+• เพิ่มบิล ประกันรถ 18000 วันที่ 1 มิ.ย. รายปี 3 ปี
 • จ่าย ค่าเน็ต → บันทึกว่าจ่ายแล้ว
 • จ่าย ค่าไฟ 1250 → จ่ายด้วยยอดจริง
 • ยกเลิกจ่าย ค่าเน็ต → กดจ่ายผิด (ลบรายจ่ายให้ด้วย)
-• แก้บิล ค่าเน็ต 650 / แก้บิล ค่าเน็ต วันที่ 10
+• แก้บิล ค่าเน็ต 650 / แก้บิล ค่าเน็ต วันที่ 10 / แก้บิล ผ่อนโทรศัพท์ 12 งวด
 • ลบบิล ค่าเน็ต
 บิลยอดไม่คงที่ (ตั้งในหน้าเว็บ) จ่ายโดยไม่ใส่ยอด ระบบจะถามยอดจริง`,
     try: [['🧾 ดูบิล', 'บิล']],
@@ -437,46 +437,53 @@ export function summaryText(uid, month) {
 }
 
 // ---------------- บิล ----------------
-// ดู "บิล" / ประวัติ "บิล ค่าไฟ" / "เพิ่มบิล ภาษีรถ 1500 วันที่ 15 มี.ค. ทุกปี" / "แก้บิล ค่าเน็ต 650"
-// "จ่าย ค่าเน็ต" (บิลยอดไม่คงที่ไม่ใส่ยอด → ถามกลับ) / "ยกเลิกจ่าย ค่าเน็ต" (ลบรายจ่ายที่สร้างตอนจ่ายด้วย) / "ลบบิล ค่าเน็ต"
+// ดู "บิล" / ประวัติ "บิล ค่าไฟ" / "เพิ่มบิล ..." (ผู้ใช้เลือกเองว่า รายเดือน/รายปี และจ่ายกี่งวด ไม่ครบ → ถามกลับพร้อมปุ่ม)
+// "แก้บิล ค่าเน็ต 650" / "จ่าย ค่าเน็ต" (บิลยอดไม่คงที่ไม่ใส่ยอด → ถามกลับ) / "ยกเลิกจ่าย ค่าเน็ต" (ลบรายจ่ายที่สร้างตอนจ่ายด้วย) / "ลบบิล ค่าเน็ต"
 const BILL_CMD = /^(?:บิล(?:\s|$)|เพิ่มบิล|แก้(?:ไข)?บิล|ยกเลิกจ่าย|ลบบิล)/;
 
-/** "ทุกเดือน" / "ทุกปี" / "ทุก 3 เดือน" */
-export const freqLabel = (f) => (f > 1 ? (f % 12 === 0 ? (f === 12 ? 'ทุกปี' : `ทุก ${f / 12} ปี`) : `ทุก ${f} เดือน`) : 'ทุกเดือน');
+/** "รายเดือน" / "รายปี" */
+export const freqLabel = (f) => (f > 1 ? (f === 12 ? 'รายปี' : `ทุก ${f} เดือน`) : 'รายเดือน');
+const unitOf = (f) => (f === 12 ? 'ปี' : 'เดือน');
 const billAmount = (b) => `${b.variable ? '~' : ''}${fmt(b.amount)}`;
 const billDue = (b) => shortDate(b.due_date);
+const billTimes = (b) => (b.times ? `งวด ${Math.min(b.paid_count, b.times)}/${b.times}` : '');
 const billStatuses = (uid, n = now()) => repo.listBills(uid).map((b) => repo.billStatus(b, n));
 
 function billLine(b) {
-  const freq = b.freq_months > 1 ? ` (${freqLabel(b.freq_months)})` : '';
+  if (b.done) return `🏁 ${b.name} จ่ายครบ ${b.times} งวดแล้ว`;
+  const extra = [b.freq_months > 1 ? freqLabel(b.freq_months) : '', billTimes(b)].filter(Boolean).join(' · ');
+  const tail = extra ? ` (${extra})` : '';
   if (!b.this_month) {
     return b.paid
-      ? `✅ ${b.name} ${billAmount(b)} จ่ายแล้ว (รอบ ${billDue(b)})`
-      : `⚪ ${b.name} ${billAmount(b)} · ครบ ${billDue(b)}${freq}`;
+      ? `✅ ${b.name} ${billAmount(b)} จ่ายแล้ว (รอบ ${billDue(b)})${tail}`
+      : `⚪ ${b.name} ${billAmount(b)} · ครบ ${billDue(b)}${tail}`;
   }
-  if (b.paid) return `✅ ${b.name} ${billAmount(b)} (จ่ายแล้ว)`;
-  if (b.daysLeft < 0) return `🔴 ${b.name} ${billAmount(b)} เลยกำหนด ${-b.daysLeft} วัน${freq}`;
-  if (b.daysLeft === 0) return `🟠 ${b.name} ${billAmount(b)} ครบกำหนดวันนี้${freq}`;
-  if (b.daysLeft <= 3) return `🟡 ${b.name} ${billAmount(b)} อีก ${b.daysLeft} วัน${freq}`;
-  return `⚪ ${b.name} ${billAmount(b)} วันที่ ${b.dueDay}${freq}`;
+  if (b.paid) return `✅ ${b.name} ${billAmount(b)} (จ่ายแล้ว)${b.times ? ` ${billTimes(b)}` : ''}`;
+  if (b.daysLeft < 0) return `🔴 ${b.name} ${billAmount(b)} เลยกำหนด ${-b.daysLeft} วัน${tail}`;
+  if (b.daysLeft === 0) return `🟠 ${b.name} ${billAmount(b)} ครบกำหนดวันนี้${tail}`;
+  if (b.daysLeft <= 3) return `🟡 ${b.name} ${billAmount(b)} อีก ${b.daysLeft} วัน${tail}`;
+  return `⚪ ${b.name} ${billAmount(b)} วันที่ ${b.dueDay}${tail}`;
 }
 
 /** บิลที่ต้องจ่ายในเดือนนี้ก่อน (ตามวันครบกำหนด) แล้วตามด้วยรอบถัดไป */
 const sortBills = (bills) => [...bills].sort((a, b) => (b.this_month - a.this_month) || a.due_date.localeCompare(b.due_date));
-const unpaidThisMonth = (bills) => bills.filter((b) => b.this_month && !b.paid);
+const unpaidThisMonth = (bills) => bills.filter((b) => b.this_month && !b.paid && !b.done);
 
 function billsText(uid) {
-  const bills = sortBills(billStatuses(uid));
-  if (!bills.length) {
+  const all = sortBills(billStatuses(uid));
+  if (!all.length) {
     return { text: 'ยังไม่มีบิลครับ\nเพิ่มด้วย: เพิ่มบิล ค่าเน็ต 599 วันที่ 5', quick: [helpButton('บิล', '❓ วิธีใช้บิล'), ...MENU.slice(0, 2)] };
   }
+  const bills = all.filter((b) => !b.done);
+  const done = all.filter((b) => b.done);
   const now_ = bills.filter((b) => b.this_month);
   const later = bills.filter((b) => !b.this_month);
   const total = unpaidThisMonth(bills).reduce((s, b) => s + b.amount, 0);
   const text = [
     now_.length ? `🧾 บิลเดือนนี้\n${now_.map(billLine).join('\n')}\n\nยังไม่จ่ายรวม ${fmt(total)} บาท` : '🧾 เดือนนี้ไม่มีบิลที่ต้องจ่าย',
     later.length ? `📅 รอบถัดไป\n${later.slice(0, 10).map(billLine).join('\n')}` : '',
-    'ดูประวัติ: บิล ' + bills[0].name,
+    done.length ? `${done.map(billLine).join('\n')}\nไม่ใช้แล้วพิมพ์: ลบบิล ${done[0].name}` : '',
+    'ดูประวัติ: บิล ' + all[0].name,
   ].filter(Boolean).join('\n\n');
   return {
     text,
@@ -488,7 +495,7 @@ function billsText(uid) {
 /** ปุ่ม "จ่าย ..." บิลที่ยังไม่จ่าย ของเดือนนี้ หรือครบกำหนดใน 7 วัน (ใกล้ครบก่อน) */
 function payButtons(bills) {
   return bills
-    .filter((b) => !b.paid && (b.this_month || b.daysLeft <= 7))
+    .filter((b) => !b.paid && !b.done && (b.this_month || b.daysLeft <= 7))
     .sort((a, b) => a.daysLeft - b.daysLeft)
     .slice(0, 9)
     .map((b) => qText(`💸 จ่าย ${b.name}`, `จ่าย ${b.name}`));
@@ -500,8 +507,9 @@ const VIEW_BILLS = qText('🧾 ดูบิล', 'บิล');
 function billHistoryText(uid, bill) {
   const b = repo.billStatus(bill);
   const rows = repo.billHistory(uid, bill.id, 12);
-  const head = `🧾 ${b.name} ${billAmount(b)} บาท\n${freqLabel(b.freq_months)} วันที่ ${b.due_day}${b.variable ? ' · ยอดไม่คงที่' : ''}`;
-  const status = b.paid ? `✅ จ่ายแล้ว (รอบ ${billDue(b)})` : `รอบนี้: ${billLine(b).replace(/^\S+ /, '')}`;
+  const plan = b.times ? `จ่าย ${b.times} ${unitOf(b.freq_months)} · ${billTimes(b)}` : 'ไม่มีกำหนด';
+  const head = `🧾 ${b.name} ${billAmount(b)} บาท\n${freqLabel(b.freq_months)} วันที่ ${b.due_day}${b.freq_months === 12 ? ` (${thaiDate(b.due_date, { month: 'long' })})` : ''} · ${plan}${b.variable ? ' · ยอดไม่คงที่' : ''}`;
+  const status = b.done ? '🏁 จ่ายครบทุกงวดแล้ว' : b.paid ? `✅ จ่ายแล้ว (รอบ ${billDue(b)})` : `รอบนี้: ${billLine(b).replace(/^\S+ /, '')}`;
   const hist = rows.length
     ? `จ่ายย้อนหลัง\n${rows.map((t) => `• ${thaiDate(`${t.bill_month}-01`, { month: 'short', year: '2-digit' })}  ${fmt(t.amount)} (จ่าย ${shortDate(t.date)})`).join('\n')}` +
       (rows.length > 1 ? `\n\nเฉลี่ย ${fmt(Math.round(rows.reduce((s, t) => s + t.amount, 0) / rows.length))} บาท/ครั้ง` : '')
@@ -509,10 +517,11 @@ function billHistoryText(uid, bill) {
   return {
     text: `${head}\n${status}\n\n${hist}`,
     quick: [
-      b.paid ? qPost('↩️ ยกเลิกจ่าย', `billundo:${b.id}`, `ยกเลิกจ่าย ${b.name}`) : qText(`💸 จ่าย ${b.name}`.slice(0, 20), `จ่าย ${b.name}`),
+      b.paid ? qPost('↩️ ยกเลิกจ่าย', `billundo:${b.id}`, `ยกเลิกจ่าย ${b.name}`)
+        : b.done ? null : qText(`💸 จ่าย ${b.name}`.slice(0, 20), `จ่าย ${b.name}`),
       VIEW_BILLS,
       ...MENU.slice(0, 2),
-    ],
+    ].filter(Boolean),
   };
 }
 
@@ -526,16 +535,17 @@ function payBillReply(uid, bill, amount) {
   const bills = billStatuses(uid);
   const left = unpaidThisMonth(bills);
   const round = paid.this_month ? '' : `\nรอบ ${billDue(paid)} (จ่ายล่วงหน้า)`;
+  const times = paid.done ? `\n🏁 ครบ ${paid.times} งวดแล้ว ไม่ต้องจ่ายอีก` : paid.times ? `\n${billTimes(paid)} (เหลืออีก ${paid.remaining} งวด)` : '';
   const rest = left.length
     ? `บิลเดือนนี้ยังไม่จ่ายอีก ${left.length} ใบ (${fmt(left.reduce((s, b) => s + b.amount, 0))} บาท)`
     : '🎉 บิลเดือนนี้จ่ายครบแล้ว';
   return {
-    text: `✅ จ่าย ${bill.name} ${fmt(tx.amount)} บาท บันทึกแล้ว${round}\n${rest}${alertText(uid, [tx])}`,
+    text: `✅ จ่าย ${bill.name} ${fmt(tx.amount)} บาท บันทึกแล้ว${round}${times}\n${rest}${alertText(uid, [tx])}`,
     quick: [qPost('↩️ ยกเลิกจ่าย', `billundo:${bill.id}`, `ยกเลิกจ่าย ${bill.name}`), ...payButtons(bills).slice(0, 3), VIEW_BILLS],
   };
 }
 
-/** บิลยอดไม่คงที่: ถามยอดจริง ปุ่มลัดเป็นยอดล่าสุด/เฉลี่ย */
+/** บิลยอดไม่คงที่: ถามยอดจริง ปุ่มลัดเป็นยอดล่าสุด/ประมาณ */
 function askBillAmount(uid, bill) {
   pendingBill.set(uid, { billId: bill.id, exp: Date.now() + EDIT_TTL });
   const rows = repo.billHistory(uid, bill.id, 3);
@@ -566,54 +576,187 @@ function monthNumber(word) {
   return MONTH_NAMES.findIndex((names) => names.includes(w)) + 1;
 }
 
+// ---------- เพิ่มบิล: ผู้ใช้เลือกเองว่า รายเดือน/รายปี และจ่ายกี่งวด ----------
+// พิมพ์ครบในข้อความเดียวได้: เพิ่มบิล ผ่อนโทรศัพท์ 1200 วันที่ 5 รายเดือน 10 เดือน
+// พิมพ์ไม่ครบ → ถามทีละข้อพร้อมปุ่ม (ความถี่ → เดือน (รายปี) → จำนวนงวด) ร่างเก็บในหน่วยความจำ 10 นาที
 const ADD_BILL = /^เพิ่มบิล\s+(.+?)\s+([\d,]+(?:\.\d+)?)\s*(?:บาท)?\s+(?:ทุก)?(?:วันที่)?\s*(\d{1,2})(?:\s*\/\s*(\d{1,2}))?(.*)$/;
-const ADD_BILL_HELP = 'รูปแบบ:\n• เพิ่มบิล ค่าเน็ต 599 วันที่ 5\n• เพิ่มบิล ภาษีรถ 1500 วันที่ 15 มี.ค. ทุกปี\n• เพิ่มบิล ค่าน้ำ 300 วันที่ 10 ทุก 2 เดือน';
+const ADD_BILL_HELP = 'รูปแบบ:\n• เพิ่มบิล ค่าเน็ต 599 วันที่ 5\n• เพิ่มบิล ผ่อนโทรศัพท์ 1200 วันที่ 5 รายเดือน 10 เดือน\n• เพิ่มบิล ประกันรถ 18000 วันที่ 1 มิ.ย. รายปี 3 ปี\n(ไม่บอกว่ารายเดือน/รายปี หรือจ่ายกี่งวด ระบบจะถามให้เลือก)';
+const FREQ_WORD = /(รายเดือน|ทุกเดือน|เดือนละครั้ง|รายปี|ทุกปี|ปีละ(?:ครั้ง)?)/;
+const NO_LIMIT_WORD = /(ไม่มีกำหนด|ไม่กำหนด|ตลอดไป|ตลอด)/;
+const TIMES_WORD = /(\d{1,3})\s*(งวด|ครั้ง|เดือน|ปี)/;
+const NEW_BILL_TTL = 10 * 60 * 1000;
+const pendingNewBill = new Map(); // userId → { draft, step, exp }
+
+const freqOf = (word) => (/ปี/.test(word) ? 12 : 1);
+
+/** แปลงจำนวนงวดที่พิมพ์ ("10 เดือน", "3 ปี", "10 งวด") ตามความถี่ที่เลือก คืน { times } หรือ { error } */
+function resolveTimes(raw, freq) {
+  if (!raw) return { times: undefined };
+  if (raw.none) return { times: null };
+  let n = raw.n;
+  if (raw.unit === 'ปี' && freq === 1) n *= 12; // รายเดือน 2 ปี = 24 งวด
+  if (raw.unit === 'เดือน' && freq === 12) {
+    if (n % 12) return { error: 'บิลรายปีนับจำนวนเป็นปีครับ เช่น 3 ปี' };
+    n /= 12;
+  }
+  if (n < 1 || n > repo.MAX_BILL_TIMES) return { error: `จำนวนงวดต้องเป็น 1–${repo.MAX_BILL_TIMES} ครับ` };
+  return { times: n };
+}
+
+function parseTimesWord(text) {
+  if (NO_LIMIT_WORD.test(text)) return { none: true };
+  const m = text.match(TIMES_WORD);
+  return m ? { n: Number(m[1]), unit: m[2] } : null;
+}
+
+const NB_CANCEL = qPost('ยกเลิก', 'nbcancel', 'ยกเลิกเพิ่มบิล');
+const draftHead = (d) => `🧾 "${d.name}" ${fmt(d.amount)} บาท วันที่ ${d.day}`;
+
+/** ถามข้อที่ยังขาด หรือสร้างบิลถ้าครบแล้ว */
+function continueNewBill(user, draft) {
+  const uid = user.id;
+  const ask = (step, text, quick) => {
+    pendingNewBill.set(uid, { draft, step, exp: Date.now() + NEW_BILL_TTL });
+    return { text, quick: [...quick, NB_CANCEL] };
+  };
+  if (!draft.freq) {
+    return ask('freq', `${draftHead(draft)}\nจ่ายแบบไหนครับ?`, [
+      qPost('📅 รายเดือน', 'nbfreq:1', 'รายเดือน'),
+      qPost('📆 รายปี', 'nbfreq:12', 'รายปี'),
+    ]);
+  }
+  if (draft.freq === 12 && !draft.month) {
+    return ask('month', `${draftHead(draft)} · รายปี\nครบกำหนดเดือนไหนครับ?`,
+      MONTH_NAMES.map((names, i) => qPost(thaiDate(`2026-${String(i + 1).padStart(2, '0')}-01`, { month: 'short' }), `nbmonth:${i + 1}`, names[1])));
+  }
+  if (draft.times === undefined) {
+    const yearly = draft.freq === 12;
+    const opts = yearly ? [1, 2, 3, 5, 10] : [3, 6, 10, 12, 24, 36];
+    return ask('times', `${draftHead(draft)} · ${freqLabel(draft.freq)}\nต้องจ่ายกี่${unitOf(draft.freq)}ครับ?\nจ่ายไปเรื่อยๆ กด ♾️ ไม่มีกำหนด หรือพิมพ์จำนวน เช่น ${yearly ? '4' : '18'}`, [
+      qPost('♾️ ไม่มีกำหนด', 'nbtimes:0', 'ไม่มีกำหนด'),
+      ...opts.map((n) => qPost(`${n} ${unitOf(draft.freq)}`, `nbtimes:${n}`, `${n} ${unitOf(draft.freq)}`)),
+    ]);
+  }
+  pendingNewBill.delete(uid);
+  return createBillFromDraft(user, draft);
+}
+
+function createBillFromDraft(user, d) {
+  const n = now();
+  let start = null;
+  if (d.freq === 12) {
+    const y = Number(n.month.slice(0, 4));
+    const mm = String(d.month).padStart(2, '0');
+    start = `${y}-${mm}` < n.month ? `${y + 1}-${mm}` : `${y}-${mm}`;
+  }
+  const bill = repo.billStatus(repo.addBill(user.id, {
+    name: d.name, amount: d.amount, due_day: d.day, freq_months: d.freq, start_month: start, times: d.times,
+  }));
+  const plan = bill.times ? `จ่าย ${bill.times} ${unitOf(bill.freq_months)}` : 'ไม่มีกำหนด';
+  const when = bill.freq_months === 12 ? `รายปี (ครั้งถัดไป ${billDue(bill)})` : `รายเดือน ทุกวันที่ ${bill.due_day}`;
+  return {
+    text: `🧾 เพิ่มบิล "${bill.name}" ${fmt(bill.amount)} บาท\n${when} · ${plan}\n${billRemindNote(user)}\n\nยอดไม่เท่ากันทุกครั้ง (เช่น ค่าไฟ) ตั้ง "ยอดไม่คงที่" ได้ในหน้าเว็บ แล้วตอนจ่ายระบบจะถามยอดจริง`,
+    quick: [VIEW_BILLS, ...MENU.slice(0, 2)],
+  };
+}
 
 function addBillCommand(user, t) {
   const m = t.match(ADD_BILL);
   if (!m) return ADD_BILL_HELP;
-  const n = now();
   const day = Number(m[3]);
   if (day < 1 || day > 31) return 'วันที่ต้องอยู่ระหว่าง 1–31 ครับ';
   const amount = Number(m[2].replace(/,/g, ''));
   if (!(amount > 0) || amount >= 1e9) return 'จำนวนเงินไม่ถูกต้องครับ';
   let rest = m[5].trim();
   let freq = 0;
-  const f = rest.match(/\s*(ทุกปี|รายปี|ปีละ(?:ครั้ง)?|ทุก\s*(\d{1,2})\s*เดือน|ทุกเดือน|รายเดือน)$/);
+  const f = rest.match(FREQ_WORD);
   if (f) {
-    freq = f[2] ? Number(f[2]) : /ปี/.test(f[1]) ? 12 : 1;
-    rest = rest.slice(0, f.index).trim();
+    freq = freqOf(f[1]);
+    rest = rest.replace(f[0], ' ').trim();
   }
+  const rawTimes = parseTimesWord(rest);
+  if (rawTimes) rest = rest.replace(NO_LIMIT_WORD, ' ').replace(TIMES_WORD, ' ').trim();
   let month = m[4] ? monthNumber(m[4]) : 0;
   if (rest) month = monthNumber(rest.replace(/^เดือน\s*/, ''));
-  if ((rest || m[4]) && !month) return `อ่านเดือน "${rest || m[4]}" ไม่ออกครับ\n\n${ADD_BILL_HELP}`;
-  if (freq < 1) freq = month ? 12 : 1; // ระบุเดือนแต่ไม่บอกความถี่ = ปีละครั้ง
-  if (freq > repo.MAX_BILL_FREQ) return `ความถี่ได้สูงสุดทุก ${repo.MAX_BILL_FREQ} เดือนครับ`;
+  if ((rest || m[4]) && !month) return `อ่าน "${rest || m[4]}" ไม่ออกครับ\n\n${ADD_BILL_HELP}`;
 
-  let start = null;
-  if (freq > 1) {
-    const y = Number(n.month.slice(0, 4));
-    if (month) {
-      start = `${y}-${String(month).padStart(2, '0')}`;
-      if (start < n.month) start = `${y + 1}-${String(month).padStart(2, '0')}`;
-    } else {
-      start = day >= n.day ? n.month : addMonths(n.month, 1);
-    }
+  const draft = { name: m[1].slice(0, 50), amount, day, freq, month, rawTimes, times: undefined };
+  if (freq) {
+    const r = resolveTimes(rawTimes, freq);
+    if (r.error) return r.error;
+    draft.times = r.times;
   }
-  const bill = repo.billStatus(repo.addBill(user.id, { name: m[1].slice(0, 50), amount, due_day: day, freq_months: freq, start_month: start }));
-  const when = freq > 1 ? `${freqLabel(freq)} (ครั้งถัดไป ${billDue(bill)})` : `ทุกวันที่ ${bill.due_day}`;
-  return {
-    text: `🧾 เพิ่มบิล "${bill.name}" ${fmt(bill.amount)} บาท ${when}\n${billRemindNote(user)}\n\nยอดไม่เท่ากันทุกครั้ง (เช่น ค่าไฟ) ตั้ง "ยอดไม่คงที่" ได้ในหน้าเว็บ แล้วตอนจ่ายระบบจะถามยอดจริง`,
-    quick: [VIEW_BILLS, ...MENU.slice(0, 2)],
-  };
+  return continueNewBill(user, draft);
 }
 
-/** แก้บิล ค่าเน็ต 650 / แก้บิล ค่าเน็ต วันที่ 10 */
+/** ปุ่มตอนเพิ่มบิล: nbfreq:<1|12> · nbmonth:<1-12> · nbtimes:<n, 0 = ไม่มีกำหนด> · nbcancel */
+function newBillPostback(user, action, arg) {
+  const p = pendingNewBill.get(user.id);
+  if (action === 'nbcancel') {
+    pendingNewBill.delete(user.id);
+    return 'โอเค ไม่เพิ่มบิลครับ';
+  }
+  if (!p || p.exp < Date.now()) {
+    pendingNewBill.delete(user.id);
+    return 'หมดเวลาแล้วครับ พิมพ์ เพิ่มบิล ... ใหม่อีกครั้ง';
+  }
+  const d = p.draft;
+  const v = Number(arg);
+  if (action === 'nbfreq' && repo.BILL_FREQS.includes(v)) {
+    d.freq = v;
+    const r = resolveTimes(d.rawTimes, v);
+    if (r.error) return r.error;
+    d.times = r.times;
+  } else if (action === 'nbmonth' && v >= 1 && v <= 12) {
+    d.month = v;
+  } else if (action === 'nbtimes' && Number.isInteger(v) && v >= 0 && v <= repo.MAX_BILL_TIMES) {
+    d.times = v || null;
+  } else {
+    return 'ปุ่มนี้ใช้ไม่ได้แล้วครับ';
+  }
+  return continueNewBill(user, d);
+}
+
+/** พิมพ์ตอบคำถามระหว่างเพิ่มบิล คืน null = ไม่ใช่คำตอบ (เลิกเพิ่มบิล แล้วทำตามที่พิมพ์) */
+function newBillText(user, t) {
+  const p = pendingNewBill.get(user.id);
+  if (!p) return null;
+  if (p.exp < Date.now()) {
+    pendingNewBill.delete(user.id);
+    return null;
+  }
+  if (/^(ยกเลิก|cancel)$/i.test(t)) return newBillPostback(user, 'nbcancel');
+  const d = p.draft;
+  let m;
+  if (p.step === 'freq' && (m = t.match(/^(?:จ่าย)?(รายเดือน|ทุกเดือน|รายปี|ทุกปี)$/))) {
+    return newBillPostback(user, 'nbfreq', String(freqOf(m[1])));
+  }
+  if (p.step === 'month') {
+    const mo = monthNumber(t.replace(/^เดือน\s*/, ''));
+    if (mo) return newBillPostback(user, 'nbmonth', String(mo));
+  }
+  if (p.step === 'times') {
+    const raw = /^(ไม่มีกำหนด|ไม่กำหนด|ตลอดไป|ตลอด)$/.test(t) ? { none: true }
+      : (m = t.match(/^(\d{1,3})\s*(งวด|ครั้ง|เดือน|ปี)?$/)) ? { n: Number(m[1]), unit: m[2] || 'งวด' } : null;
+    if (raw) {
+      const r = resolveTimes(raw, d.freq);
+      if (r.error) return { text: r.error, quick: [NB_CANCEL] };
+      d.times = r.times;
+      return continueNewBill(user, d);
+    }
+  }
+  pendingNewBill.delete(user.id);
+  return null;
+}
+
+/** แก้บิล ค่าเน็ต 650 / แก้บิล ค่าเน็ต วันที่ 10 / แก้บิล ค่าเน็ต 12 งวด / แก้บิล ค่าเน็ต ไม่มีกำหนด */
 function editBillCommand(uid, rest) {
-  const help = 'แก้บิลใน LINE:\n• แก้บิล ค่าเน็ต 650 → ยอดใหม่\n• แก้บิล ค่าเน็ต วันที่ 10 → วันครบกำหนดใหม่\nความถี่ หมวด และยอดไม่คงที่ แก้ได้ในหน้าเว็บครับ';
+  const help = 'แก้บิลใน LINE:\n• แก้บิล ค่าเน็ต 650 → ยอดใหม่\n• แก้บิล ค่าเน็ต วันที่ 10 → วันครบกำหนดใหม่\n• แก้บิล ผ่อนโทรศัพท์ 12 งวด → จำนวนงวด\n• แก้บิล ผ่อนโทรศัพท์ ไม่มีกำหนด\nรายเดือน/รายปี หมวด และยอดไม่คงที่ แก้ได้ในหน้าเว็บครับ';
   const d = rest.match(/^(.+?)\s+(?:ทุก)?วันที่\s*(\d{1,2})$/);
-  const a = rest.match(/^(.+?)\s+([\d,]+(?:\.\d+)?)\s*(?:บาท)?$/);
-  const name = (d || a)?.[1];
+  const tm = rest.match(/^(.+?)\s+(\d{1,3})\s*(?:งวด|ครั้ง)$/);
+  const nl = rest.match(/^(.+?)\s+(?:ไม่มีกำหนด|ไม่กำหนด|ตลอดไป)$/);
+  const a = !d && !tm && !nl && rest.match(/^(.+?)\s+([\d,]+(?:\.\d+)?)\s*(?:บาท)?$/);
+  const name = (d || tm || nl || a)?.[1];
   if (!name) return help;
   const bill = repo.findBillByName(uid, name);
   if (!bill) return `ไม่เจอบิล "${name}" ครับ`;
@@ -622,13 +765,22 @@ function editBillCommand(uid, rest) {
     const day = Number(d[2]);
     if (day < 1 || day > 31) return 'วันที่ต้องอยู่ระหว่าง 1–31 ครับ';
     changes = { due_day: day };
+  } else if (tm) {
+    const times = Number(tm[2]);
+    if (times < 1 || times > repo.MAX_BILL_TIMES) return `จำนวนงวดต้องเป็น 1–${repo.MAX_BILL_TIMES} ครับ`;
+    changes = { times };
+  } else if (nl) {
+    changes = { times: null };
   } else {
     const amount = Number(a[2].replace(/,/g, ''));
     if (!(amount > 0) || amount >= 1e9) return 'จำนวนเงินไม่ถูกต้องครับ';
     changes = { amount };
   }
+  const old = repo.billStatus(bill);
   const b = repo.billStatus(repo.updateBill(uid, bill.id, changes));
-  const diff = d ? `📅 วันที่ ${bill.due_day} → ${b.due_day}` : `💰 ${fmt(bill.amount)} → ${fmt(b.amount)} บาท`;
+  const diff = d ? `📅 วันที่ ${old.due_day} → ${b.due_day}`
+    : tm || nl ? `🔢 ${old.times ? `${old.times} งวด` : 'ไม่มีกำหนด'} → ${b.times ? `${b.times} งวด (จ่ายแล้ว ${b.paid_count})` : 'ไม่มีกำหนด'}`
+    : `💰 ${fmt(old.amount)} → ${fmt(b.amount)} บาท`;
   return { text: `✏️ แก้บิล "${b.name}" แล้ว\n${diff}`, quick: [VIEW_BILLS, ...MENU.slice(0, 2)] };
 }
 
@@ -669,6 +821,12 @@ function billCommand(user, t) {
     const bill = repo.findBillByName(uid, m[1]);
     if (!bill) return null;
     const st = repo.billStatus(bill);
+    if (st.done) {
+      return {
+        text: `🏁 "${bill.name}" จ่ายครบ ${st.times} งวดแล้วครับ\nยังต้องจ่ายต่อ: แก้บิล ${bill.name} ${st.times + 1} งวด\nไม่ใช้แล้ว: ลบบิล ${bill.name}`,
+        quick: [VIEW_BILLS, ...MENU.slice(0, 2)],
+      };
+    }
     if (st.paid && !m[2]) {
       return {
         text: `"${bill.name}" จ่ายแล้วรอบนี้ครับ (รอบ ${billDue(st)})\nกดจ่ายผิด กด ↩️ ยกเลิกจ่าย ได้เลย`,
@@ -1672,7 +1830,7 @@ function slipPostback(uid, action, id, arg) {
  * ปุ่มที่ผู้ใช้กด
  *   del:<id,id,...> · edit:<id> · ask:<id>:amount|note · cat:<id> · setcat:<id>:<หมวด> · settype:<id>:income|expense
  *   day:<id> · setday:<id>:<0|-1|-2> · acc:<id> · setacc:<id>:<กระเป๋า> · xdel:<การโอน>
- *   billundo:<บิล> (ยกเลิกจ่าย) · rdelask:<รายการประจำ> · rdel:<รายการประจำ> · gsave:<เป้า>:<±ยอด> · gundo:<รายการเก็บ> · gdelask/gdel:<เป้า> · slip:<id>:expense|income · slipno:<id> · cancel
+ *   billundo:<บิล> (ยกเลิกจ่าย) · nbfreq/nbmonth/nbtimes/nbcancel (ตอนเพิ่มบิล) · rdelask:<รายการประจำ> · rdel:<รายการประจำ> · gsave:<เป้า>:<±ยอด> · gundo:<รายการเก็บ> · gdelask/gdel:<เป้า> · slip:<id>:expense|income · slipno:<id> · cancel
  */
 export function handlePostback(user, data) {
   const uid = user.id;
@@ -1682,6 +1840,7 @@ export function handlePostback(user, data) {
   if (action === 'cancel') {
     pendingEdit.delete(uid);
     pendingBill.delete(uid);
+    pendingNewBill.delete(uid);
     return 'โอเค ไม่แก้ครับ';
   }
 
@@ -1695,6 +1854,8 @@ export function handlePostback(user, data) {
     if (txs.length === 1) return `🗑️ ลบแล้ว: ${txLabel(txs[0])}${today}`;
     return `🗑️ ลบแล้ว ${txs.length} รายการ (รวม ${fmt(txs.reduce((s, t) => s + t.amount, 0))} บาท)${today}`;
   }
+
+  if (action.startsWith('nb')) return newBillPostback(user, action, idPart);
 
   if (action === 'billundo') {
     pendingEdit.delete(uid);
@@ -1835,6 +1996,10 @@ export function handleText(user, input) {
       return applyEdit(uid, tx, changes);
     }
   }
+
+  // กำลังเพิ่มบิล: ตอบความถี่ / เดือน / จำนวนงวด
+  const nb = newBillText(user, t);
+  if (nb) return nb;
 
   // บิลยอดไม่คงที่: กำลังรอยอดจริง (พิมพ์อย่างอื่น = เลิกรอ แล้วทำตามที่พิมพ์)
   const pb = pendingBill.get(uid);
@@ -2085,7 +2250,7 @@ export function buildDailyReminder(user, n = now()) {
   const due = repo
     .listBills(uid)
     .map((b) => repo.billStatus(b, n))
-    .filter((b) => !b.paid && b.daysLeft <= user.bill_days_before);
+    .filter((b) => !b.paid && !b.done && b.daysLeft <= user.bill_days_before);
   if (due.length) {
     parts.push(`⏰ บิลที่ต้องจ่าย\n${due.map(billLine).join('\n')}\n\nจ่ายแล้วพิมพ์: จ่าย ${due[0].name}`);
   }

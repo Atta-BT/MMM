@@ -322,7 +322,7 @@ async function loadHome() {
   const top = s.byCategory[0];
   $('#tSummary').textContent = top ? `จ่ายมากสุด ${icon(top.category)} ${top.category}` : 'ยังไม่มีรายจ่ายเดือนนี้';
 
-  const unpaid = bills.filter((b) => b.this_month && !b.paid);
+  const unpaid = bills.filter((b) => b.this_month && !b.paid && !b.done);
   const late = unpaid.filter((b) => b.daysLeft <= 0);
   const soon = unpaid.filter((b) => b.daysLeft > 0 && b.daysLeft <= 3);
   const tb = $('#tBills');
@@ -1039,16 +1039,19 @@ $('#weRemove').onclick = async () => {
 };
 
 // ================= บิล =================
-// บิลมีความถี่ (ทุกเดือน / ทุก N เดือน / ทุกปี) server คำนวณรอบให้: due_month, due_date, this_month, paid, daysLeft
+// ผู้ใช้เลือกเองว่า รายเดือน / รายปี และจ่ายกี่งวด (ว่าง = ไม่มีกำหนด)
+// server คำนวณรอบให้: due_month, due_date, this_month, paid, daysLeft, paid_count, done
 let billById = new Map();
-const freqText = (f) => (f > 1 ? (f % 12 === 0 ? (f === 12 ? 'ทุกปี' : `ทุก ${f / 12} ปี`) : `ทุก ${f} เดือน`) : '');
+const freqText = (f) => (f === 12 ? 'รายปี' : f > 1 ? `ทุก ${f} เดือน` : '');
+const unitText = (f) => (f === 12 ? 'ปี' : 'เดือน');
+const timesText = (b) => (b.times ? `งวด ${Math.min(b.paid_count, b.times)}/${b.times}` : '');
 const billAmt = (b) => `${b.variable ? '~' : ''}${fmt(b.amount)}`;
 
-/** ตัวเลือกเดือน 24 เดือนนับจากเดือนนี้ (เดือนที่ครบกำหนดครั้งถัดไป) */
+/** ตัวเลือกเดือนที่ครบกำหนดครั้งถัดไปของบิลรายปี: 12 เดือนนับจากเดือนนี้ */
 function monthOptions(sel, selected) {
   const [y, m] = todayStr().slice(0, 7).split('-').map(Number);
   const opts = [];
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 12; i++) {
     const mm = ((m - 1 + i) % 12) + 1;
     const value = `${y + Math.floor((m - 1 + i) / 12)}-${String(mm).padStart(2, '0')}`;
     opts.push(`<option value="${value}"${value === selected ? ' selected' : ''}>${thDate(value, { month: 'short', year: 'numeric' })}</option>`);
@@ -1057,6 +1060,7 @@ function monthOptions(sel, selected) {
 }
 
 function billBadge(b) {
+  if (b.done) return `<span class="badge paid">🏁 ครบ ${b.times} งวด</span>`;
   if (!b.this_month) {
     return b.paid
       ? `<span class="badge paid">จ่ายแล้ว รอบ ${thDate(b.due_date, { day: 'numeric', month: 'short' })}</span>`
@@ -1080,10 +1084,10 @@ async function loadBills() {
   // บิลของเดือนนี้ก่อน แล้วตามด้วยรอบถัดไป
   const sorted = [...bills].sort((a, b) => (b.this_month - a.this_month) || a.due_date.localeCompare(b.due_date));
   el.innerHTML = sorted.map((b) => {
-    const freq = freqText(b.freq_months);
-    const sub = [freq, b.variable ? 'ยอดไม่คงที่' : ''].filter(Boolean).join(' · ');
+    const sub = [freqText(b.freq_months), b.done ? '' : timesText(b), b.variable ? 'ยอดไม่คงที่' : ''].filter(Boolean).join(' · ');
     const action = b.paid
       ? `<button class="ghost" data-unpay="${b.id}" aria-label="ยกเลิกจ่าย ${esc(b.name)}">↩️ ยกเลิก</button>`
+      : b.done ? '<span></span>'
       : `<button data-pay="${b.id}" aria-label="จ่าย ${esc(b.name)}">💸 จ่าย</button>`;
     return `<div class="bill">
       <div class="bill-name"><button type="button" class="link" data-billedit="${b.id}" aria-label="แก้ไขบิล ${esc(b.name)} และดูประวัติ">${esc(b.name)}</button>${billBadge(b)}${sub ? `<span class="muted small">${esc(sub)}</span>` : ''}</div>
@@ -1118,24 +1122,31 @@ async function unpayBill(b) {
   refresh();
 }
 
+const checkedFreq = (name) => Number(document.querySelector(`input[name="${name}"]:checked`)?.value || 0);
+
+/** ความถี่ + เดือน (รายปี) + จำนวนงวด จากฟอร์ม prefix = bill (เพิ่ม) / be (แก้) คืน { error } ถ้ายังไม่ครบ */
 function billFormBody(prefix) {
-  const freq = Number($(`#${prefix}Freq`).value);
-  return {
-    freq_months: freq,
-    start_month: freq > 1 ? $(`#${prefix}Start`).value : null,
-  };
+  const freq = checkedFreq(`${prefix}Freq`);
+  if (!freq) return { error: 'เลือกก่อนว่าบิลนี้จ่ายรายเดือนหรือรายปี' };
+  const t = $(`#${prefix}Times`).value.trim();
+  const times = t ? Number(t) : null;
+  if (times !== null && !(Number.isInteger(times) && times >= 1 && times <= 120)) return { error: 'จำนวนงวดต้องเป็น 1–120 หรือเว้นว่าง' };
+  return { freq_months: freq, start_month: freq === 12 ? $(`#${prefix}Start`).value : null, times };
 }
 
 // ---------- ฟอร์มเพิ่มบิล ----------
 function syncAddFreq() {
-  const yearly = Number($('#billFreq').value) > 1;
-  $('#billStart').hidden = !yearly;
-  if (yearly && !$('#billStart').options.length) monthOptions('#billStart', todayStr().slice(0, 7));
+  const freq = checkedFreq('billFreq');
+  $('#billStart').hidden = freq !== 12;
+  if (freq === 12 && !$('#billStart').options.length) monthOptions('#billStart', todayStr().slice(0, 7));
+  $('#billTimes').placeholder = `จ่ายกี่${unitText(freq)} (ว่าง = ไม่มีกำหนด)`;
 }
-$('#billFreq').onchange = syncAddFreq;
+for (const r of document.querySelectorAll('input[name="billFreq"]')) r.onchange = syncAddFreq;
 
 $('#billForm').onsubmit = async (ev) => {
   ev.preventDefault();
+  const plan = billFormBody('bill');
+  if (plan.error) return toast(plan.error);
   try {
     const bill = await api('/api/bills', {
       method: 'POST',
@@ -1144,10 +1155,11 @@ $('#billForm').onsubmit = async (ev) => {
         amount: Number($('#billAmount').value),
         due_day: Number($('#billDay').value),
         variable: $('#billVariable').checked,
-        ...billFormBody('bill'),
+        ...plan,
       }),
     });
     ev.target.reset();
+    $('#billStart').innerHTML = '';
     syncAddFreq();
     toast(`เพิ่มบิล "${bill.name || 'ใหม่'}" แล้ว`);
     refresh();
@@ -1158,9 +1170,11 @@ $('#billForm').onsubmit = async (ev) => {
 let billEditing = null;
 
 function syncEditFreq() {
-  $('#beStartRow').hidden = Number($('#beFreq').value) <= 1;
+  const freq = checkedFreq('beFreq');
+  $('#beStartRow').hidden = freq !== 12;
+  $('#beTimesLabel').textContent = `จ่ายกี่${unitText(freq)}`;
 }
-$('#beFreq').onchange = syncEditFreq;
+for (const r of document.querySelectorAll('input[name="beFreq"]')) r.onchange = syncEditFreq;
 
 async function openBill(b) {
   if (!b) return;
@@ -1169,18 +1183,17 @@ async function openBill(b) {
   $('#beAmount').value = String(b.amount);
   $('#beVariable').checked = b.variable;
   $('#beDay').value = String(b.due_day);
-  const freq = $('#beFreq');
-  if (![...freq.options].some((o) => Number(o.value) === b.freq_months)) {
-    freq.insertAdjacentHTML('beforeend', `<option value="${b.freq_months}">ทุก ${b.freq_months} เดือน</option>`);
-  }
-  freq.value = String(b.freq_months);
+  for (const r of document.querySelectorAll('input[name="beFreq"]')) r.checked = Number(r.value) === b.freq_months;
+  $('#beTimes').value = b.times ? String(b.times) : '';
   monthOptions('#beStart', b.due_month);
   syncEditFreq();
   const cats = CATS.filter((c) => c.type === 'expense').map((c) => c.name);
   if (!cats.includes(b.category)) cats.unshift(b.category);
   $('#beCategory').innerHTML = cats.map((c) => `<option${c === b.category ? ' selected' : ''}>${esc(c)}</option>`).join('');
   $('#beMsg').textContent = '';
-  $('#beInfo').textContent = `${b.paid ? 'จ่ายรอบนี้แล้ว · ' : ''}รอบนี้ครบกำหนด ${thDate(b.due_date, { day: 'numeric', month: 'long', year: 'numeric' })}`;
+  $('#beInfo').textContent = b.done
+    ? `จ่ายครบ ${b.times} งวดแล้ว (ยังต้องจ่ายต่อ เพิ่มจำนวนงวดด้านล่าง)`
+    : [`${b.paid ? 'จ่ายรอบนี้แล้ว · ' : ''}รอบนี้ครบกำหนด ${thDate(b.due_date, { day: 'numeric', month: 'long', year: 'numeric' })}`, b.times ? `จ่ายแล้ว ${b.paid_count}/${b.times} งวด` : ''].filter(Boolean).join(' · ');
   $('#beHist').textContent = 'กำลังโหลดประวัติ…';
   $('#billDlg').showModal();
   $('#beName').focus();
@@ -1205,6 +1218,8 @@ $('#billEditForm').onsubmit = async (ev) => {
   if (!(amount > 0)) { $('#beMsg').textContent = 'ใส่จำนวนเงินมากกว่า 0'; return; }
   const day = Number($('#beDay').value);
   if (!Number.isInteger(day) || day < 1 || day > 31) { $('#beMsg').textContent = 'วันที่ต้องเป็น 1–31'; return; }
+  const plan = billFormBody('be');
+  if (plan.error) { $('#beMsg').textContent = plan.error; return; }
   try {
     await api(`/api/bills/${b.id}`, {
       method: 'PATCH',
@@ -1214,7 +1229,7 @@ $('#billEditForm').onsubmit = async (ev) => {
         due_day: day,
         variable: $('#beVariable').checked,
         category: $('#beCategory').value,
-        ...billFormBody('be'),
+        ...plan,
       }),
     });
     $('#billDlg').close();

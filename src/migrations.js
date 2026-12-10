@@ -328,6 +328,14 @@ export const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 14,
+    name: 'จำนวนงวดของบิล (bills.times): จ่ายกี่เดือน/กี่ปี NULL = ไม่มีกำหนด',
+    up(db) {
+      // นับงวดที่จ่ายแล้วจากรายจ่ายที่ผูกกับบิล (นับรอบ bill_month ไม่ซ้ำ) ไม่ต้องเก็บตัวนับแยก
+      ensureColumn(db, 'bills', 'times', 'INTEGER');
+    },
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1).version;

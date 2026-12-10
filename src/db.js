@@ -962,19 +962,24 @@ export function categoriesUsed(userId) {
 // ทุกบิลมีความถี่ freq_months (1 = ทุกเดือน, 12 = ทุกปี) นับรอบจาก start_month
 // "รอบ" ของบิล = เดือนที่ครบกำหนดครั้งถัดไป (นับเดือนนี้ด้วย) จ่ายแล้ว = last_paid_month ถึงรอบนั้นแล้ว
 // รายจ่ายที่เกิดจากการจ่ายบิลผูกด้วย transactions.bill_id + bill_month (ลบรายการ = บิลรอบนั้นกลับเป็นยังไม่จ่าย)
-export const BILL_FIELDS = ['name', 'amount', 'due_day', 'category', 'freq_months', 'start_month', 'variable'];
-export const MAX_BILL_FREQ = 24;
+// times = จ่ายกี่งวด (กี่เดือน/กี่ปี) NULL = ไม่มีกำหนด, paid_count = งวดที่จ่ายแล้ว (นับจากรายจ่ายที่ผูกกับบิล)
+// ผู้ใช้เลือกได้แค่ รายเดือน (1) กับ รายปี (12) ส่วนค่าอื่นยังคำนวณได้ (ไม่มีในข้อมูลจริง)
+export const BILL_FIELDS = ['name', 'amount', 'due_day', 'category', 'freq_months', 'start_month', 'variable', 'times'];
+export const BILL_FREQS = [1, 12];
+export const MAX_BILL_TIMES = 120;
 
+const BILL_SELECT = `SELECT b.*, (SELECT COUNT(DISTINCT t.bill_month) FROM transactions t WHERE t.user_id = b.user_id AND t.bill_id = b.id) AS paid_count
+  FROM bills b`;
 export const listBills = (userId) =>
-  db.prepare('SELECT * FROM bills WHERE user_id = ? ORDER BY due_day, name').all(userId);
+  db.prepare(`${BILL_SELECT} WHERE b.user_id = ? ORDER BY b.due_day, b.name`).all(userId);
 export const getBill = (userId, id) =>
-  db.prepare('SELECT * FROM bills WHERE id = ? AND user_id = ?').get(id, userId);
+  db.prepare(`${BILL_SELECT} WHERE b.id = ? AND b.user_id = ?`).get(id, userId);
 
-export function addBill(userId, { name, amount, due_day, category = 'บิลและที่พัก', freq_months = 1, start_month = null, variable = false }) {
+export function addBill(userId, { name, amount, due_day, category = 'บิลและที่พัก', freq_months = 1, start_month = null, variable = false, times = null }) {
   const freq = freq_months > 1 ? freq_months : 1;
   const info = db
-    .prepare('INSERT INTO bills (user_id, name, amount, due_day, category, freq_months, start_month, variable) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(userId, name, amount, due_day, category, freq, freq > 1 ? start_month || now().month : null, variable ? 1 : 0);
+    .prepare('INSERT INTO bills (user_id, name, amount, due_day, category, freq_months, start_month, variable, times) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(userId, name, amount, due_day, category, freq, freq > 1 ? start_month || now().month : null, variable ? 1 : 0, times > 0 ? times : null);
   return getBill(userId, Number(info.lastInsertRowid));
 }
 
@@ -987,10 +992,11 @@ export function updateBill(userId, id, changes) {
   next.freq_months = next.freq_months > 1 ? next.freq_months : 1;
   next.start_month = next.freq_months > 1 ? next.start_month || now().month : null;
   next.variable = next.variable ? 1 : 0;
+  next.times = next.times > 0 ? next.times : null;
   db.prepare(
-    `UPDATE bills SET name = ?, amount = ?, due_day = ?, category = ?, freq_months = ?, start_month = ?, variable = ?
+    `UPDATE bills SET name = ?, amount = ?, due_day = ?, category = ?, freq_months = ?, start_month = ?, variable = ?, times = ?
      WHERE id = ? AND user_id = ?`
-  ).run(next.name, next.amount, next.due_day, next.category, next.freq_months, next.start_month, next.variable, id, userId);
+  ).run(next.name, next.amount, next.due_day, next.category, next.freq_months, next.start_month, next.variable, next.times, id, userId);
   return getBill(userId, id);
 }
 
@@ -1025,13 +1031,20 @@ export function billDueMonth(bill, month) {
  * สถานะบิล ณ วันที่ n
  * due_month/due_date = รอบที่ต้องจ่าย, this_month = รอบนั้นอยู่ในเดือนนี้ (นับในยอดค้างจ่ายเดือนนี้)
  * daysLeft = จำนวนวันถึงวันครบกำหนด (ติดลบ = เลยกำหนด) paid = จ่ายรอบนี้แล้ว (จ่ายล่วงหน้าก็นับ)
+ * done = จ่ายครบทุกงวดแล้ว (ไม่ต้องจ่าย/ไม่เตือนอีก) remaining = งวดที่เหลือ (null = ไม่มีกำหนด)
  */
 export function billStatus(bill, n = now()) {
   const due_month = billDueMonth(bill, n.month);
   const dueDay = Math.min(bill.due_day, daysInMonth(due_month));
   const due_date = `${due_month}-${String(dueDay).padStart(2, '0')}`;
+  const paid_count = bill.paid_count ?? 0;
+  const times = bill.times > 0 ? bill.times : null;
   return {
     ...bill,
+    times,
+    paid_count,
+    remaining: times ? Math.max(0, times - paid_count) : null,
+    done: !!times && paid_count >= times,
     freq_months: bill.freq_months > 1 ? bill.freq_months : 1,
     variable: !!bill.variable,
     paid: !!bill.last_paid_month && bill.last_paid_month >= due_month,

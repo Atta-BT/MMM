@@ -139,6 +139,12 @@ a { color: var(--accent); }
 .bill-name button.link:hover { text-decoration: underline; }
 .bill button[data-unpay] { width: 100%; padding-left: 6px; padding-right: 6px; font-size: 13px; }
 .bill-hist { font-size: 13px; }
+.choice { border: none; padding: 0; margin: 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; min-width: 0; }
+.choice legend { font-size: 13px; color: var(--muted); padding: 0; margin-bottom: 4px; }
+.choice label, .edit-form .choice label { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 99px; cursor: pointer; color: var(--text); font-size: 14px; }
+.choice label:has(input:checked) { border-color: var(--accent, #2f6fde); background: color-mix(in srgb, var(--accent, #2f6fde) 12%, transparent); font-weight: 600; }
+.bill-form .choice { grid-column: 1 / -1; }
+.bill-form #billTimes { grid-column: span 2; }
 .edit-form label.check { display: flex; align-items: center; gap: 8px; color: var(--text); }
 .bill-hist h3 { font-size: 13px; margin: 4px 0; color: var(--muted); font-weight: 600; }
 .bill-hist ul { list-style: none; margin: 0; padding: 0; }

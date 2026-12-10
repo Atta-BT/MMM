@@ -117,9 +117,9 @@ describe('คำสั่งตั้งค่าใน LINE', () => {
 
   test('เพิ่มบิลบอกจำนวนวันตามค่าที่ตั้ง', () => {
     const u = newUser({ bill_days_before: 5 });
-    assert.match(say(u, 'เพิ่มบิล ค่าเน็ต 599 วันที่ 5'), /ล่วงหน้า 5 วัน/);
+    assert.match(say(u, 'เพิ่มบิล ค่าเน็ต 599 วันที่ 5 รายเดือน ไม่มีกำหนด'), /ล่วงหน้า 5 วัน/);
     repo.updateRemindSettings(u.id, { remind_enabled: false });
-    assert.match(say(u, 'เพิ่มบิล ค่าน้ำ 200 วันที่ 10'), /ปิดอยู่/);
+    assert.match(say(u, 'เพิ่มบิล ค่าน้ำ 200 วันที่ 10 รายเดือน ไม่มีกำหนด'), /ปิดอยู่/);
   });
 });
 
