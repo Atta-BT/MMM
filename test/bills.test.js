@@ -427,7 +427,7 @@ describe('LINE', () => {
     repo.addBill(u.id, { name: 'ภาษีรถ', amount: 1500, due_day: 15, freq_months: 12, start_month: next });
     const r = bot.handleText(u, 'บิล');
     assert.match(r.text, /ยังไม่จ่ายรวม 599 บาท/);
-    assert.match(r.text, /📅 รอบถัดไป\n⚪ ภาษีรถ 1,500 · ครบ .+ \(รายปี\)/);
+    assert.match(r.text, /📅 บิลรอบถัดไป\n⚪ ภาษีรถ 1,500 · ครบ .+ \(รายปี\)/);
   });
 
   test('แจ้งเตือน: บิลรายปีเตือนก่อนครบกำหนดข้ามเดือนได้ บิลที่ยังไม่ถึงรอบไม่เตือน', () => {

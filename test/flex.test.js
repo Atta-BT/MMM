@@ -104,6 +104,20 @@ describe('การ์ด (src/flex.js)', () => {
     const t = allText(b);
     for (const s of ['จ่ายแล้ว', 'เลยกำหนด 2 วัน', 'ครบกำหนดวันนี้', 'อีก 2 วัน', 'วันที่ 28', '5,849 บาท']) assert.match(t, new RegExp(s));
   });
+
+  test('บิล + รายการประจำ (จดให้เอง) ในการ์ดเดียว · มีแต่รายการประจำก็ยังเป็นการ์ดที่ถูกต้อง', () => {
+    const auto = [
+      { name: 'เงินเดือน', amount: 30000, type: 'income', active: true, status: 'จดให้ 25 ธ.ค.' },
+      { name: 'ค่าผ่อนรถ', amount: 8500, type: 'expense', active: false, status: '⏸️ หยุดไว้' },
+    ];
+    const both = flex.billsBubble({ bills: [{ name: 'ค่าเน็ต', amount: 599, paid: false, daysLeft: 2, dueDay: 5 }], unpaidTotal: 599, auto });
+    assertValidBubble(both);
+    assert.match(allText(both), /🔔 เตือนแล้วรอกดจ่าย[\s\S]*ค่าเน็ต[\s\S]*ยังไม่จ่ายรวม[\s\S]*🤖 จดให้เอง[\s\S]*\+30,000 บาท[\s\S]*⏸️ หยุดไว้/);
+    const onlyAuto = flex.billsBubble({ bills: [], unpaidTotal: 0, auto });
+    assertValidBubble(onlyAuto);
+    assert.doesNotMatch(allText(onlyAuto), /ยังไม่จ่ายรวม|🔔/);
+    assertValidBubble(flex.billsBubble({ bills: [], unpaidTotal: 0 }));
+  });
 });
 
 describe('ตอบในแชต', () => {
@@ -115,7 +129,7 @@ describe('ตอบในแชต', () => {
     repo.addBill(u.id, { name: 'ค่าเน็ต', amount: 599, due_day: 5 });
   });
 
-  for (const [cmd, title] of [['วันนี้', '📅 วันนี้'], ['สรุป', '📊 สรุป'], ['บิล', '🧾 บิลเดือนนี้']]) {
+  for (const [cmd, title] of [['วันนี้', '📅 วันนี้'], ['สรุป', '📊 สรุป'], ['บิล', '🧾 บิล & รายการประจำ']]) {
     test(`"${cmd}" → การ์ด + ข้อความแจ้งเตือน (altText) + ปุ่มเมนู`, () => {
       const r = bot.handleText(u, cmd);
       assertValidBubble(r.flex);

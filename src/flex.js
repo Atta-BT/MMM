@@ -122,10 +122,11 @@ export function summaryBubble({ title, s, icon, webUrl, isCurrent }) {
 }
 
 /**
- * บิลรายเดือน
- * @param {{ bills: object[], unpaidTotal: number }} p  bills ผ่าน billStatus() แล้ว
+ * บิล (🔔 เตือนแล้วรอกดจ่าย) + รายการประจำ (🤖 จดให้เอง) ในการ์ดเดียว
+ * @param {{ bills: object[], unpaidTotal: number, auto?: { name: string, amount: number, type: string, active: boolean, status: string }[] }} p
+ *   bills ผ่าน billStatus() แล้ว · auto = รายการประจำที่ bot.js เตรียมป้ายสถานะไว้แล้ว
  */
-export function billsBubble({ bills, unpaidTotal }) {
+export function billsBubble({ bills, unpaidTotal, auto = [] }) {
   const status = (b) => {
     // บิลที่ไม่ใช่ของเดือนนี้ (รายปี / ทุก N เดือน): บอกวันครบกำหนดรอบถัดไป
     if (b.this_month === false) return [b.paid ? '✅ จ่ายล่วงหน้าแล้ว' : `ครบ ${b.due_label}`, C.muted];
@@ -135,21 +136,39 @@ export function billsBubble({ bills, unpaidTotal }) {
     if (b.daysLeft <= 3) return [`อีก ${b.daysLeft} วัน`, C.warn];
     return [`วันที่ ${b.dueDay}`, C.muted];
   };
-  const rows = bills.slice(0, MAX_ROWS).map((b) => {
+  const head = (text, first) => txt(text, { size: 'xs', color: C.muted, weight: 'bold', ...(first ? {} : { margin: 'xl' }) });
+  const shownBills = bills.slice(0, MAX_ROWS);
+  const billRows = shownBills.map((b) => {
     const [label, color] = status(b);
     return hbox([
       vbox([txt(b.name, { weight: 'bold', wrap: false }), txt(`${b.variable ? '~' : ''}${fmt(b.amount)} บาท`, { size: 'xxs', color: C.muted })], { flex: 6 }),
       txt(label, { flex: 4, align: 'end', size: 'xs', color, gravity: 'center', weight: b.paid ? 'regular' : 'bold' }),
     ], { margin: 'md' });
   });
-  return bubble({
-    title: '🧾 บิลเดือนนี้',
-    subtitle: bills.some((b) => !b.paid && b.this_month !== false) ? `${bills.length} บิล · จ่ายแล้วกดปุ่ม 💸 ด้านล่าง` : `${bills.length} บิล`,
-    color: C.red,
-    body: [
-      ...rows,
+  const autoRows = auto.slice(0, Math.max(0, MAX_ROWS - shownBills.length)).map((r) => hbox([
+    vbox([
+      txt(r.name, { weight: 'bold', wrap: false, color: r.active ? C.text : C.muted }),
+      txt(`${r.type === 'income' ? '+' : ''}${fmt(r.amount)} บาท`, { size: 'xxs', color: r.type === 'income' ? C.income : C.muted }),
+    ], { flex: 6 }),
+    txt(r.status || '-', { flex: 4, align: 'end', size: 'xs', color: C.muted, gravity: 'center' }),
+  ], { margin: 'md' }));
+
+  const body = [];
+  if (billRows.length) {
+    body.push(
+      head('🔔 เตือนแล้วรอกดจ่าย', true),
+      ...billRows,
       sep(),
       moneyRow('ยังไม่จ่ายรวม', `${fmt(unpaidTotal)} บาท`, { color: unpaidTotal ? C.expense : C.income, bold: true, size: 'md' }),
-    ],
-  });
+    );
+  }
+  if (autoRows.length) body.push(head('🤖 จดให้เอง ไม่ต้องกด', !billRows.length), ...autoRows);
+  if (!body.length) body.push(txt('ไม่มีบิลที่ต้องจ่ายแล้ว', { color: C.muted }));
+
+  const unpaid = bills.filter((b) => !b.paid && b.this_month !== false).length;
+  const subtitle = [
+    bills.length ? (unpaid ? `ค้างจ่าย ${unpaid} บิล กด 💸 ด้านล่าง` : `${bills.length} บิล`) : '',
+    auto.length ? `จดให้เอง ${auto.filter((r) => r.active).length} รายการ` : '',
+  ].filter(Boolean).join(' · ');
+  return bubble({ title: '🧾 บิล & รายการประจำ', subtitle, color: C.red, body });
 }

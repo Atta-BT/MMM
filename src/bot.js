@@ -288,29 +288,24 @@ const HELP_TOPICS = [
     try: [['🐷 ดูเป้า', 'เป้า']],
   },
   {
-    key: 'บิล', words: ['บิล'], label: '🧾 บิล',
-    body: `🧾 บิล (เตือนก่อนครบกำหนด กดจ่ายเอง)
-• บิล → ดูบิลทั้งหมด
-• บิล ค่าไฟ → ประวัติการจ่าย 12 ครั้งล่าสุด
-• เพิ่มบิล ค่าเน็ต 599 วันที่ 5 → ระบบถามว่ารายเดือน/รายปี และจ่ายกี่งวด
-• เพิ่มบิล ผ่อนโทรศัพท์ 1200 วันที่ 5 รายเดือน 10 เดือน
+    key: 'บิล', words: ['บิล', 'ประจำ', 'รายการประจำ'], label: '🧾 บิล/ประจำ',
+    body: `🧾 บิล & รายการประจำ (เงินที่ออก/เข้าซ้ำๆ)
+มี 2 แบบ เลือกตามว่าอยากกดเองไหม
+🔔 บิล: เตือนก่อนครบกำหนด แล้วรอกดจ่าย (ยอดเปลี่ยนได้ รายปีได้)
+🤖 ประจำ: ถึงวันแล้วจดให้เอง ไม่เตือน (ยอดเท่าเดิม รายรับได้)
+
+• บิล หรือ ประจำ → ดูทั้งสองแบบ
+• เพิ่มบิล ค่าเน็ต 599 วันที่ 5 → ถามต่อว่ารายเดือน/รายปี กี่งวด
 • เพิ่มบิล ประกันรถ 18000 วันที่ 1 มิ.ย. รายปี 3 ปี
-• จ่าย ค่าเน็ต → บันทึกว่าจ่ายแล้ว
-• จ่าย ค่าไฟ 1250 → จ่ายด้วยยอดจริง
-• ยกเลิกจ่าย ค่าเน็ต → กดจ่ายผิด (ลบรายจ่ายให้ด้วย)
-• แก้บิล ค่าเน็ต 650 / แก้บิล ค่าเน็ต วันที่ 10 / แก้บิล ผ่อนโทรศัพท์ 12 งวด
-• ลบบิล ค่าเน็ต
-บิลยอดไม่คงที่ (ตั้งในหน้าเว็บ) จ่ายโดยไม่ใส่ยอด ระบบจะถามยอดจริง`,
-    try: [['🧾 ดูบิล', 'บิล']],
-  },
-  {
-    key: 'ประจำ', words: ['ประจำ', 'รายการประจำ'], label: '🔁 ประจำ',
-    body: `🔁 รายการประจำ (จดให้เองทุกเดือน ไม่ต้องกดจ่าย)
-• ประจำ → ดูรายการประจำ
 • เพิ่มประจำ +เงินเดือน 30000 วันที่ 25
 • เพิ่มประจำ ค่าผ่อนรถ 8500 วันที่ 1 10 งวด
-• ลบประจำ ค่าผ่อนรถ`,
-    try: [['🔁 ดูรายการประจำ', 'ประจำ']],
+• จ่าย ค่าเน็ต / จ่าย ค่าไฟ 1250 (ยอดจริง)
+• ยกเลิกจ่าย ค่าเน็ต → กดจ่ายผิด (ลบรายจ่ายให้ด้วย)
+• บิล ค่าไฟ → ประวัติการจ่าย
+• แก้บิล ค่าเน็ต 650 / แก้บิล ค่าเน็ต วันที่ 10 / แก้บิล ค่าเน็ต 12 งวด
+• ลบบิล ค่าเน็ต / ลบประจำ ค่าผ่อนรถ
+หยุดชั่วคราว แก้รายการประจำ หรือตั้งบิลยอดไม่คงที่ ทำในหน้าเว็บ`,
+    try: [['🧾 ดูบิล/ประจำ', 'บิล']],
   },
   {
     key: 'อื่นๆ', words: ['อื่นๆ', 'อื่น', 'ตั้งค่า', 'แจ้งเตือน'], label: '⚙️ อื่นๆ',
@@ -469,26 +464,50 @@ function billLine(b) {
 const sortBills = (bills) => [...bills].sort((a, b) => (b.this_month - a.this_month) || a.due_date.localeCompare(b.due_date));
 const unpaidThisMonth = (bills) => bills.filter((b) => b.this_month && !b.paid && !b.done);
 
+const PLANS_HELP = () => helpButton('บิล', '❓ วิธีใช้บิล/ประจำ');
+const PLANS_EMPTY = `ยังไม่มีบิลหรือรายการประจำครับ
+
+เงินที่จ่าย/ได้รับซ้ำทุกเดือน มี 2 แบบ เลือกตามว่าอยากกดเองไหม
+🔔 เตือนแล้วรอกดจ่าย (ยอดเปลี่ยนได้ รายปีได้)
+   เพิ่มบิล ค่าเน็ต 599 วันที่ 5
+🤖 จดให้เองเมื่อถึงวัน (ยอดเท่าเดิม รายรับได้)
+   เพิ่มประจำ +เงินเดือน 30000 วันที่ 25`;
+
+/**
+ * "บิล" / "ประจำ" ได้รายการเดียวกัน: 🔔 บิล (เตือนแล้วรอกดจ่าย) + 🤖 รายการประจำ (จดให้เอง)
+ * ข้อมูลยังแยกตาราง bills / recurring ตามเดิม
+ */
 function billsText(uid) {
   const all = sortBills(billStatuses(uid));
-  if (!all.length) {
-    return { text: 'ยังไม่มีบิลครับ\nเพิ่มด้วย: เพิ่มบิล ค่าเน็ต 599 วันที่ 5', quick: [helpButton('บิล', '❓ วิธีใช้บิล'), ...MENU.slice(0, 2)] };
-  }
+  const recur = repo.listRecurring(uid);
+  if (!all.length && !recur.length) return { text: PLANS_EMPTY, quick: [PLANS_HELP(), ...MENU.slice(0, 2)] };
+  const n = now();
   const bills = all.filter((b) => !b.done);
   const done = all.filter((b) => b.done);
   const now_ = bills.filter((b) => b.this_month);
   const later = bills.filter((b) => !b.this_month);
   const total = unpaidThisMonth(bills).reduce((s, b) => s + b.amount, 0);
+  const accounts = recur.length ? repo.listAccounts(uid) : [];
+  const recurName = (r) => r.note || r.category;
   const text = [
-    now_.length ? `🧾 บิลเดือนนี้\n${now_.map(billLine).join('\n')}\n\nยังไม่จ่ายรวม ${fmt(total)} บาท` : '🧾 เดือนนี้ไม่มีบิลที่ต้องจ่าย',
-    later.length ? `📅 รอบถัดไป\n${later.slice(0, 10).map(billLine).join('\n')}` : '',
+    '🧾 บิล & รายการประจำ',
+    all.length ? (now_.length ? `🔔 บิลเดือนนี้ (กดจ่ายเอง)\n${now_.map(billLine).join('\n')}\n\nยังไม่จ่ายรวม ${fmt(total)} บาท` : '🔔 เดือนนี้ไม่มีบิลที่ต้องจ่าย') : '',
+    later.length ? `📅 บิลรอบถัดไป\n${later.slice(0, 10).map(billLine).join('\n')}` : '',
     done.length ? `${done.map(billLine).join('\n')}\nไม่ใช้แล้วพิมพ์: ลบบิล ${done[0].name}` : '',
-    'ดูประวัติ: บิล ' + all[0].name,
+    recur.length ? `🤖 จดให้เอง (ไม่ต้องกด)\n${recur.map((r) => recurLine(r, accounts, n)).join('\n')}` : '',
+    [all.length ? `ประวัติ: บิล ${all[0].name}` : '', recur.length ? `ลบ: ลบประจำ ${recurName(recur[0])} · หยุด/แก้ในหน้าเว็บ` : ''].filter(Boolean).join('\n'),
   ].filter(Boolean).join('\n\n');
+  const auto = recur.map((r) => {
+    const next = r.active ? nextDue(r, n) : null;
+    return {
+      name: recurName(r), amount: r.amount, type: r.type, active: r.active,
+      status: !r.active ? (isEnded(r) ? '✅ ครบแล้ว' : '⏸️ หยุดไว้') : next ? `จดให้ ${shortDate(next)}` : '',
+    };
+  });
   return {
     text,
-    flex: billsBubble({ bills: bills.map((b) => ({ ...b, due_label: billDue(b) })), unpaidTotal: total }),
-    quick: [...payButtons(bills), helpButton('บิล', '❓ วิธีใช้บิล'), ...MENU.slice(0, 2)].slice(0, 13),
+    flex: billsBubble({ bills: bills.map((b) => ({ ...b, due_label: billDue(b) })), unpaidTotal: total, auto }),
+    quick: [...payButtons(bills), PLANS_HELP(), ...MENU.slice(0, 2)].slice(0, 13),
   };
 }
 
@@ -1121,21 +1140,6 @@ function recurLine(r, accounts, n = now()) {
   return `${icon(r.category)} ${r.note || r.category} ${r.type === 'income' ? '+' : ''}${fmt(r.amount)}\n   ${dayLabel(r.day)} · ${status}${times}${acc ? ` · ${acc.name}` : ''}`;
 }
 
-function recurringText(uid) {
-  const list = repo.listRecurring(uid);
-  if (!list.length) {
-    return {
-      text: `ยังไม่มีรายการประจำครับ\nระบบจะจดให้เองทุกเดือนเมื่อถึงวัน (ไม่ต้องกดจ่ายเหมือนบิล) เช่น\n• เพิ่มประจำ +เงินเดือน 30000 วันที่ 25\n• เพิ่มประจำ ค่าผ่อนรถ 8500 วันที่ 1 10 งวด`,
-      quick: [helpButton('ประจำ', '❓ วิธีใช้ประจำ'), ...MENU.slice(0, 2)],
-    };
-  }
-  const accounts = repo.listAccounts(uid);
-  return {
-    text: `🔁 รายการประจำ (จดให้เอง)\n${list.map((r) => recurLine(r, accounts)).join('\n')}\n\nลบ: ลบประจำ ${list[0].note || list[0].category}\nหยุดชั่วคราว/แก้ไขได้ในหน้าเว็บ`,
-    quick: [helpButton('ประจำ', '❓ วิธีใช้ประจำ'), ...MENU.slice(0, 2)],
-  };
-}
-
 /** เพิ่มประจำ <ข้อความแบบจดรายการ> วันที่ <1-31> [<n> งวด] */
 function addRecurringCommand(uid, rest) {
   let s = ` ${rest} `;
@@ -1173,7 +1177,7 @@ function addRecurringCommand(uid, rest) {
   const next = nextDue(cur);
   return {
     text: [
-      '🔁 เพิ่มรายการประจำแล้วครับ',
+      '🤖 เพิ่มรายการประจำแล้วครับ',
       `${icon(rec.category)} ${rec.note || rec.category} ${rec.type === 'income' ? '+' : ''}${fmt(rec.amount)} · ${rec.category}`,
       `📅 ${dayLabel(day)}${times ? ` · ${times} งวด` : ''}`,
       cur.last_date === now().date ? '✅ วันนี้ถึงกำหนดแล้ว จดให้แล้ว' : null,
@@ -1182,7 +1186,7 @@ function addRecurringCommand(uid, rest) {
       '',
       'ระบบจะจดให้เองเมื่อถึงวัน ไม่ต้องกดจ่ายครับ',
     ].filter((x) => x !== null).join('\n'),
-    quick: [qText('🔁 ดูรายการประจำ', 'ประจำ'), ...MENU],
+    quick: [qText('🤖 ดูรายการประจำ', 'ประจำ'), ...MENU],
   };
 }
 
@@ -1899,7 +1903,7 @@ export function handlePostback(user, data) {
     if (!r) return 'รายการประจำนี้ถูกลบไปแล้วครับ';
     if (action === 'rdelask') return confirmDeleteRecurring(r, repo.listAccounts(uid));
     repo.deleteRecurring(uid, r.id);
-    return { text: `🗑️ ลบรายการประจำ "${r.note || r.category}" แล้วครับ\n(รายการที่จดให้ไปแล้วยังอยู่)`, quick: [qText('🔁 ดูรายการประจำ', 'ประจำ'), ...MENU] };
+    return { text: `🗑️ ลบรายการประจำ "${r.note || r.category}" แล้วครับ\n(รายการที่จดให้ไปแล้วยังอยู่)`, quick: [qText('🤖 ดูรายการประจำ', 'ประจำ'), ...MENU] };
   }
 
   if (action === 'xdel') {
@@ -2082,7 +2086,7 @@ export function handleText(user, input) {
   if (m) return linkGoalCommand(uid, m[1], false);
   m = t.match(GOAL_LINK);
   if (m) return linkGoalCommand(uid, m[1], true);
-  if (RECUR_LIST.test(t)) return recurringText(uid);
+  if (RECUR_LIST.test(t)) return billsText(uid); // หน้าเดียวกับ "บิล"
   m = t.match(RECUR_ADD);
   if (m) return addRecurringCommand(uid, m[1]);
   m = t.match(RECUR_DEL);

@@ -285,7 +285,7 @@ describe('คำสั่ง LINE', () => {
 
   test('ดูรายการประจำ แล้วลบแบบยืนยันก่อน', () => {
     const u = newUser();
-    assert.match(textOf(bot.handleText(u, 'ประจำ')), /ยังไม่มีรายการประจำ/);
+    assert.match(textOf(bot.handleText(u, 'ประจำ')), /ยังไม่มีบิลหรือรายการประจำ/);
     bot.handleText(u, 'เพิ่มประจำ ค่าผ่อนรถ 8500 วันที่ 1 10 งวด');
     assert.match(textOf(bot.handleText(u, 'รายการประจำ')), /ค่าผ่อนรถ 8,500[\s\S]*ทุกวันที่ 1 · ถัดไป[\s\S]*งวด 0\/10/);
     const ask = bot.handleText(u, 'ลบประจำ ผ่อน');
@@ -304,6 +304,38 @@ describe('คำสั่ง LINE', () => {
     assert.match(r.text, /ไม่เจอรายการประจำชื่อ "xyz"/);
     assert.ok(r.quick.some((q) => q.data?.startsWith('rdelask:')));
     assert.equal(repo.db.prepare("SELECT COUNT(*) AS c FROM transactions WHERE user_id = ? AND source = 'line'").get(u.id).c, 0);
+  });
+
+  test('"บิล" กับ "ประจำ" ได้รายการเดียวกัน: 🔔 รอกดจ่าย + 🤖 จดให้เอง (ข้อความและการ์ด)', () => {
+    const u = newUser();
+    bot.handleText(u, 'เพิ่มบิล ค่าเน็ต 599 วันที่ 5 รายเดือน ไม่มีกำหนด');
+    bot.handleText(u, 'เพิ่มประจำ +เงินเดือน 30000 วันที่ 25');
+    const a = bot.handleText(u, 'บิล');
+    const b = bot.handleText(u, 'ประจำ');
+    assert.equal(a.text, b.text);
+    assert.match(a.text, /^🧾 บิล & รายการประจำ/);
+    assert.match(a.text, /🔔[\s\S]*ค่าเน็ต 599[\s\S]*🤖 จดให้เอง[\s\S]*เงินเดือน \+30,000/);
+    const card = JSON.stringify(a.flex);
+    for (const s of ['🔔 เตือนแล้วรอกดจ่าย', '🤖 จดให้เอง', 'ค่าเน็ต', 'เงินเดือน', '+30,000 บาท', 'จดให้ ']) assert.ok(card.includes(s), s);
+    assert.ok(a.quick.some((q) => q.text === 'ช่วย บิล'), 'มีปุ่มวิธีใช้');
+  });
+
+  test('มีแต่รายการประจำ: การ์ดไม่มีส่วนบิล/ยอดค้างจ่าย หยุดไว้มีป้ายบอก', () => {
+    const u = newUser();
+    const r = item(u, { start_date: time.now().date });
+    repo.updateRecurring(u.id, r.id, { active: false });
+    const m = bot.handleText(u, 'ประจำ');
+    const card = JSON.stringify(m.flex);
+    assert.ok(!card.includes('ยังไม่จ่ายรวม'));
+    assert.ok(card.includes('⏸️ หยุดไว้'));
+    assert.doesNotMatch(m.text, /🔔/);
+  });
+
+  test('ช่วย ประจำ = หัวข้อเดียวกับ ช่วย บิล อธิบายความต่าง 2 แบบ', () => {
+    const u = newUser();
+    const a = textOf(bot.handleText(u, 'ช่วย ประจำ'));
+    assert.equal(a, textOf(bot.handleText(u, 'ช่วย บิล')));
+    assert.match(a, /🔔 บิล: เตือน[\s\S]*🤖 ประจำ: ถึงวันแล้วจดให้เอง/);
   });
 
   test('ผู้ใช้อื่นกดปุ่มลบของคนอื่นไม่ได้', () => {

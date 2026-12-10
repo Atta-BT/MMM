@@ -62,11 +62,8 @@
       <a class="tile" href="#goals" style="--c:#c2508a">
         <span class="ic">🐷</span><b>เป้าหมายออม</b><small id="tGoals">ตั้งเป้าเก็บเงิน</small>
       </a>
-      <a class="tile" href="#recurring" style="--c:#4a6fd0">
-        <span class="ic">🔁</span><b>รายการประจำ</b><small id="tRecurring">เงินเดือน ค่าผ่อน จดให้เอง</small>
-      </a>
       <a class="tile" href="#bills" style="--c:#d0453f">
-        <span class="ic">🧾</span><b>บิล</b><small id="tBills">ค่าเน็ต ค่าไฟ ภาษีรถ ฯลฯ</small><span class="dot" id="tBillsDot" hidden></span>
+        <span class="ic">🧾</span><b>บิล &amp; รายการประจำ</b><small id="tBills">ค่าไฟ ค่าเน็ต เงินเดือน ค่าผ่อน</small><span class="dot" id="tBillsDot" hidden></span>
       </a>
       <a class="tile" href="#account" style="--c:#c98a00">
         <span class="ic">👤</span><b>บัญชีของฉัน</b><small id="tAccount">LINE · รหัสผ่าน</small>
@@ -377,56 +374,43 @@
     </section>
   </section>
 
-  <!-- ================= รายการประจำอัตโนมัติ ================= -->
-  <section class="view" id="view-recurring" hidden>
-    <section class="card">
-      <div id="recurList"></div>
-      <div class="hint">ระบบจดให้เองเมื่อถึงวัน ไม่ต้องกดจ่ายเหมือนบิล · ถ้าระบบปิดอยู่วันนั้น เปิดมาจะจดย้อนหลังให้ (ไม่จดซ้ำ) · ลบรายการที่ระบบจดให้แล้ว เดือนนั้นจะไม่จดใหม่</div>
-    </section>
-    <section class="card" id="recurCard">
-      <h2 id="recurFormTitle">+ เพิ่มรายการประจำ</h2>
-      <form class="recur-form" id="recurForm" novalidate>
-        <label><span>ประเภท</span><select id="rType"><option value="expense">รายจ่าย</option><option value="income">รายรับ</option></select></label>
-        <label><span>จำนวนเงิน (บาท)</span><input id="rAmount" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
-        <label class="wide"><span>ชื่อรายการ</span><input id="rNote" type="text" maxlength="200" autocomplete="off" placeholder="เช่น เงินเดือน, ค่าผ่อนรถ, ค่าห้อง"></label>
-        <label><span>หมวด</span><select id="rCategory"></select></label>
-        <label><span>จดทุกวันที่</span><select id="rDay"></select></label>
-        <label class="wide" id="rAccountRow" hidden><span>กระเป๋า</span><select id="rAccount"></select></label>
-        <label><span>จำนวนงวด</span><input id="rTimes" type="text" inputmode="numeric" autocomplete="off" placeholder="ไม่มีกำหนด"></label>
-        <label><span>เริ่มวันที่</span><input id="rStart" type="date"><span class="be-date" id="rStartBe" aria-hidden="true"></span></label>
-        <div class="hint wide" id="rHint">จำนวนงวด: เช่น ผ่อน 10 งวด ครบแล้วหยุดเอง (เว้นว่าง = ทุกเดือนไปเรื่อยๆ) · เลือกวันเริ่มย้อนหลัง = จดย้อนหลังให้ตั้งแต่วันนั้น</div>
-        <div class="recur-actions wide">
-          <button class="primary" type="submit" id="rSave">เพิ่มรายการประจำ</button>
-          <button type="button" id="rCancel" hidden>ยกเลิกการแก้ไข</button>
-        </div>
-        <div class="msg err wide" id="rMsg" role="alert"></div>
-      </form>
-      <div class="hint">ใน LINE พิมพ์ <b>เพิ่มประจำ +เงินเดือน 30000 วันที่ 25</b> หรือ <b>เพิ่มประจำ ค่าผ่อนรถ 8500 วันที่ 1 10 งวด</b></div>
-    </section>
-  </section>
-
-  <!-- ================= บิล ================= -->
+  <!-- ================= บิล & รายการประจำ (หน้าเดียว ข้อมูลยังแยกตาราง bills / recurring) ================= -->
   <section class="view" id="view-bills" hidden>
     <section class="card">
       <div id="bills"></div>
     </section>
-    <section class="card">
-      <h2>+ เพิ่มบิล</h2>
-      <form class="bill-form" id="billForm">
-        <input id="billName" placeholder="ชื่อบิล เช่น ค่าเน็ต" maxlength="50" required aria-label="ชื่อบิล">
-        <input id="billAmount" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="จำนวนเงิน" required aria-label="จำนวนเงิน (บาท)">
-        <input id="billDay" type="number" min="1" max="31" inputmode="numeric" placeholder="ครบกำหนดวันที่" required aria-label="ครบกำหนดทุกวันที่ (1-31)">
-        <fieldset class="choice" id="billFreqSet">
-          <legend>จ่ายแบบไหน</legend>
-          <label><input type="radio" name="billFreq" value="1" required> 📅 รายเดือน</label>
-          <label><input type="radio" name="billFreq" value="12"> 📆 รายปี</label>
+    <section class="card" id="planCard">
+      <h2>+ เพิ่มบิลหรือรายการประจำ</h2>
+      <form class="recur-form" id="planForm" novalidate>
+        <fieldset class="choice mode-choice wide" id="pModeSet">
+          <legend>ถึงวันแล้ว ให้ระบบทำอะไร</legend>
+          <label><input type="radio" name="pMode" value="bill"><span><b>🔔 เตือนแล้วรอฉันกดจ่าย</b><small>ยอดไม่แน่นอนหรือจ่ายรายปี เช่น ค่าไฟ ค่าน้ำ ภาษีรถ</small></span></label>
+          <label><input type="radio" name="pMode" value="auto"><span><b>🤖 จดให้เองเลย</b><small>ยอดเท่าเดิมทุกเดือน เช่น เงินเดือน ค่าผ่อน ค่าเช่า</small></span></label>
         </fieldset>
-        <select id="billStart" aria-label="ครบกำหนดเดือน (บิลรายปี)" hidden></select>
-        <input id="billTimes" type="number" min="1" max="120" inputmode="numeric" placeholder="จ่ายกี่เดือน (ว่าง = ไม่มีกำหนด)" aria-label="จ่ายกี่งวด (ว่าง = ไม่มีกำหนด)">
-        <label class="check bill-variable"><input type="checkbox" id="billVariable"> ยอดไม่คงที่ (เช่น ค่าไฟ)</label>
-        <button class="primary" type="submit">เพิ่มบิล</button>
+        <div class="recur-form wide" id="pBody" hidden>
+          <label class="wide"><span>ชื่อ</span><input id="pName" type="text" maxlength="50" autocomplete="off" placeholder="เช่น ค่าเน็ต"></label>
+          <label data-mode="auto"><span>ประเภท</span><select id="pType"><option value="expense">รายจ่าย</option><option value="income">รายรับ</option></select></label>
+          <label><span id="pAmountLabel">จำนวนเงิน (บาท)</span><input id="pAmount" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+          <label><span id="pDayLabel">ทุกวันที่</span><select id="pDay"></select></label>
+          <fieldset class="choice wide" data-mode="bill">
+            <legend>จ่ายแบบไหน</legend>
+            <label><input type="radio" name="pFreq" value="1"> 📅 รายเดือน</label>
+            <label><input type="radio" name="pFreq" value="12"> 📆 รายปี</label>
+          </fieldset>
+          <label data-mode="bill" id="pMonthRow" hidden><span>ครบกำหนดเดือน</span><select id="pMonth"></select></label>
+          <label><span id="pTimesLabel">จำนวนงวด</span><input id="pTimes" type="text" inputmode="numeric" autocomplete="off" placeholder="ไม่มีกำหนด"></label>
+          <label><span>หมวด</span><select id="pCategory"></select></label>
+          <label data-mode="auto"><span>เริ่มวันที่</span><input id="pStart" type="date"><span class="be-date" id="pStartBe" aria-hidden="true"></span></label>
+          <label class="wide" data-mode="auto" id="pAccountRow"><span>กระเป๋า</span><select id="pAccount"></select></label>
+          <label class="check wide" data-mode="bill"><input type="checkbox" id="pVariable"> ยอดไม่คงที่ (เช่น ค่าไฟ) ตอนกดจ่ายค่อยใส่ยอดจริง</label>
+          <div class="hint wide" id="pHint"></div>
+          <div class="recur-actions wide">
+            <button class="primary" type="submit" id="pSave">เพิ่ม</button>
+          </div>
+          <div class="msg err wide" id="pMsg" role="alert"></div>
+        </div>
       </form>
-      <div class="hint">ระบบจะเตือนใน LINE ก่อนครบกำหนด (ตั้งจำนวนวันได้ที่หน้า "บัญชี") · กดชื่อบิลเพื่อแก้ไขหรือดูประวัติการจ่าย · ยอดเท่าเดิมทุกเดือนและอยากให้จดเองโดยไม่ต้องกดจ่าย ใช้ <a href="#recurring" data-nav>รายการประจำ</a></div>
+      <div class="hint">ใน LINE พิมพ์ <b>บิล</b> หรือ <b>ประจำ</b> ก็เห็นรายการเดียวกัน · เพิ่มจาก LINE: <b>เพิ่มบิล ค่าเน็ต 599 วันที่ 5</b> (เตือนแล้วกดจ่าย) หรือ <b>เพิ่มประจำ +เงินเดือน 30000 วันที่ 25</b> (จดให้เอง)</div>
     </section>
   </section>
 
@@ -601,6 +585,42 @@
       <button type="button" class="danger" id="beRemove">🗑️ ลบบิล</button>
       <button type="button" id="beCancel">ยกเลิก</button>
       <button class="primary" type="submit">บันทึก</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="recurDlg">
+  <form class="edit-form" id="recurForm" novalidate>
+    <h2 class="dlg-title" id="recurFormTitle">🤖 แก้ไขรายการประจำ</h2>
+    <p class="info" id="rInfo"></p>
+    <label>ประเภท
+      <select id="rType"><option value="expense">รายจ่าย</option><option value="income">รายรับ</option></select>
+    </label>
+    <label>ชื่อรายการ
+      <input id="rNote" type="text" maxlength="200" autocomplete="off">
+    </label>
+    <label>จำนวนเงิน (บาท)
+      <input id="rAmount" type="text" inputmode="decimal" autocomplete="off">
+    </label>
+    <label>หมวด
+      <select id="rCategory"></select>
+    </label>
+    <label>จดทุกวันที่
+      <select id="rDay"></select>
+    </label>
+    <label id="rAccountRow" hidden>กระเป๋า
+      <select id="rAccount"></select>
+    </label>
+    <label><span>จำนวนงวด (เดือน) ว่าง = ไม่มีกำหนด</span>
+      <input id="rTimes" type="text" inputmode="numeric" autocomplete="off" placeholder="ไม่มีกำหนด">
+    </label>
+    <label>เริ่มวันที่ (เลือกย้อนหลัง = จดย้อนหลังให้)
+      <input id="rStart" type="date"><span class="be-date" id="rStartBe" aria-hidden="true"></span>
+    </label>
+    <div class="msg err" id="rMsg" role="alert"></div>
+    <div class="buttons">
+      <button type="button" class="danger" id="rRemove">🗑️ ลบ</button>
+      <button type="button" id="rCancel">ยกเลิก</button>
+      <button class="primary" type="submit" id="rSave">บันทึก</button>
     </div>
   </form>
 </dialog>
