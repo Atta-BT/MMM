@@ -293,9 +293,12 @@ const STATIC_TYPES = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.woff2': 'font/woff2',
 };
 // ชื่อไฟล์/โฟลเดอร์: ตัวอักษรอังกฤษ ตัวเลข - _ . ห้ามขึ้นต้นด้วยจุด (กัน .. และไฟล์ซ่อน) ห้ามมี % หรือ \
 const STATIC_PATH_RE = /^(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$/;
+
+const FONT_DIR = path.resolve(PUBLIC_DIR, 'fonts') + path.sep;
 
 function staticFile(p) {
   if (!STATIC_PATH_RE.test(p) || p.includes('..')) return null;
@@ -317,7 +320,8 @@ async function sendStatic(req, res, { file, type }) {
   const etag = '"' + crypto.createHash('sha1').update(data).digest('base64url').slice(0, 20) + '"';
   const headers = {
     'Content-Type': type,
-    'Cache-Control': 'no-cache',
+    // ฟอนต์ใน /fonts/ ไม่เปลี่ยน (ถ้าเปลี่ยนให้ตั้งชื่อไฟล์ใหม่) เก็บไว้ได้นาน ไม่ต้องถามซ้ำ
+    'Cache-Control': file.startsWith(FONT_DIR) ? 'public, max-age=31536000, immutable' : 'no-cache',
     ETag: etag,
   };
   if (req.headers['if-none-match'] === etag) {

@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="เงินของฉัน">
 <title>เงินของฉัน</title>
+<link rel="preload" href="/fonts/anuphan.woff2" as="font" type="font/woff2" crossorigin>
 <script src="/theme.js"></script>
 <link rel="stylesheet" href="/styles.css">
 </head>
@@ -59,32 +60,31 @@
       <div class="greet" id="greet" hidden></div>
       <h1 id="title">เงินของฉัน</h1>
     </div>
+    <div class="month" id="monthNav" hidden>
+      <button id="prev" aria-label="เดือนก่อน"><svg class="i"><use href="#i-left"/></svg></button>
+      <span id="monthLabel"></span>
+      <button id="next" aria-label="เดือนถัดไป"><svg class="i"><use href="#i-right"/></svg></button>
+    </div>
     <a class="avatar" id="who" href="#account" data-nav aria-label="บัญชีของฉัน" hidden></a>
   </header>
 
-  <div class="month" id="monthNav" hidden>
-    <button id="prev" aria-label="เดือนก่อน"><svg class="i"><use href="#i-left"/></svg></button>
-    <span id="monthLabel"></span>
-    <button id="next" aria-label="เดือนถัดไป"><svg class="i"><use href="#i-right"/></svg></button>
-  </div>
 
   <div class="msg err" id="loadMsg" hidden></div>
 
   <!-- ================= หน้าแรก: เมนูแบบการ์ด ================= -->
   <section class="view" id="view-home">
-    <div class="hero">
-      <div class="hero-label">คงเหลือ · <span id="hMonth"></span></div>
-      <div class="hero-value" id="hBalance">–</div>
-      <div class="hero-row">
-        <div class="hero-pill"><i class="hero-ic" aria-hidden="true"><svg class="i"><use href="#i-in"/></svg></i><span>รายรับ</span><b id="hIncome">–</b></div>
-        <div class="hero-pill"><i class="hero-ic" aria-hidden="true"><svg class="i"><use href="#i-out"/></svg></i><span>รายจ่าย</span><b id="hExpense">–</b></div>
-        <div class="hero-pill"><i class="hero-ic" aria-hidden="true"><svg class="i"><use href="#i-sun"/></svg></i><span>วันนี้จ่าย</span><b id="hToday">–</b></div>
-      </div>
-    </div>
 
-    <!-- แดชบอร์ด: ข้อมูลที่ต้องรู้ แต่ละการ์ดกดไปหน้าเต็มได้ (เมนูอยู่ที่แถบล่าง/เมนูซ้ายแล้ว) -->
-    <div class="dash">
-      <div class="dash-main">
+    <div class="cols dash">
+      <div class="col-main">
+        <div class="hero">
+          <div class="hero-label">คงเหลือ · <span id="hMonth"></span></div>
+          <div class="hero-value" id="hBalance">–</div>
+          <div class="hero-row">
+            <div class="hero-pill"><i class="hero-ic" aria-hidden="true"><svg class="i"><use href="#i-in"/></svg></i><span>รายรับ</span><b id="hIncome">–</b></div>
+            <div class="hero-pill"><i class="hero-ic" aria-hidden="true"><svg class="i"><use href="#i-out"/></svg></i><span>รายจ่าย</span><b id="hExpense">–</b></div>
+            <div class="hero-pill"><i class="hero-ic" aria-hidden="true"><svg class="i"><use href="#i-sun"/></svg></i><span>วันนี้จ่าย</span><b id="hToday">–</b></div>
+          </div>
+        </div>
         <section class="card" id="dueCard" hidden>
           <div class="row-between"><h2>🔔 บิลที่ต้องจ่าย</h2><a href="#bills" data-nav class="more-link">ทั้งหมด</a></div>
           <div id="dueList"></div>
@@ -94,7 +94,7 @@
           <div id="recentList"></div>
         </section>
       </div>
-      <div class="dash-side">
+      <div class="col-side">
         <section class="card">
           <div class="row-between"><h2>👛 กระเป๋าเงิน</h2><a href="#wallets" data-nav class="more-link">จัดการ</a></div>
           <div id="homeWallets"></div>
@@ -113,110 +113,120 @@
 
   <!-- ================= จดรายการ ================= -->
   <section class="view" id="view-add" hidden>
-    <div class="add-top">
-      <div class="seg" role="radiogroup" aria-label="วิธีจด">
-        <button type="button" role="radio" data-addmode="quick">⚡ พิมพ์ด่วน</button>
-        <button type="button" role="radio" data-addmode="full">📝 กรอกเอง</button>
+    <div class="cols">
+      <div class="col-main">
+        <div class="add-top">
+          <div class="seg" role="radiogroup" aria-label="วิธีจด">
+            <button type="button" role="radio" data-addmode="quick">⚡ พิมพ์ด่วน</button>
+            <button type="button" role="radio" data-addmode="full">📝 กรอกเอง</button>
+          </div>
+        </div>
+        <!-- พิมพ์ด่วนแบบ LINE -->
+        <section class="card" id="quickCard">
+          <form class="quick" id="quickForm">
+            <input type="text" id="quickText" placeholder="เช่น ข้าว 60" autocomplete="off" required aria-label="พิมพ์รายการ เช่น ข้าว 60" aria-describedby="quickHint">
+            <input type="date" id="quickDate" aria-label="วันที่">
+            <button class="primary" type="submit">บันทึก</button>
+          </form>
+          <div class="be-date" id="quickDateBe" aria-hidden="true"></div>
+          <div class="preview" id="quickPreview" aria-live="polite"></div>
+          <div class="msg" id="quickMsg"></div>
+          <div class="hint" id="quickHint">ใส่ <b>+</b> ข้างหน้าถ้าเป็นรายรับ · ใส่ <b>#หมวด</b> ถ้าอยากกำหนดหมวดเอง<span id="quickAccHint" hidden> · ใส่ <b>@กระเป๋า</b> เช่น @บัตร</span></div>
+          <div class="examples" id="examples">
+            <button type="button">ข้าว 60</button>
+            <button type="button">กาแฟ 65 #อาหาร</button>
+            <button type="button">+เงินเดือน 30000</button>
+          </div>
+        </section>
+        <!-- กรอกเอง: ประเภท จำนวนเงิน (แป้นตัวเลข) หมวด รายละเอียด วันที่ -->
+        <section class="card" id="fullCard" hidden>
+          <form class="full-form" id="fullForm" novalidate>
+            <div class="seg type-seg" role="radiogroup" aria-label="ประเภท">
+              <button type="button" role="radio" data-ntype="expense">รายจ่าย</button>
+              <button type="button" role="radio" data-ntype="income">รายรับ</button>
+            </div>
+            <label class="amount-box" id="nAmountBox">
+              <span class="sr-only">จำนวนเงิน (บาท)</span>
+              <input id="nAmount" type="text" inputmode="none" autocomplete="off" placeholder="0" aria-label="จำนวนเงิน (บาท)">
+              <span class="unit">บาท</span>
+            </label>
+            <div class="cat-grid" id="nCats" role="radiogroup" aria-label="หมวด"></div>
+            <div class="hint" id="nCatHint"></div>
+            <div class="form-row">
+              <input type="text" id="nNote" maxlength="200" autocomplete="off" placeholder="รายละเอียด เช่น ข้าวมันไก่ (ไม่ใส่ก็ได้)" aria-label="รายละเอียด">
+              <input type="date" id="nDate" aria-label="วันที่">
+            </div>
+            <div class="be-date" id="nDateBe" aria-hidden="true"></div>
+            <label class="acc-pick" id="nAccountRow" hidden><span><span aria-hidden="true">👛</span> กระเป๋า</span><select id="nAccount"></select></label>
+            <div class="keypad" id="nPad" role="group" aria-label="แป้นตัวเลข">
+              <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button>
+              <button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button>
+              <button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button>
+              <button type="button" data-key="." aria-label="จุดทศนิยม">.</button><button type="button" data-key="0">0</button>
+              <button type="button" data-key="back" aria-label="ลบตัวเลขตัวท้าย">⌫</button>
+            </div>
+            <button class="primary save" type="submit" id="nSave">บันทึก</button>
+            <div class="msg err" id="nMsg"></div>
+          </form>
+        </section>
+      </div>
+      <div class="col-side">
+        <section class="card" id="frequentCard" hidden>
+          <h2>ใช้บ่อย</h2>
+          <div class="chips" id="frequent"></div>
+        </section>
+        <section class="card">
+          <div class="row-between"><h2>วันนี้</h2><span class="muted small" id="todayTotal"></span></div>
+          <div id="todayList"></div>
+        </section>
       </div>
     </div>
-
-    <section class="card" id="frequentCard" hidden>
-      <h2>ใช้บ่อย</h2>
-      <div class="chips" id="frequent"></div>
-    </section>
-
-    <!-- พิมพ์ด่วนแบบ LINE -->
-    <section class="card" id="quickCard">
-      <form class="quick" id="quickForm">
-        <input type="text" id="quickText" placeholder="เช่น ข้าว 60" autocomplete="off" required aria-label="พิมพ์รายการ เช่น ข้าว 60" aria-describedby="quickHint">
-        <input type="date" id="quickDate" aria-label="วันที่">
-        <button class="primary" type="submit">บันทึก</button>
-      </form>
-      <div class="be-date" id="quickDateBe" aria-hidden="true"></div>
-      <div class="preview" id="quickPreview" aria-live="polite"></div>
-      <div class="msg" id="quickMsg"></div>
-      <div class="hint" id="quickHint">ใส่ <b>+</b> ข้างหน้าถ้าเป็นรายรับ · ใส่ <b>#หมวด</b> ถ้าอยากกำหนดหมวดเอง<span id="quickAccHint" hidden> · ใส่ <b>@กระเป๋า</b> เช่น @บัตร</span></div>
-      <div class="examples" id="examples">
-        <button type="button">ข้าว 60</button>
-        <button type="button">กาแฟ 65 #อาหาร</button>
-        <button type="button">+เงินเดือน 30000</button>
-      </div>
-    </section>
-
-    <!-- กรอกเอง: ประเภท จำนวนเงิน (แป้นตัวเลข) หมวด รายละเอียด วันที่ -->
-    <section class="card" id="fullCard" hidden>
-      <form class="full-form" id="fullForm" novalidate>
-        <div class="seg type-seg" role="radiogroup" aria-label="ประเภท">
-          <button type="button" role="radio" data-ntype="expense">รายจ่าย</button>
-          <button type="button" role="radio" data-ntype="income">รายรับ</button>
-        </div>
-        <label class="amount-box" id="nAmountBox">
-          <span class="sr-only">จำนวนเงิน (บาท)</span>
-          <input id="nAmount" type="text" inputmode="none" autocomplete="off" placeholder="0" aria-label="จำนวนเงิน (บาท)">
-          <span class="unit">บาท</span>
-        </label>
-        <div class="cat-grid" id="nCats" role="radiogroup" aria-label="หมวด"></div>
-        <div class="hint" id="nCatHint"></div>
-        <div class="form-row">
-          <input type="text" id="nNote" maxlength="200" autocomplete="off" placeholder="รายละเอียด เช่น ข้าวมันไก่ (ไม่ใส่ก็ได้)" aria-label="รายละเอียด">
-          <input type="date" id="nDate" aria-label="วันที่">
-        </div>
-        <div class="be-date" id="nDateBe" aria-hidden="true"></div>
-        <label class="acc-pick" id="nAccountRow" hidden><span><span aria-hidden="true">👛</span> กระเป๋า</span><select id="nAccount"></select></label>
-        <div class="keypad" id="nPad" role="group" aria-label="แป้นตัวเลข">
-          <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button>
-          <button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button>
-          <button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button>
-          <button type="button" data-key="." aria-label="จุดทศนิยม">.</button><button type="button" data-key="0">0</button>
-          <button type="button" data-key="back" aria-label="ลบตัวเลขตัวท้าย">⌫</button>
-        </div>
-        <button class="primary save" type="submit" id="nSave">บันทึก</button>
-        <div class="msg err" id="nMsg"></div>
-      </form>
-    </section>
-    <section class="card">
-      <div class="row-between"><h2>วันนี้</h2><span class="muted small" id="todayTotal"></span></div>
-      <div id="todayList"></div>
-    </section>
   </section>
 
   <!-- ================= รายการ ================= -->
   <section class="view" id="view-tx" hidden>
-    <section class="card filters">
-      <input type="search" id="fQ" placeholder="🔍 ค้นหา เช่น ข้าว, กาแฟ, ค่าเน็ต" maxlength="100" autocomplete="off" aria-label="ค้นหารายการ">
-      <div class="filter-row">
-        <select id="fRange" aria-label="ช่วงเวลา">
-          <option value="month">รายเดือน</option>
-          <option value="3m">3 เดือนล่าสุด</option>
-          <option value="year">ปีนี้</option>
-          <option value="all">ทั้งหมด</option>
-          <option value="custom">กำหนดเอง</option>
-        </select>
-        <select id="fType" aria-label="ประเภท">
-          <option value="">ทุกประเภท</option>
-          <option value="expense">รายจ่าย</option>
-          <option value="income">รายรับ</option>
-        </select>
-        <select id="fCat" aria-label="หมวด"><option value="">ทุกหมวด</option></select>
-        <select id="fAcc" aria-label="กระเป๋า" hidden><option value="">ทุกกระเป๋า</option></select>
+    <div class="cols side-first side-sticky">
+      <div class="col-main">
+        <section class="card">
+          <div class="row-between">
+            <h2 id="txCount">รายการ</h2>
+            <span class="csv-links small"><a href="#import" data-nav>นำเข้า CSV</a> · <a id="exportLink" href="#">ดาวน์โหลด CSV</a></span>
+          </div>
+          <div id="txList"></div>
+          <button type="button" id="txMore" class="more" hidden>โหลดเพิ่ม</button>
+        </section>
       </div>
-      <div class="filter-row" id="fCustom" hidden>
-        <input type="date" id="fFrom" aria-label="ตั้งแต่วันที่"> <span class="muted">ถึง</span> <input type="date" id="fTo" aria-label="ถึงวันที่">
+      <div class="col-side">
+        <section class="card filters">
+          <h2 class="mt0">ค้นหาและกรอง</h2>
+          <input type="search" id="fQ" placeholder="🔍 ค้นหา เช่น ข้าว, กาแฟ, ค่าเน็ต" maxlength="100" autocomplete="off" aria-label="ค้นหารายการ">
+          <div class="filter-row">
+            <select id="fRange" aria-label="ช่วงเวลา">
+              <option value="month">รายเดือน</option>
+              <option value="3m">3 เดือนล่าสุด</option>
+              <option value="year">ปีนี้</option>
+              <option value="all">ทั้งหมด</option>
+              <option value="custom">กำหนดเอง</option>
+            </select>
+            <select id="fType" aria-label="ประเภท">
+              <option value="">ทุกประเภท</option>
+              <option value="expense">รายจ่าย</option>
+              <option value="income">รายรับ</option>
+            </select>
+            <select id="fCat" aria-label="หมวด"><option value="">ทุกหมวด</option></select>
+            <select id="fAcc" aria-label="กระเป๋า" hidden><option value="">ทุกกระเป๋า</option></select>
+          </div>
+          <div class="filter-row" id="fCustom" hidden>
+            <input type="date" id="fFrom" aria-label="ตั้งแต่วันที่"> <span class="muted">ถึง</span> <input type="date" id="fTo" aria-label="ถึงวันที่">
+          </div>
+          <div class="be-date" id="fRangeBe" aria-hidden="true"></div>
+          <div class="row-between filter-foot">
+            <span class="small" id="fTotals"></span>
+            <button type="button" class="ghost small" id="fClear" hidden>ล้างตัวกรอง</button>
+          </div>
+        </section>
       </div>
-      <div class="be-date" id="fRangeBe" aria-hidden="true"></div>
-      <div class="row-between filter-foot">
-        <span class="small" id="fTotals"></span>
-        <button type="button" class="ghost small" id="fClear" hidden>ล้างตัวกรอง</button>
-      </div>
-    </section>
-    <section class="card">
-      <div class="row-between">
-        <h2 id="txCount">รายการ</h2>
-        <span class="csv-links small"><a href="#import" data-nav>นำเข้า CSV</a> · <a id="exportLink" href="#">ดาวน์โหลด CSV</a></span>
-      </div>
-      <div id="txList"></div>
-      <button type="button" id="txMore" class="more" hidden>โหลดเพิ่ม</button>
-    </section>
+    </div>
   </section>
 
   <!-- ================= สรุป ================= -->
@@ -226,148 +236,162 @@
       <div class="stat"><div class="label">รายจ่าย</div><div class="value expense" id="sExpense">0</div></div>
       <div class="stat"><div class="label">คงเหลือ</div><div class="value" id="sBalance">0</div></div>
     </div>
-
-    <section class="card" id="budgetCard" hidden>
-      <div class="row-between"><h2>🎯 งบประมาณ</h2><a href="#budget" class="more-link" data-nav>ตั้งงบ</a></div>
-      <div id="budgetSummary"></div>
-    </section>
-
-    <section class="card" id="paceCard">
-      <h2>จังหวะการใช้เงิน</h2>
-      <div class="pace" id="pace"></div>
-      <div class="hint" id="paceHint"></div>
-    </section>
-
-    <section class="card">
-      <div class="row-between chart-head">
-        <h2 id="trendTitle">รายรับ-รายจ่าย 12 เดือน</h2>
-        <div class="legend" aria-hidden="true">
-          <span><i class="key income"></i>รายรับ</span><span><i class="key expense"></i>รายจ่าย</span>
-        </div>
+    <div class="cols side-first">
+      <div class="col-main">
+        <section class="card">
+          <div class="row-between chart-head">
+            <h2 id="trendTitle">รายรับ-รายจ่าย 12 เดือน</h2>
+            <div class="legend" aria-hidden="true">
+              <span><i class="key income"></i>รายรับ</span><span><i class="key expense"></i>รายจ่าย</span>
+            </div>
+          </div>
+          <div class="muted small" id="trendSub"></div>
+          <div class="chart-wrap" id="trendWrap">
+            <svg id="trend" role="group" aria-labelledby="trendTitle"></svg>
+            <div class="tip" id="trendTip" role="status" hidden></div>
+          </div>
+          <details class="table-view">
+            <summary>ดูเป็นตาราง</summary>
+            <table><thead><tr><th>เดือน</th><th>รายรับ</th><th>รายจ่าย</th><th>คงเหลือ</th></tr></thead><tbody id="trendTable"></tbody></table>
+          </details>
+        </section>
+        <section class="card">
+          <h2>รายจ่ายแยกตามหมวด</h2>
+          <div class="muted small sub-head">เทียบกับเดือนก่อน</div>
+          <div id="cats"></div>
+        </section>
+        <section class="card">
+          <h2>รายจ่ายสูงสุด 10 อันดับ</h2>
+          <div id="topList"></div>
+        </section>
       </div>
-      <div class="muted small" id="trendSub"></div>
-      <div class="chart-wrap" id="trendWrap">
-        <svg id="trend" role="group" aria-labelledby="trendTitle"></svg>
-        <div class="tip" id="trendTip" role="status" hidden></div>
+      <div class="col-side">
+        <section class="card" id="budgetCard" hidden>
+          <div class="row-between"><h2>🎯 งบประมาณ</h2><a href="#budget" class="more-link" data-nav>ตั้งงบ</a></div>
+          <div id="budgetSummary"></div>
+        </section>
+        <section class="card" id="paceCard">
+          <h2>จังหวะการใช้เงิน</h2>
+          <div class="pace" id="pace"></div>
+          <div class="hint" id="paceHint"></div>
+        </section>
+        <section class="card">
+          <h2>รายจ่ายรายวัน</h2>
+          <div class="daily" id="daily" role="img" aria-label="กราฟรายจ่ายรายวัน"></div>
+          <div class="daily-axis" aria-hidden="true"><span>1</span><span id="dailyMid"></span><span id="dailyEnd"></span></div>
+        </section>
       </div>
-      <details class="table-view">
-        <summary>ดูเป็นตาราง</summary>
-        <table><thead><tr><th>เดือน</th><th>รายรับ</th><th>รายจ่าย</th><th>คงเหลือ</th></tr></thead><tbody id="trendTable"></tbody></table>
-      </details>
-    </section>
-
-    <div class="grid2">
-      <section class="card">
-        <h2>รายจ่ายแยกตามหมวด</h2>
-        <div class="muted small sub-head">เทียบกับเดือนก่อน</div>
-        <div id="cats"></div>
-      </section>
-      <section class="card">
-        <h2>รายจ่ายรายวัน</h2>
-        <div class="daily" id="daily" role="img" aria-label="กราฟรายจ่ายรายวัน"></div>
-        <div class="daily-axis" aria-hidden="true"><span>1</span><span id="dailyMid"></span><span id="dailyEnd"></span></div>
-      </section>
     </div>
-
-    <section class="card">
-      <h2>รายจ่ายสูงสุด 10 อันดับ</h2>
-      <div id="topList"></div>
-    </section>
   </section>
 
   <!-- ================= งบประมาณ ================= -->
   <section class="view" id="view-budget" hidden>
-    <section class="card">
-      <h2>ใช้ไปเท่าไรแล้ว</h2>
-      <div id="budgetList"></div>
-    </section>
-    <section class="card">
-      <h2>ตั้งงบรายเดือน</h2>
-      <form id="budgetForm" class="budget-form" novalidate>
-        <div id="budgetRows"></div>
-        <button class="primary" type="submit" id="budgetSave">บันทึกงบ</button>
-        <div class="msg err" id="budgetMsg" role="alert"></div>
-      </form>
-      <div class="hint">งบใช้ซ้ำทุกเดือนจนกว่าจะแก้ · เว้นว่าง = ไม่ตั้งงบหมวดนั้น · จดรายจ่ายแล้วใช้ถึง 80% หรือเกินงบ จะเตือนทันทีทั้งในเว็บและ LINE · ใน LINE พิมพ์ "งบ" เพื่อดูได้</div>
-    </section>
+    <div class="cols">
+      <div class="col-main">
+        <section class="card">
+          <h2>ใช้ไปเท่าไรแล้ว</h2>
+          <div id="budgetList"></div>
+        </section>
+      </div>
+      <div class="col-side">
+        <section class="card">
+          <h2>ตั้งงบรายเดือน</h2>
+          <form id="budgetForm" class="budget-form" novalidate>
+            <div id="budgetRows"></div>
+            <button class="primary" type="submit" id="budgetSave">บันทึกงบ</button>
+            <div class="msg err" id="budgetMsg" role="alert"></div>
+          </form>
+          <div class="hint">งบใช้ซ้ำทุกเดือนจนกว่าจะแก้ · เว้นว่าง = ไม่ตั้งงบหมวดนั้น · จดรายจ่ายแล้วใช้ถึง 80% หรือเกินงบ จะเตือนทันทีทั้งในเว็บและ LINE · ใน LINE พิมพ์ "งบ" เพื่อดูได้</div>
+        </section>
+      </div>
+    </div>
   </section>
 
   <!-- ================= กระเป๋าเงิน ================= -->
   <section class="view" id="view-wallets" hidden>
-    <section class="card">
-      <div class="wallet-total"><span>รวมทุกกระเป๋า</span><b id="wTotal">–</b></div>
-      <div id="walletList"></div>
-      <details class="archived" id="walletArchivedBox" hidden>
-        <summary>กระเป๋าที่ปิดใช้แล้ว (<span id="walletArchivedCount">0</span>)</summary>
-        <div id="walletArchived"></div>
-      </details>
-      <div class="hint">ยอดคงเหลือ = ยอดตั้งต้น + รายรับ − รายจ่าย ± เงินที่โอน · บัตรเครดิตติดลบ = ยอดที่ค้างจ่าย · แตะกระเป๋าเพื่อแก้ไข</div>
-    </section>
-
-    <section class="card" id="transferCard">
-      <h2>🔁 โอนระหว่างกระเป๋า</h2>
-      <form class="transfer-form" id="transferForm" novalidate>
-        <label><span>จาก</span><select id="tFrom"></select></label>
-        <label><span>ไป</span><select id="tTo"></select></label>
-        <label><span>จำนวนเงิน (บาท)</span><input id="tAmount" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
-        <label><span>วันที่</span><input id="tDate" type="date"><span class="be-date" id="tDateBe" aria-hidden="true"></span></label>
-        <label class="wide"><span>บันทึก (ไม่ใส่ก็ได้)</span><input id="tNote" type="text" maxlength="100" autocomplete="off" placeholder="เช่น ถอนเงิน, จ่ายบัตร"></label>
-        <button class="primary wide" type="submit" id="tSave">บันทึกการโอน</button>
-        <div class="msg err wide" id="tMsg" role="alert"></div>
-      </form>
-      <div class="hint">เช่น ถอนเงินจากธนาคารเป็นเงินสด หรือจ่ายบัตรเครดิต ไม่นับเป็นรายรับ-รายจ่าย · ใน LINE พิมพ์ <b>โอน 5000 กสิกร &gt; เงินสด</b></div>
-      <div id="transferNeedTwo" class="muted small" hidden>เพิ่มกระเป๋าอีกใบก่อน แล้วจึงโอนระหว่างกระเป๋าได้</div>
-    </section>
-
-    <section class="card">
-      <h2>การโอนล่าสุด</h2>
-      <div id="transferList"></div>
-    </section>
-
-    <section class="card">
-      <h2>+ เพิ่มกระเป๋า</h2>
-      <form class="wallet-form" id="walletForm" novalidate>
-        <input id="wName" type="text" maxlength="30" autocomplete="off" placeholder="ชื่อ เช่น กสิกร, บัตร KTC" aria-label="ชื่อกระเป๋า">
-        <select id="wType" aria-label="ชนิดกระเป๋า"></select>
-        <input id="wOpening" type="text" inputmode="decimal" autocomplete="off" placeholder="ยอดเงินตอนนี้" aria-label="ยอดเงินตอนนี้ (บาท)">
-        <button class="primary" type="submit">เพิ่มกระเป๋า</button>
-      </form>
-      <div class="msg err" id="wMsg" role="alert"></div>
-      <div class="hint">ยอดเงินตอนนี้ = เงินที่มีอยู่จริงก่อนเริ่มจด (บัตรเครดิตใส่ยอดค้างเป็นค่าติดลบ เช่น -2500) · จดรายการเข้ากระเป๋าไหนเลือกได้ตอนจด ใน LINE พิมพ์ <b>ข้าว 60 @บัตร</b></div>
-    </section>
+    <div class="cols">
+      <div class="col-main">
+        <section class="card">
+          <div class="wallet-total"><span>รวมทุกกระเป๋า</span><b id="wTotal">–</b></div>
+          <div id="walletList"></div>
+          <details class="archived" id="walletArchivedBox" hidden>
+            <summary>กระเป๋าที่ปิดใช้แล้ว (<span id="walletArchivedCount">0</span>)</summary>
+            <div id="walletArchived"></div>
+          </details>
+          <div class="hint">ยอดคงเหลือ = ยอดตั้งต้น + รายรับ − รายจ่าย ± เงินที่โอน · บัตรเครดิตติดลบ = ยอดที่ค้างจ่าย · แตะกระเป๋าเพื่อแก้ไข</div>
+        </section>
+        <section class="card">
+          <h2>การโอนล่าสุด</h2>
+          <div id="transferList"></div>
+        </section>
+      </div>
+      <div class="col-side">
+        <section class="card" id="transferCard">
+          <h2>🔁 โอนระหว่างกระเป๋า</h2>
+          <form class="transfer-form" id="transferForm" novalidate>
+            <label><span>จาก</span><select id="tFrom"></select></label>
+            <label><span>ไป</span><select id="tTo"></select></label>
+            <label><span>จำนวนเงิน (บาท)</span><input id="tAmount" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+            <label><span>วันที่</span><input id="tDate" type="date"><span class="be-date" id="tDateBe" aria-hidden="true"></span></label>
+            <label class="wide"><span>บันทึก (ไม่ใส่ก็ได้)</span><input id="tNote" type="text" maxlength="100" autocomplete="off" placeholder="เช่น ถอนเงิน, จ่ายบัตร"></label>
+            <button class="primary wide" type="submit" id="tSave">บันทึกการโอน</button>
+            <div class="msg err wide" id="tMsg" role="alert"></div>
+          </form>
+          <div class="hint">เช่น ถอนเงินจากธนาคารเป็นเงินสด หรือจ่ายบัตรเครดิต ไม่นับเป็นรายรับ-รายจ่าย · ใน LINE พิมพ์ <b>โอน 5000 กสิกร &gt; เงินสด</b></div>
+          <div id="transferNeedTwo" class="muted small" hidden>เพิ่มกระเป๋าอีกใบก่อน แล้วจึงโอนระหว่างกระเป๋าได้</div>
+        </section>
+        <section class="card">
+          <h2>+ เพิ่มกระเป๋า</h2>
+          <form class="wallet-form" id="walletForm" novalidate>
+            <input id="wName" type="text" maxlength="30" autocomplete="off" placeholder="ชื่อ เช่น กสิกร, บัตร KTC" aria-label="ชื่อกระเป๋า">
+            <select id="wType" aria-label="ชนิดกระเป๋า"></select>
+            <input id="wOpening" type="text" inputmode="decimal" autocomplete="off" placeholder="ยอดเงินตอนนี้" aria-label="ยอดเงินตอนนี้ (บาท)">
+            <button class="primary" type="submit">เพิ่มกระเป๋า</button>
+          </form>
+          <div class="msg err" id="wMsg" role="alert"></div>
+          <div class="hint">ยอดเงินตอนนี้ = เงินที่มีอยู่จริงก่อนเริ่มจด (บัตรเครดิตใส่ยอดค้างเป็นค่าติดลบ เช่น -2500) · จดรายการเข้ากระเป๋าไหนเลือกได้ตอนจด ใน LINE พิมพ์ <b>ข้าว 60 @บัตร</b></div>
+        </section>
+      </div>
+    </div>
   </section>
 
   <!-- ================= เป้าหมายการออม ================= -->
   <section class="view" id="view-goals" hidden>
-    <section class="card">
-      <div class="wallet-total" id="goalTotalRow" hidden><span>เก็บรวมทุกเป้า</span><b id="goalTotal">–</b></div>
-      <div id="goalList"></div>
-      <details class="archived" id="goalArchivedBox" hidden>
-        <summary>เป้าที่ปิดแล้ว (<span id="goalArchivedCount">0</span>)</summary>
-        <div id="goalArchived"></div>
-      </details>
-      <div class="hint">เงินเข้าเป้าไม่นับเป็นรายจ่าย · เป้าที่ผูกกระเป๋า: กดเก็บเงินแล้วระบบโอนเงินเข้ากระเป๋านั้นให้ (ถอน = โอนออก) · เป้าที่ไม่ผูก: แค่จดว่ากันเงินไว้ ยอดกระเป๋าไม่เปลี่ยน · ใน LINE พิมพ์ <b>เก็บ 2000 เที่ยวญี่ปุ่น</b></div>
-    </section>
-    <section class="card" id="goalCard">
-      <h2 id="goalFormTitle">+ ตั้งเป้าใหม่</h2>
-      <form class="recur-form" id="goalForm" novalidate>
-        <label class="wide"><span>ชื่อเป้าหมาย</span><input id="gName" type="text" maxlength="50" autocomplete="off" placeholder="เช่น เที่ยวญี่ปุ่น, เงินสำรองฉุกเฉิน"></label>
-        <label><span>ยอดเป้าหมาย (บาท)</span><input id="gTarget" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
-        <label><span>อยากได้ภายในวันที่</span><input id="gDeadline" type="date"><span class="be-date" id="gDeadlineBe" aria-hidden="true"></span></label>
-        <label class="wide" id="gAccountRow" hidden><span>เก็บเงินไว้ในกระเป๋า</span><select id="gAccount"></select></label>
-        <label class="wide" id="gSavedRow"><span>เก็บไว้แล้ว (บาท)</span><input id="gSaved" type="text" inputmode="decimal" autocomplete="off" placeholder="ไม่มีก็เว้นว่าง"></label>
-        <div class="hint wide">ใส่วันที่ต้องการ ระบบจะบอกว่าต้องเก็บเดือนละเท่าไร (เว้นว่างได้) · เลือกกระเป๋า เช่น บัญชีออมทรัพย์ แล้วเงินที่เก็บจะโอนเข้ากระเป๋านั้นให้ (ยอดที่เก็บไว้แล้วไม่โอน)</div>
-        <div class="recur-actions wide">
-          <button class="primary" type="submit" id="gSave">ตั้งเป้า</button>
-          <button type="button" id="gCancel" hidden>ยกเลิกการแก้ไข</button>
-        </div>
-        <div class="msg err wide" id="gMsg" role="alert"></div>
-      </form>
-    </section>
+    <div class="cols">
+      <div class="col-main">
+        <section class="card">
+          <div class="wallet-total" id="goalTotalRow" hidden><span>เก็บรวมทุกเป้า</span><b id="goalTotal">–</b></div>
+          <div id="goalList"></div>
+          <details class="archived" id="goalArchivedBox" hidden>
+            <summary>เป้าที่ปิดแล้ว (<span id="goalArchivedCount">0</span>)</summary>
+            <div id="goalArchived"></div>
+          </details>
+          <div class="hint">เงินเข้าเป้าไม่นับเป็นรายจ่าย · เป้าที่ผูกกระเป๋า: กดเก็บเงินแล้วระบบโอนเงินเข้ากระเป๋านั้นให้ (ถอน = โอนออก) · เป้าที่ไม่ผูก: แค่จดว่ากันเงินไว้ ยอดกระเป๋าไม่เปลี่ยน · ใน LINE พิมพ์ <b>เก็บ 2000 เที่ยวญี่ปุ่น</b></div>
+        </section>
+      </div>
+      <div class="col-side">
+        <section class="card" id="goalCard">
+          <h2 id="goalFormTitle">+ ตั้งเป้าใหม่</h2>
+          <form class="recur-form" id="goalForm" novalidate>
+            <label class="wide"><span>ชื่อเป้าหมาย</span><input id="gName" type="text" maxlength="50" autocomplete="off" placeholder="เช่น เที่ยวญี่ปุ่น, เงินสำรองฉุกเฉิน"></label>
+            <label><span>ยอดเป้าหมาย (บาท)</span><input id="gTarget" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+            <label><span>อยากได้ภายในวันที่</span><input id="gDeadline" type="date"><span class="be-date" id="gDeadlineBe" aria-hidden="true"></span></label>
+            <label class="wide" id="gAccountRow" hidden><span>เก็บเงินไว้ในกระเป๋า</span><select id="gAccount"></select></label>
+            <label class="wide" id="gSavedRow"><span>เก็บไว้แล้ว (บาท)</span><input id="gSaved" type="text" inputmode="decimal" autocomplete="off" placeholder="ไม่มีก็เว้นว่าง"></label>
+            <div class="hint wide">ใส่วันที่ต้องการ ระบบจะบอกว่าต้องเก็บเดือนละเท่าไร (เว้นว่างได้) · เลือกกระเป๋า เช่น บัญชีออมทรัพย์ แล้วเงินที่เก็บจะโอนเข้ากระเป๋านั้นให้ (ยอดที่เก็บไว้แล้วไม่โอน)</div>
+            <div class="recur-actions wide">
+              <button class="primary" type="submit" id="gSave">ตั้งเป้า</button>
+              <button type="button" id="gCancel" hidden>ยกเลิกการแก้ไข</button>
+            </div>
+            <div class="msg err wide" id="gMsg" role="alert"></div>
+          </form>
+        </section>
+      </div>
+    </div>
   </section>
 
   <!-- ================= นำเข้า CSV ================= -->
-  <section class="view" id="view-import" hidden>
+  <section class="view narrow" id="view-import" hidden>
     <section class="card">
       <h2>1. เลือกไฟล์ CSV</h2>
       <label class="file-pick"><span>ไฟล์ CSV</span><input type="file" id="impFile" accept=".csv,.txt,text/csv"></label>
@@ -413,149 +437,167 @@
 
   <!-- ================= บิล & รายการประจำ (หน้าเดียว ข้อมูลยังแยกตาราง bills / recurring) ================= -->
   <section class="view" id="view-bills" hidden>
-    <section class="card">
-      <div id="bills"></div>
-    </section>
-    <section class="card" id="planCard">
-      <h2>+ เพิ่มบิลหรือรายการประจำ</h2>
-      <form class="recur-form" id="planForm" novalidate>
-        <fieldset class="choice mode-choice wide" id="pModeSet">
-          <legend>ถึงวันแล้ว ให้ระบบทำอะไร</legend>
-          <label><input type="radio" name="pMode" value="bill"><span><b>🔔 เตือนแล้วรอฉันกดจ่าย</b><small>ยอดไม่แน่นอนหรือจ่ายรายปี เช่น ค่าไฟ ค่าน้ำ ภาษีรถ</small></span></label>
-          <label><input type="radio" name="pMode" value="auto"><span><b>🤖 จดให้เองเลย</b><small>ยอดเท่าเดิมทุกเดือน เช่น เงินเดือน ค่าผ่อน ค่าเช่า</small></span></label>
-        </fieldset>
-        <div class="recur-form wide" id="pBody" hidden>
-          <label class="wide"><span>ชื่อ</span><input id="pName" type="text" maxlength="50" autocomplete="off" placeholder="เช่น ค่าเน็ต"></label>
-          <label data-mode="auto"><span>ประเภท</span><select id="pType"><option value="expense">รายจ่าย</option><option value="income">รายรับ</option></select></label>
-          <label><span id="pAmountLabel">จำนวนเงิน (บาท)</span><input id="pAmount" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
-          <label><span id="pDayLabel">ทุกวันที่</span><select id="pDay"></select></label>
-          <fieldset class="choice wide" data-mode="bill">
-            <legend>จ่ายแบบไหน</legend>
-            <label><input type="radio" name="pFreq" value="1"> 📅 รายเดือน</label>
-            <label><input type="radio" name="pFreq" value="12"> 📆 รายปี</label>
-          </fieldset>
-          <label data-mode="bill" id="pMonthRow" hidden><span>ครบกำหนดเดือน</span><select id="pMonth"></select></label>
-          <label><span id="pTimesLabel">จำนวนงวด</span><input id="pTimes" type="text" inputmode="numeric" autocomplete="off" placeholder="ไม่มีกำหนด"></label>
-          <label><span>หมวด</span><select id="pCategory"></select></label>
-          <label data-mode="auto"><span>เริ่มวันที่</span><input id="pStart" type="date"><span class="be-date" id="pStartBe" aria-hidden="true"></span></label>
-          <label class="wide" data-mode="auto" id="pAccountRow"><span>กระเป๋า</span><select id="pAccount"></select></label>
-          <label class="check wide" data-mode="bill"><input type="checkbox" id="pVariable"> ยอดไม่คงที่ (เช่น ค่าไฟ) ตอนกดจ่ายค่อยใส่ยอดจริง</label>
-          <div class="hint wide" id="pHint"></div>
-          <div class="recur-actions wide">
-            <button class="primary" type="submit" id="pSave">เพิ่ม</button>
-          </div>
-          <div class="msg err wide" id="pMsg" role="alert"></div>
-        </div>
-      </form>
-      <div class="hint">ใน LINE พิมพ์ <b>บิล</b> หรือ <b>ประจำ</b> ก็เห็นรายการเดียวกัน · เพิ่มจาก LINE: <b>เพิ่มบิล ค่าเน็ต 599 วันที่ 5</b> (เตือนแล้วกดจ่าย) หรือ <b>เพิ่มประจำ +เงินเดือน 30000 วันที่ 25</b> (จดให้เอง)</div>
-    </section>
+    <div class="cols">
+      <div class="col-main">
+        <section class="card">
+          <div id="bills"></div>
+        </section>
+      </div>
+      <div class="col-side">
+        <section class="card" id="planCard">
+          <h2>+ เพิ่มบิลหรือรายการประจำ</h2>
+          <form class="recur-form" id="planForm" novalidate>
+            <fieldset class="choice mode-choice wide" id="pModeSet">
+              <legend>ถึงวันแล้ว ให้ระบบทำอะไร</legend>
+              <label><input type="radio" name="pMode" value="bill"><span><b>🔔 เตือนแล้วรอฉันกดจ่าย</b><small>ยอดไม่แน่นอนหรือจ่ายรายปี เช่น ค่าไฟ ค่าน้ำ ภาษีรถ</small></span></label>
+              <label><input type="radio" name="pMode" value="auto"><span><b>🤖 จดให้เองเลย</b><small>ยอดเท่าเดิมทุกเดือน เช่น เงินเดือน ค่าผ่อน ค่าเช่า</small></span></label>
+            </fieldset>
+            <div class="recur-form wide" id="pBody" hidden>
+              <label class="wide"><span>ชื่อ</span><input id="pName" type="text" maxlength="50" autocomplete="off" placeholder="เช่น ค่าเน็ต"></label>
+              <label data-mode="auto"><span>ประเภท</span><select id="pType"><option value="expense">รายจ่าย</option><option value="income">รายรับ</option></select></label>
+              <label><span id="pAmountLabel">จำนวนเงิน (บาท)</span><input id="pAmount" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+              <label><span id="pDayLabel">ทุกวันที่</span><select id="pDay"></select></label>
+              <fieldset class="choice wide" data-mode="bill">
+                <legend>จ่ายแบบไหน</legend>
+                <label><input type="radio" name="pFreq" value="1"> 📅 รายเดือน</label>
+                <label><input type="radio" name="pFreq" value="12"> 📆 รายปี</label>
+              </fieldset>
+              <label data-mode="bill" id="pMonthRow" hidden><span>ครบกำหนดเดือน</span><select id="pMonth"></select></label>
+              <label><span id="pTimesLabel">จำนวนงวด</span><input id="pTimes" type="text" inputmode="numeric" autocomplete="off" placeholder="ไม่มีกำหนด"></label>
+              <label><span>หมวด</span><select id="pCategory"></select></label>
+              <label data-mode="auto"><span>เริ่มวันที่</span><input id="pStart" type="date"><span class="be-date" id="pStartBe" aria-hidden="true"></span></label>
+              <label class="wide" data-mode="auto" id="pAccountRow"><span>กระเป๋า</span><select id="pAccount"></select></label>
+              <label class="check wide" data-mode="bill"><input type="checkbox" id="pVariable"> ยอดไม่คงที่ (เช่น ค่าไฟ) ตอนกดจ่ายค่อยใส่ยอดจริง</label>
+              <div class="hint wide" id="pHint"></div>
+              <div class="recur-actions wide">
+                <button class="primary" type="submit" id="pSave">เพิ่ม</button>
+              </div>
+              <div class="msg err wide" id="pMsg" role="alert"></div>
+            </div>
+          </form>
+          <div class="hint">ใน LINE พิมพ์ <b>บิล</b> หรือ <b>ประจำ</b> ก็เห็นรายการเดียวกัน · เพิ่มจาก LINE: <b>เพิ่มบิล ค่าเน็ต 599 วันที่ 5</b> (เตือนแล้วกดจ่าย) หรือ <b>เพิ่มประจำ +เงินเดือน 30000 วันที่ 25</b> (จดให้เอง)</div>
+        </section>
+      </div>
+    </div>
   </section>
 
   <!-- ================= บัญชี ================= -->
   <section class="view" id="view-account" hidden>
-    <section class="card">
-      <h2>ชื่อที่แสดง</h2>
-      <form class="form-row" id="nameForm">
-        <input type="text" id="meName" maxlength="50" required aria-label="ชื่อที่แสดง">
-        <button type="submit">บันทึกชื่อ</button>
-      </form>
-      <div class="msg" id="nameMsg"></div>
-    </section>
-    <section class="card">
-      <h2>หน้าตา</h2>
-      <div class="seg" role="radiogroup" aria-label="ธีมสี">
-        <button type="button" role="radio" data-theme-set="system">🖥️ ตามเครื่อง</button>
-        <button type="button" role="radio" data-theme-set="light">☀️ สว่าง</button>
-        <button type="button" role="radio" data-theme-set="dark">🌙 มืด</button>
+    <div class="cols even">
+      <div class="col-main">
+        <section class="card">
+          <h2>ชื่อที่แสดง</h2>
+          <form class="form-row" id="nameForm">
+            <input type="text" id="meName" maxlength="50" required aria-label="ชื่อที่แสดง">
+            <button type="submit">บันทึกชื่อ</button>
+          </form>
+          <div class="msg" id="nameMsg"></div>
+        </section>
+        <section class="card">
+          <h2>หน้าตา</h2>
+          <div class="seg" role="radiogroup" aria-label="ธีมสี">
+            <button type="button" role="radio" data-theme-set="system">🖥️ ตามเครื่อง</button>
+            <button type="button" role="radio" data-theme-set="light">☀️ สว่าง</button>
+            <button type="button" role="radio" data-theme-set="dark">🌙 มืด</button>
+          </div>
+          <div class="hint">จำไว้ในเครื่องนี้ ใช้กับหน้าเข้าสู่ระบบด้วย</div>
+        </section>
+        <section class="card">
+          <h2>การแจ้งเตือนใน LINE</h2>
+          <form id="remindForm" class="settings">
+            <label class="check"><input type="checkbox" id="stEnabled"> เปิดแจ้งเตือนรายวัน</label>
+            <div class="st-detail">
+              <label>เวลา <select id="stHour"></select></label>
+              <label>เตือนบิล <select id="stBillDays"></select></label>
+              <label class="check"><input type="checkbox" id="stMonthly"> สรุปเดือนที่แล้ว (ทุกวันที่ 1)</label>
+              <label class="check"><input type="checkbox" id="stWeekly"> สรุปสัปดาห์ที่แล้ว (ทุกวันจันทร์)</label>
+            </div>
+            <button type="submit">บันทึกการตั้งค่า</button>
+          </form>
+          <div class="hint" id="stHint"></div>
+          <div class="msg" id="stMsg"></div>
+        </section>
+        <section class="card">
+          <h2>การเข้าสู่ระบบ</h2>
+          <div class="muted small" id="sessionInfo"></div>
+          <div class="form-row mt">
+            <button type="button" id="logoutBtn">ออกจากระบบ</button>
+            <button type="button" class="danger-outline" id="logoutAllBtn">ออกจากระบบทุกเครื่อง</button>
+          </div>
+        </section>
       </div>
-      <div class="hint">จำไว้ในเครื่องนี้ ใช้กับหน้าเข้าสู่ระบบด้วย</div>
-    </section>
-    <section class="card">
-      <h2>การแจ้งเตือนใน LINE</h2>
-      <form id="remindForm" class="settings">
-        <label class="check"><input type="checkbox" id="stEnabled"> เปิดแจ้งเตือนรายวัน</label>
-        <div class="st-detail">
-          <label>เวลา <select id="stHour"></select></label>
-          <label>เตือนบิล <select id="stBillDays"></select></label>
-          <label class="check"><input type="checkbox" id="stMonthly"> สรุปเดือนที่แล้ว (ทุกวันที่ 1)</label>
-          <label class="check"><input type="checkbox" id="stWeekly"> สรุปสัปดาห์ที่แล้ว (ทุกวันจันทร์)</label>
-        </div>
-        <button type="submit">บันทึกการตั้งค่า</button>
-      </form>
-      <div class="hint" id="stHint"></div>
-      <div class="msg" id="stMsg"></div>
-    </section>
-    <section class="card">
-      <h2>LINE</h2>
-      <div id="lineStatus"></div>
-    </section>
-    <section class="card" id="installCard">
-      <h2>📱 ติดตั้งเป็นแอปบนมือถือ</h2>
-      <div class="small" id="installStatus"></div>
-      <button type="button" class="primary install-btn" id="installBtn" hidden>ติดตั้งแอป</button>
-      <div class="install-steps" id="installSteps">
-        <div class="step" data-os="ios">
-          <b>iPhone / iPad (Safari)</b>
-          <ol>
-            <li>เปิดเว็บนี้ใน <b>Safari</b></li>
-            <li>กดปุ่ม <b>แชร์</b> (สี่เหลี่ยมมีลูกศรชี้ขึ้น)</li>
-            <li>เลื่อนลงแล้วกด <b>เพิ่มไปยังหน้าจอโฮม</b></li>
-            <li>กด <b>เพิ่ม</b></li>
-          </ol>
-        </div>
-        <div class="step" data-os="android">
-          <b>Android (Chrome)</b>
-          <ol>
-            <li>เปิดเว็บนี้ใน <b>Chrome</b></li>
-            <li>กดเมนู <b>⋮</b> มุมขวาบน</li>
-            <li>กด <b>ติดตั้งแอป</b> หรือ <b>เพิ่มลงในหน้าจอหลัก</b></li>
-          </ol>
-        </div>
+      <div class="col-side">
+        <section class="card">
+          <h2>LINE</h2>
+          <div id="lineStatus"></div>
+        </section>
+        <section class="card" id="installCard">
+          <h2>📱 ติดตั้งเป็นแอปบนมือถือ</h2>
+          <div class="small" id="installStatus"></div>
+          <button type="button" class="primary install-btn" id="installBtn" hidden>ติดตั้งแอป</button>
+          <div class="install-steps" id="installSteps">
+            <div class="step" data-os="ios">
+              <b>iPhone / iPad (Safari)</b>
+              <ol>
+                <li>เปิดเว็บนี้ใน <b>Safari</b></li>
+                <li>กดปุ่ม <b>แชร์</b> (สี่เหลี่ยมมีลูกศรชี้ขึ้น)</li>
+                <li>เลื่อนลงแล้วกด <b>เพิ่มไปยังหน้าจอโฮม</b></li>
+                <li>กด <b>เพิ่ม</b></li>
+              </ol>
+            </div>
+            <div class="step" data-os="android">
+              <b>Android (Chrome)</b>
+              <ol>
+                <li>เปิดเว็บนี้ใน <b>Chrome</b></li>
+                <li>กดเมนู <b>⋮</b> มุมขวาบน</li>
+                <li>กด <b>ติดตั้งแอป</b> หรือ <b>เพิ่มลงในหน้าจอหลัก</b></li>
+              </ol>
+            </div>
+          </div>
+          <div class="hint">แอปจะอยู่บนหน้าจอหลักและเปิดเต็มจอ ข้อมูลยังอยู่ที่ server เหมือนเดิม เปิดแอปครั้งแรกอาจต้องเข้าสู่ระบบอีกครั้ง (ติ๊ก "จำฉันไว้")</div>
+        </section>
+        <section class="card">
+          <h2>เปลี่ยนรหัสผ่าน</h2>
+          <form class="form-row" id="pwForm">
+            <input type="password" id="pwCurrent" placeholder="รหัสผ่านเดิม" autocomplete="current-password" required aria-label="รหัสผ่านเดิม">
+            <input type="password" id="pwNew" placeholder="รหัสผ่านใหม่ (8 ตัวขึ้นไป)" autocomplete="new-password" minlength="8" required aria-label="รหัสผ่านใหม่ (8 ตัวขึ้นไป)">
+            <button type="submit">เปลี่ยนรหัสผ่าน</button>
+          </form>
+          <div class="msg" id="pwMsg"></div>
+        </section>
       </div>
-      <div class="hint">แอปจะอยู่บนหน้าจอหลักและเปิดเต็มจอ ข้อมูลยังอยู่ที่ server เหมือนเดิม เปิดแอปครั้งแรกอาจต้องเข้าสู่ระบบอีกครั้ง (ติ๊ก "จำฉันไว้")</div>
-    </section>
-    <section class="card">
-      <h2>การเข้าสู่ระบบ</h2>
-      <div class="muted small" id="sessionInfo"></div>
-      <div class="form-row mt">
-        <button type="button" id="logoutBtn">ออกจากระบบ</button>
-        <button type="button" class="danger-outline" id="logoutAllBtn">ออกจากระบบทุกเครื่อง</button>
-      </div>
-    </section>
-    <section class="card">
-      <h2>เปลี่ยนรหัสผ่าน</h2>
-      <form class="form-row" id="pwForm">
-        <input type="password" id="pwCurrent" placeholder="รหัสผ่านเดิม" autocomplete="current-password" required aria-label="รหัสผ่านเดิม">
-        <input type="password" id="pwNew" placeholder="รหัสผ่านใหม่ (8 ตัวขึ้นไป)" autocomplete="new-password" minlength="8" required aria-label="รหัสผ่านใหม่ (8 ตัวขึ้นไป)">
-        <button type="submit">เปลี่ยนรหัสผ่าน</button>
-      </form>
-      <div class="msg" id="pwMsg"></div>
-    </section>
+    </div>
   </section>
 
   <!-- ================= ผู้ใช้ (ผู้ดูแล) ================= -->
   <section class="view" id="view-users" hidden>
-    <section class="card">
-      <div class="hint mt0">ผู้ใช้แต่ละคนเห็นเฉพาะข้อมูลของตัวเอง</div>
-      <div id="users"></div>
-    </section>
-    <section class="card">
-      <h2>การสมัครใช้งาน</h2>
-      <label class="check"><input type="checkbox" id="regOpen"> ให้สมัครใช้งานเองได้จากหน้าเว็บ</label>
-      <div class="hint" id="regHint"></div>
-    </section>
-    <section class="card">
-      <h2>+ เพิ่มผู้ใช้</h2>
-      <form class="form-row" id="userForm">
-        <input type="text" id="uName" placeholder="ชื่อที่แสดง เช่น แม่" required aria-label="ชื่อที่แสดง">
-        <input type="text" id="uUsername" placeholder="ชื่อผู้ใช้ (a-z, 0-9)" pattern="[a-zA-Z0-9_.\-]{3,32}" required aria-label="ชื่อผู้ใช้ (a-z, 0-9)" autocapitalize="none" spellcheck="false">
-        <input type="text" id="uPassword" placeholder="รหัสผ่าน" minlength="8" required aria-label="รหัสผ่าน (8 ตัวขึ้นไป)" autocomplete="off">
-        <button type="button" id="genPw">สุ่มรหัส</button>
-        <label class="check small"><input type="checkbox" id="uAdmin"> ผู้ดูแล</label>
-        <button class="primary" type="submit">เพิ่มผู้ใช้</button>
-      </form>
-      <div class="notice" id="userNotice" hidden></div>
-    </section>
+    <div class="cols">
+      <div class="col-main">
+        <section class="card">
+          <div class="hint mt0">ผู้ใช้แต่ละคนเห็นเฉพาะข้อมูลของตัวเอง</div>
+          <div id="users"></div>
+        </section>
+      </div>
+      <div class="col-side">
+        <section class="card">
+          <h2>การสมัครใช้งาน</h2>
+          <label class="check"><input type="checkbox" id="regOpen"> ให้สมัครใช้งานเองได้จากหน้าเว็บ</label>
+          <div class="hint" id="regHint"></div>
+        </section>
+        <section class="card">
+          <h2>+ เพิ่มผู้ใช้</h2>
+          <form class="form-row" id="userForm">
+            <input type="text" id="uName" placeholder="ชื่อที่แสดง เช่น แม่" required aria-label="ชื่อที่แสดง">
+            <input type="text" id="uUsername" placeholder="ชื่อผู้ใช้ (a-z, 0-9)" pattern="[a-zA-Z0-9_.\-]{3,32}" required aria-label="ชื่อผู้ใช้ (a-z, 0-9)" autocapitalize="none" spellcheck="false">
+            <input type="text" id="uPassword" placeholder="รหัสผ่าน" minlength="8" required aria-label="รหัสผ่าน (8 ตัวขึ้นไป)" autocomplete="off">
+            <button type="button" id="genPw">สุ่มรหัส</button>
+            <label class="check small"><input type="checkbox" id="uAdmin"> ผู้ดูแล</label>
+            <button class="primary" type="submit">เพิ่มผู้ใช้</button>
+          </form>
+          <div class="notice" id="userNotice" hidden></div>
+        </section>
+      </div>
+    </div>
   </section>
 </div>
 

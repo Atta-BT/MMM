@@ -241,7 +241,7 @@ function route() {
   if (!VIEWS[v] || (VIEWS[v].admin && !me?.is_admin)) v = 'home';
   current = v;
   for (const id of Object.keys(VIEWS)) $('#view-' + id).hidden = id !== v;
-  $('#title').textContent = VIEWS[v].title;
+  $('#title').textContent = v === 'home' && me ? homeTitle() : VIEWS[v].title;
   document.body.dataset.view = v;
   $('#back').hidden = TABS.includes(v);
   $('#tabbar').hidden = NO_TABBAR.includes(v);
@@ -269,6 +269,13 @@ async function refresh() {
     const sk = VIEWS[current].skel && $(VIEWS[current].skel);
     if (sk?.querySelector('.skel')) sk.innerHTML = '';
   }
+}
+
+/** หัวหน้าแรก: ทักตามช่วงเวลา (เวลาไทย) */
+function homeTitle() {
+  const h = Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: TZ }));
+  const hi = h < 5 ? 'สวัสดี' : h < 12 ? 'อรุณสวัสดิ์' : h < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น';
+  return `${hi} ${String(me.name || '').trim()} 👋`;
 }
 
 function toggleCurrent(a, on) {
@@ -2426,8 +2433,11 @@ function renderAccount() {
   $('#who').textContent = (Array.from(name).find((c) => !/[เแโใไ\s]/.test(c)) || '?').toUpperCase();
   $('#who').title = name;
   $('#who').setAttribute('aria-label', `บัญชีของฉัน (${name})`);
-  $('#greet').textContent = `สวัสดี ${name} 👋`;
-  if (current === 'home') $('#who').hidden = $('#greet').hidden = false;
+  $('#greet').textContent = thDate(todayStr(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  if (current === 'home') {
+    $('#who').hidden = $('#greet').hidden = false;
+    $('#title').textContent = homeTitle();
+  }
   $('#meName').value = me.name;
   renderSettings();
   renderSessions();

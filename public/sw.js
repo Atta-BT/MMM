@@ -2,8 +2,9 @@
 // - /api/*, /webhook, /health และคำขอที่ไม่ใช่ GET: ไม่ยุ่ง (ไปที่ server ตรงๆ ทุกครั้ง)
 // - หน้าเว็บและไฟล์ประกอบ: ขอจาก server ก่อนเสมอ (ได้ของใหม่ทันทีหลังอัปเดตระบบ)
 //   สำเร็จ → เก็บสำเนาล่าสุดไว้, เน็ตหลุด → ใช้สำเนาที่เก็บไว้
-const CACHE = 'money-shell-v2';
-const SHELL = ['/app.js', '/styles.css', '/theme.js', '/login.js', '/login.css', '/register.js', '/manifest.webmanifest', '/icon-192.png'];
+const CACHE = 'money-shell-v3';
+const SHELL = ['/app.js', '/styles.css', '/theme.js', '/login.js', '/login.css', '/register.js', '/manifest.webmanifest', '/icon-192.png',
+  '/fonts/anuphan.woff2', '/fonts/anuphan-latin.woff2'];
 const PAGES = ['/', '/login', '/register'];
 
 self.addEventListener('install', (event) => {
@@ -23,7 +24,7 @@ function cacheable(url, request) {
   if (request.method !== 'GET' || url.origin !== self.location.origin) return false;
   if (url.pathname.startsWith('/api/') || url.pathname === '/webhook' || url.pathname === '/health') return false;
   return request.mode === 'navigate' || PAGES.includes(url.pathname) || SHELL.includes(url.pathname) ||
-    /^\/[\w.-]+\.(js|css|png|svg|webmanifest)$/.test(url.pathname);
+    /^\/(?:fonts\/)?[\w.-]+\.(js|css|png|svg|webmanifest|woff2)$/.test(url.pathname);
 }
 
 self.addEventListener('fetch', (event) => {

@@ -52,6 +52,18 @@ describe('ส่งไฟล์ประกอบหน้าเว็บ', () =
     assert.equal(stale.status, 200);
   });
 
+  test('ฟอนต์ใน /fonts/: ไม่ต้องล็อกอิน, font/woff2, เก็บ cache ได้นาน, ไฟล์ OFL.txt ไม่ส่ง', async () => {
+    for (const f of ['anuphan.woff2', 'anuphan-latin.woff2']) {
+      const r = await raw('/fonts/' + f);
+      assert.equal(r.status, 200, f);
+      assert.equal(r.headers['content-type'], 'font/woff2');
+      assert.match(r.headers['cache-control'], /max-age=31536000/);
+      assert.equal(Number(r.headers['content-length']), fs.statSync(path.join(ROOT, 'public', 'fonts', f)).size);
+    }
+    assert.notEqual((await raw('/fonts/OFL.txt')).status, 200); // ไม่ใช่ไฟล์ static → ต้องล็อกอิน (401)
+    assert.equal((await raw('/fonts/nothing.woff2')).status, 404);
+  });
+
   test('HEAD ได้ header แต่ไม่มีเนื้อหา', async () => {
     const r = await raw('/styles.css', { method: 'HEAD' });
     assert.equal(r.status, 200);
