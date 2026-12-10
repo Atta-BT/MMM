@@ -7,7 +7,7 @@ import { ROOT } from './helpers.js';
 import { monthLabel, shortDate, thaiDate, now, fmt } from '../src/time.js';
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const PAGES = ['public/index.html', 'public/login.html'];
+const PAGES = ['public/index.html', 'public/login.html', 'public/register.html'];
 
 describe('ปี พ.ศ. ทุกที่', () => {
   test('ชื่อเดือนและวันที่เป็นปี พ.ศ.', () => {

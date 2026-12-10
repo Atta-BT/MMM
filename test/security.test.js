@@ -70,7 +70,7 @@ describe('security headers', () => {
 });
 
 describe('หน้าเว็บใช้ได้กับ CSP', () => {
-  const pages = ['index.html', 'login.html'].map((f) => [f, fs.readFileSync(path.join(ROOT, 'public', f), 'utf8')]);
+  const pages = ['index.html', 'login.html', 'register.html'].map((f) => [f, fs.readFileSync(path.join(ROOT, 'public', f), 'utf8')]);
 
   test('ไม่มี inline script หรือ event handler ใน HTML', () => {
     for (const [f, html] of pages) {
@@ -88,7 +88,7 @@ describe('หน้าเว็บใช้ได้กับ CSP', () => {
     for (const [f, html] of pages) {
       assert.doesNotMatch(html, /\b(?:src|href)="(?:https?:)?\/\//i, f);
     }
-    for (const f of ['app.js', 'login.js', 'theme.js', 'sw.js', 'styles.css', 'login.css']) {
+    for (const f of ['app.js', 'login.js', 'register.js', 'theme.js', 'sw.js', 'styles.css', 'login.css']) {
       const code = fs.readFileSync(path.join(ROOT, 'public', f), 'utf8');
       assert.doesNotMatch(code, /fetch\(\s*['"`]https?:|url\(\s*['"]?https?:|@import/i, f);
       assert.doesNotMatch(code, /\beval\(|new Function\(/, f);

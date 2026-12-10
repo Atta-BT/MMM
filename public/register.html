@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f6fde" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12161b" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="เงินของฉัน">
+<title>สมัครใช้งาน · เงินของฉัน</title>
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/login.css">
+</head>
+<body>
+<main class="card">
+  <h1>💰 เงินของฉัน</h1>
+  <p class="sub" id="sub">สมัครใช้งาน จดผ่านหน้าเว็บ หรือเชื่อม LINE เพิ่มก็ได้</p>
+
+  <p class="closed" id="closed" hidden>ตอนนี้ปิดรับสมัครครับ<br>ติดต่อผู้ดูแลระบบเพื่อขอบัญชี</p>
+
+  <form id="regForm" novalidate hidden>
+    <label for="name">ชื่อที่แสดง</label>
+    <input type="text" id="name" autocomplete="nickname" maxlength="50" placeholder="เช่น ต้น (ไม่ใส่ก็ได้)">
+    <label for="username">ชื่อผู้ใช้ สำหรับเข้าสู่ระบบ</label>
+    <input type="text" id="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="32" placeholder="a-z, 0-9 อย่างน้อย 3 ตัว" required>
+    <label for="password">รหัสผ่าน (8 ตัวขึ้นไป)</label>
+    <div class="pw">
+      <input type="password" id="password" autocomplete="new-password" maxlength="200" required>
+      <button type="button" id="togglePw" aria-label="แสดงรหัสผ่าน">แสดง</button>
+    </div>
+    <label for="password2">พิมพ์รหัสผ่านอีกครั้ง</label>
+    <input type="password" id="password2" autocomplete="new-password" maxlength="200" required>
+    <!-- ช่องดักบอท: คนมองไม่เห็น -->
+    <div class="trap" aria-hidden="true">
+      <label for="website">เว็บไซต์</label>
+      <input type="text" id="website" tabindex="-1" autocomplete="off">
+    </div>
+    <button class="primary" type="submit" id="submit">สมัครใช้งาน</button>
+    <p class="msg" id="msg" role="alert"></p>
+  </form>
+
+  <section id="done" hidden>
+    <h2 class="done-title">✅ สมัครเรียบร้อย</h2>
+    <p class="center">ยินดีต้อนรับ <b id="doneName"></b><br>ใช้หน้าเว็บได้ทันที</p>
+    <div class="line-box" id="lineBox">
+      <h3>💬 จดผ่าน LINE ด้วยไหม? <span class="muted">(ไม่บังคับ)</span></h3>
+      <div id="lineButtons" hidden>
+        <a class="btn line" id="addFriend" target="_blank" rel="noopener">1️⃣ เพิ่มเพื่อนบอท</a>
+        <a class="btn line" id="sendCode" target="_blank" rel="noopener">2️⃣ ส่งรหัสเชื่อมใน LINE</a>
+      </div>
+      <p class="small" id="codeHint">เปิดแชตบอทใน LINE แล้วพิมพ์ <code id="codeText"></code></p>
+      <p class="small muted">ทำทีหลังก็ได้ ที่หน้าเว็บ เมนู "บัญชี"</p>
+    </div>
+    <p class="line-ok" id="lineOk" hidden>✅ เชื่อม LINE แล้ว พิมพ์จดในแชตได้เลย เช่น "ข้าว 60"</p>
+    <a class="btn primary" href="/">เข้าใช้งานหน้าเว็บ</a>
+  </section>
+
+  <p class="hint" id="toLogin">มีบัญชีแล้ว? <a href="/login">เข้าสู่ระบบ</a></p>
+</main>
+<script src="/register.js"></script>
+</body>
+</html>

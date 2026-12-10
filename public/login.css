@@ -44,3 +44,23 @@ button.primary:disabled { opacity: .6; cursor: default; }
   .remember { min-height: 44px; margin: 0 0 12px; }
   button.primary { min-height: 48px; }
 }
+/* หน้าสมัครใช้งาน */
+input[type=text]::placeholder, input[type=password]::placeholder { color: var(--muted); opacity: .7; }
+.hint a, .center a { color: var(--accent); font-weight: 600; }
+[hidden] { display: none !important; }
+.closed { text-align: center; color: var(--text); background: var(--bg); border-radius: 10px; padding: 14px; margin: 0; }
+.trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.center { text-align: center; }
+.done-title { font-size: 18px; text-align: center; margin: 4px 0 6px; }
+.line-box { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 16px 0; }
+.line-box h3 { font-size: 15px; margin: 0 0 10px; }
+.line-box .small { font-size: 13px; margin: 8px 0 0; }
+.muted { color: var(--muted); font-weight: normal; }
+.line-box code { background: var(--bg); padding: 1px 6px; border-radius: 6px; }
+#lineButtons { display: grid; gap: 8px; }
+a.btn { display: block; text-align: center; text-decoration: none; font-weight: 600; border-radius: 10px; padding: 11px 12px; }
+a.btn.primary { color: #fff; background: var(--accent); }
+a.btn.line { color: #fff; background: #06c755; }
+.line-ok { text-align: center; background: var(--bg); border-radius: 10px; padding: 12px; margin: 16px 0; }
+@media (pointer: coarse) { a.btn { min-height: 48px; display: flex; align-items: center; justify-content: center; } }
+.signup { font-size: 14px; color: var(--text); }

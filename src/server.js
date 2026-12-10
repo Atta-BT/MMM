@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import * as repo from './db.js';
 import { parseEntry } from './parser.js';
 import { ALL_CATEGORIES, BILL_CATEGORY, DEFAULT_ICON, publicCategories, icon as categoryIcon, EXPENSE_CATEGORIES } from './categories.js';
-import { verifySignature, handleWebhook, startReminders } from './bot.js';
+import { verifySignature, handleWebhook, startReminders, lineBotId, lineLinks } from './bot.js';
 import { now, addMonths, daysInMonth, addDays } from './time.js';
 import { budgetAlerts } from './budget.js';
 import { goalView, cleanGoalName, checkDeadline, MAX_GOALS } from './goals.js';
@@ -30,6 +30,8 @@ const meView = (u) => ({
   ...repo.publicUser(u),
   remind_default_hour: REMIND_HOUR < 24 ? REMIND_HOUR : null, // null = ระบบปิดแจ้งเตือนทั้งหมด
   sessions: repo.countSessions(u.id), // จำนวนเครื่องที่ล็อกอินอยู่
+  line: u.line_user_id ? null : lineLinks(u.link_code), // ปุ่มเพิ่มเพื่อน/เชื่อม LINE (null = ไม่รู้ไอดีบอท)
+  ...(u.is_admin ? { register_open: repo.registrationOpen() } : {}),
 });
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
@@ -233,6 +235,44 @@ async function handleLogin(req, res) {
   const token = repo.createSession(user.id, { persistent, userAgent: req.headers['user-agent'] });
   log.info(`[login] ${user.username} เข้าสู่ระบบ${persistent ? ' (จำไว้ 30 วัน)' : ''}`);
   return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(req, token, persistent) });
+}
+
+/** ตรวจข้อมูลผู้ใช้ใหม่ (ผู้ดูแลเพิ่มให้ หรือสมัครเอง) คืน { username, name, password } หรือ { error } */
+function checkNewUser(b) {
+  const username = String(b?.username ?? '').trim();
+  const name = String(b?.name ?? '').trim() ? repo.cleanDisplayName(b.name) : username;
+  if (!repo.USERNAME_RE.test(username)) return { error: 'ชื่อผู้ใช้ต้องเป็น a-z, 0-9, _ . - ยาว 3–32 ตัว' };
+  if (!name) return { error: `ชื่อยาวเกิน ${repo.NAME_MAX} ตัวอักษร` };
+  if (!validPassword(b.password)) return { error: 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว' };
+  if (repo.getUserByUsernameCI(username)) return { error: 'ชื่อผู้ใช้นี้มีแล้ว ลองชื่ออื่นครับ' };
+  return { username, name, password: b.password };
+}
+
+// สมัครใช้งานเอง: จำกัดจำนวนต่อ IP และทั้งระบบต่อชั่วโมง กันบอทสมัครรัวๆ
+const SIGNUP_PER_IP_HOUR = 5;
+const SIGNUP_ALL_HOUR = 30;
+
+/** POST /api/register { username, name, password } สมัครแล้วเข้าสู่ระบบให้เลย (เชื่อม LINE ทีหลังได้ ไม่บังคับ) */
+async function handleSignup(req, res) {
+  if (!repo.registrationOpen()) return send(res, 403, { error: 'ตอนนี้ปิดรับสมัครครับ ติดต่อผู้ดูแลระบบ' });
+  const ip = clientIp(req);
+  const b = (await readJson(req)) || {};
+  // ช่องดักบอท: คนมองไม่เห็นช่องนี้ ถ้ามีค่ามาแปลว่าเป็นโปรแกรมกรอกเอง
+  if (b.website) return send(res, 400, { error: 'สมัครไม่สำเร็จ ลองใหม่อีกครั้งครับ' });
+  if (repo.attemptsSince(`signup:${ip}`, 60) >= SIGNUP_PER_IP_HOUR || repo.attemptsSince('signup:all', 60) >= SIGNUP_ALL_HOUR) {
+    return send(res, 429, { error: 'มีการสมัครหลายครั้งเกินไป รอสักชั่วโมงแล้วลองใหม่ครับ' });
+  }
+  // ชื่อผู้ใช้ที่สมัครเองเป็นตัวเล็กเสมอ (ล็อกอินบนมือถือไม่ต้องห่วงตัวพิมพ์ใหญ่)
+  const r = checkNewUser({ ...b, username: String(b.username ?? '').trim().toLowerCase() });
+  if (r.error) return send(res, 400, { error: r.error });
+
+  const u = repo.createUser({ name: r.name, username: r.username, password: r.password });
+  repo.recordLoginFail([`signup:${ip}`, 'signup:all']); // ใช้ตารางเดียวกับตัวนับล็อกอินผิด (เก็บ 1 วัน)
+  const token = repo.createSession(u.id, { persistent: true, userAgent: req.headers['user-agent'] });
+  log.info(`[signup] ${u.username} สมัครใช้งานจากหน้าเว็บ (${ip})`);
+  return send(res, 201, {
+    ok: true, name: u.name, username: u.username, link_code: u.link_code, line: lineLinks(u.link_code),
+  }, { 'Set-Cookie': sessionCookie(req, token, true) });
 }
 
 function sendPage(res, file) {
@@ -751,6 +791,15 @@ async function route(req, res) {
     return handleLogin(req, res);
   }
 
+  // สมัครใช้งานเอง (ไม่ต้องล็อกอิน) ล็อกอินอยู่แล้วไปหน้าหลัก
+  if (method === 'GET' && p === '/register') return auth ? redirect(res, '/') : sendPage(res, 'register.html');
+  if (p === '/api/register' && method === 'GET') return send(res, 200, { open: repo.registrationOpen() });
+  if (p === '/api/register' && method === 'POST') {
+    const err = csrfError(req);
+    if (err) return send(res, 403, { error: err });
+    return handleSignup(req, res);
+  }
+
   if (!auth) {
     const headers = token ? { 'Set-Cookie': clearCookie(req) } : {}; // cookie เก่าที่หมดอายุแล้ว ลบทิ้ง
     if (isPage) return redirect(res, '/login');
@@ -817,17 +866,20 @@ async function route(req, res) {
     if (p === '/api/users' && method === 'GET') return send(res, 200, repo.listUsers().map(repo.publicUser));
 
     if (p === '/api/users' && method === 'POST') {
-      const b = await readJson(req);
-      const username = String(b.username || '').trim();
-      const name = String(b.name ?? '').trim() ? repo.cleanDisplayName(b.name) : username;
-      if (!repo.USERNAME_RE.test(username)) {
-        return send(res, 400, { error: 'ชื่อผู้ใช้ต้องเป็น a-z, 0-9, _ . - ยาว 3–32 ตัว' });
-      }
-      if (!name) return send(res, 400, { error: `ชื่อยาวเกิน ${repo.NAME_MAX} ตัวอักษร` });
-      if (!validPassword(b.password)) return send(res, 400, { error: 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว' });
-      if (repo.getUserByUsername(username)) return send(res, 400, { error: 'ชื่อผู้ใช้นี้มีแล้ว' });
-      const u = repo.createUser({ name, username, password: b.password, is_admin: !!b.is_admin });
+      const b = (await readJson(req)) || {};
+      const r = checkNewUser(b);
+      if (r.error) return send(res, 400, { error: r.error });
+      const u = repo.createUser({ name: r.name, username: r.username, password: r.password, is_admin: !!b.is_admin });
       return send(res, 201, repo.publicUser(u));
+    }
+
+    // เปิด/ปิดให้สมัครใช้งานเองจากหน้าเว็บ
+    if (p === '/api/users/register' && method === 'PUT') {
+      const b = (await readJson(req)) || {};
+      if (typeof b.open !== 'boolean') return send(res, 400, { error: 'ต้องส่ง open เป็น true/false' });
+      repo.setRegistrationOpen(b.open);
+      log.info(`[users] ${user.username} ${b.open ? 'เปิด' : 'ปิด'}รับสมัครใช้งาน`);
+      return send(res, 200, { open: repo.registrationOpen() });
     }
 
     const m = p.match(/^\/api\/users\/(\d+)(?:\/(password|link-code|line))?$/);
@@ -1321,6 +1373,7 @@ server.listen(PORT, HOST, () => {
   log.info(`💰 money-bot พร้อมแล้วที่พอร์ต ${PORT} (ผู้ใช้ ${repo.listUsers().length} คน)`);
   startRecurring();
   startReminders();
+  lineBotId(); // ถามไอดีบอทจาก LINE ไว้ก่อน (ใช้ทำปุ่มเชื่อม LINE ในหน้าเว็บ)
 });
 
 // error ที่ไม่มีใครจับ: เขียนลง log ก่อนปิด (run-app.bat จะเปิดใหม่ให้เอง)

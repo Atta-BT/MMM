@@ -89,7 +89,7 @@ describe('ไอคอน iPhone และ favicon', () => {
   });
 
   test('ทุกหน้าใส่ manifest, ไอคอน และ apple-touch-icon', () => {
-    for (const page of ['index.html', 'login.html']) {
+    for (const page of ['index.html', 'login.html', 'register.html']) {
       const html = fs.readFileSync(path.join(ROOT, 'public', page), 'utf8');
       assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest">/, page);
       assert.match(html, /<link rel="icon" type="image\/png" sizes="192x192" href="\/icon-192\.png">/, page);
@@ -123,7 +123,7 @@ describe('service worker', () => {
   });
 
   test('หน้าเว็บทั้งสองหน้าลงทะเบียน sw', () => {
-    for (const file of ['app.js', 'login.js']) {
+    for (const file of ['app.js', 'login.js', 'register.js']) {
       const js = fs.readFileSync(path.join(ROOT, 'public', file), 'utf8');
       assert.match(js, /serviceWorker\.register\('\/sw\.js'\)/, file);
     }

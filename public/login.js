@@ -41,6 +41,12 @@ $('#loginForm').onsubmit = async (ev) => {
   }
 };
 
+// เปิดรับสมัครอยู่ → แสดงลิงก์สมัครใช้งาน
+fetch('/api/register')
+  .then((r) => r.json())
+  .then((d) => { $('#signup').hidden = !d.open; })
+  .catch(() => {});
+
 // ติดตั้งเป็นแอปได้ + เปิดหน้าเว็บตอนไม่มีเน็ตได้ (sw.js เก็บเฉพาะไฟล์หน้าเว็บ ไม่เก็บข้อมูล)
 if ('serviceWorker' in navigator) {
   addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));

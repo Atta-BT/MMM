@@ -101,6 +101,13 @@ export const getUserByLine = (lineId) => db.prepare('SELECT * FROM users WHERE l
 export const getUserByLinkCode = (code) =>
   db.prepare('SELECT * FROM users WHERE link_code = ?').get(String(code).toUpperCase());
 export const countAdmins = () => db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_admin = 1').get().c;
+/** ชื่อผู้ใช้ซ้ำแบบไม่สนตัวพิมพ์เล็ก/ใหญ่ (กันมี Mom กับ mom พร้อมกัน) */
+export const getUserByUsernameCI = (u) =>
+  db.prepare('SELECT * FROM users WHERE lower(username) = lower(?)').get(String(u));
+
+// เปิดให้สมัครใช้งานเองจากหน้าเว็บ: ค่าเริ่มต้นเปิด ผู้ดูแลปิดได้ในหน้าจัดการผู้ใช้
+export const registrationOpen = () => getSetting('register_open') !== '0';
+export const setRegistrationOpen = (open) => setSetting('register_open', open ? '1' : '0');
 
 export function createUser({ name, username, password, is_admin = false, id }) {
   const info = db
@@ -309,6 +316,12 @@ export function recordLoginFail(keys) {
 
 export function clearLoginFails(key) {
   db.prepare('DELETE FROM login_attempts WHERE key = ?').run(key);
+}
+
+/** จำนวนครั้งที่บันทึกไว้ของ key ในช่วง minutes นาทีล่าสุด (ใช้จำกัดการสมัครใช้งาน) */
+export function attemptsSince(key, minutes) {
+  return db.prepare('SELECT COUNT(*) AS c FROM login_attempts WHERE key = ? AND at > ?')
+    .get(key, now(-minutes / 1440).stamp).c;
 }
 
 pruneSessions();

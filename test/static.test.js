@@ -60,7 +60,7 @@ describe('ส่งไฟล์ประกอบหน้าเว็บ', () =
   });
 
   test('หน้าเว็บเรียกไฟล์ที่แยกออกมา ไม่มี script/style ฝังในหน้า', () => {
-    for (const [page, css, js] of [['index.html', 'styles.css', 'app.js'], ['login.html', 'login.css', 'login.js']]) {
+    for (const [page, css, js] of [['index.html', 'styles.css', 'app.js'], ['login.html', 'login.css', 'login.js'], ['register.html', 'login.css', 'register.js']]) {
       const html = fs.readFileSync(path.join(ROOT, 'public', page), 'utf8');
       assert.match(html, new RegExp(`<link rel="stylesheet" href="/${css}">`));
       assert.match(html, new RegExp(`<script src="/${js}"></script>`));
@@ -100,6 +100,7 @@ describe('ไม่ส่งไฟล์ที่ไม่ควรส่ง', (
     '/missing.js',
     '/index.html',
     '/login.html',
+    '/register.html',
     '/app.JS.bak',
   ];
   for (const p of blocked) {

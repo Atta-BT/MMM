@@ -2,9 +2,9 @@
 // - /api/*, /webhook, /health และคำขอที่ไม่ใช่ GET: ไม่ยุ่ง (ไปที่ server ตรงๆ ทุกครั้ง)
 // - หน้าเว็บและไฟล์ประกอบ: ขอจาก server ก่อนเสมอ (ได้ของใหม่ทันทีหลังอัปเดตระบบ)
 //   สำเร็จ → เก็บสำเนาล่าสุดไว้, เน็ตหลุด → ใช้สำเนาที่เก็บไว้
-const CACHE = 'money-shell-v1';
-const SHELL = ['/app.js', '/styles.css', '/theme.js', '/login.js', '/login.css', '/manifest.webmanifest', '/icon-192.png'];
-const PAGES = ['/', '/login'];
+const CACHE = 'money-shell-v2';
+const SHELL = ['/app.js', '/styles.css', '/theme.js', '/login.js', '/login.css', '/register.js', '/manifest.webmanifest', '/icon-192.png'];
+const PAGES = ['/', '/login', '/register'];
 
 self.addEventListener('install', (event) => {
   // หน้า / ไม่เก็บตอนติดตั้ง (ถ้ายังไม่ล็อกอินจะได้ redirect) เก็บตอนเปิดใช้จริงแทน

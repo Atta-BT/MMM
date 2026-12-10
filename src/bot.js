@@ -129,20 +129,69 @@ function linkFailed(lineId) {
   else f.count++;
 }
 
-const NOT_REGISTERED = `สวัสดีครับ 👋 บัญชี LINE นี้ยังไม่ได้เชื่อมกับระบบ
+/** ข้อความถึงคนที่ LINE ยังไม่ได้เชื่อมกับบัญชี: เปิดรับสมัครอยู่ → ส่งลิงก์สมัคร */
+export function notRegistered() {
+  const site = PUBLIC_URL.replace(/\/+$/, '');
+  if (site && repo.registrationOpen()) {
+    return `สวัสดีครับ 👋 LINE นี้ยังไม่ได้เชื่อมกับบัญชีในระบบ
 
-ขอ "รหัสเชื่อม" 6 ตัวจากผู้ดูแล แล้วพิมพ์:
+🆕 ยังไม่มีบัญชี: สมัครได้เองที่
+${site}/register
+สมัครเสร็จกดปุ่ม "เชื่อม LINE" ในหน้าเว็บได้เลย
+
+👤 มีบัญชีแล้ว: ดูรหัสเชื่อมในหน้าเว็บ เมนู "บัญชี" แล้วพิมพ์
 เชื่อม ABC123`;
+  }
+  return `สวัสดีครับ 👋 LINE นี้ยังไม่ได้เชื่อมกับบัญชีในระบบ
+
+ดูรหัสเชื่อม 6 ตัวในหน้าเว็บ เมนู "บัญชี" (หรือขอจากผู้ดูแล) แล้วพิมพ์:
+เชื่อม ABC123`;
+}
+
+// ---------------- ข้อมูลบอท: ไอดี @ ไว้ทำปุ่มเพิ่มเพื่อน/ส่งรหัสเชื่อมในหน้าเว็บ ----------------
+let botBasicId = null;
+let botInfoTried = 0;
+
+/** ไอดีบอท เช่น "@123abcd" (null = ยังไม่รู้) ถามจาก LINE ครั้งแรกแล้วจำไว้ ไม่นับโควตา */
+export function lineBotId() {
+  if (!botBasicId && TOKEN && Date.now() - botInfoTried > 10 * 60 * 1000) {
+    botInfoTried = Date.now();
+    fetch('https://api.line.me/v2/bot/info', {
+      headers: { Authorization: `Bearer ${TOKEN}` },
+      signal: AbortSignal.timeout(10_000),
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((j) => { if (/^@?[\w.-]{1,40}$/.test(String(j?.basicId))) botBasicId = j.basicId; })
+      .catch((err) => log.warn('[line] ดึงข้อมูลบอทไม่สำเร็จ:', err.message));
+  }
+  return botBasicId;
+}
+
+/**
+ * ลิงก์ที่หน้าเว็บใช้เชื่อม LINE แบบกดปุ่มเดียว (null ถ้ายังไม่รู้ไอดีบอท)
+ * add_url = เพิ่มเพื่อนบอท, link_url = เปิดแชตบอทพร้อมพิมพ์ "เชื่อม CODE" ไว้ให้ ผู้ใช้กดส่งเอง
+ * (ผู้ใช้ส่งรหัสจาก LINE ของตัวเอง จึงปลอดภัยเท่าการพิมพ์เอง)
+ */
+export function lineLinks(code) {
+  const id = lineBotId();
+  if (!id) return null;
+  const oa = encodeURIComponent(id).replace(/^%40/, '@'); // แบบในเอกสาร LINE: line.me/R/ti/p/@xxxx
+  return {
+    bot_id: id,
+    add_url: `https://line.me/R/ti/p/${oa}`,
+    link_url: code ? `https://line.me/R/oaMessage/${oa}/?${encodeURIComponent(`เชื่อม ${code}`)}` : null,
+  };
+}
 
 /** ผู้ใช้ที่ยังไม่ได้เชื่อม LINE พิมพ์ "เชื่อม XXXXXX" */
 function tryLink(lineId, text) {
   const m = text.trim().match(/^(?:เชื่อม|link)\s*([A-Za-z0-9]{6})$/i);
-  if (!m) return NOT_REGISTERED;
+  if (!m) return notRegistered();
   if (linkBlocked(lineId)) return 'ลองผิดหลายครั้งเกินไป รอ 1 ชั่วโมงแล้วลองใหม่ครับ';
   const user = repo.getUserByLinkCode(m[1]);
   if (!user || user.line_user_id) {
     linkFailed(lineId);
-    return 'รหัสเชื่อมไม่ถูกต้องครับ ตรวจสอบกับผู้ดูแลอีกครั้ง';
+    return 'รหัสเชื่อมไม่ถูกต้องครับ ดูรหัสล่าสุดในหน้าเว็บ เมนู "บัญชี" แล้วลองใหม่';
   }
   repo.linkLine(user.id, lineId);
   log.info(`[line] เชื่อม LINE กับผู้ใช้ "${user.username}" แล้ว`);
@@ -182,26 +231,26 @@ async function handleEvent(ev) {
   };
 
   if (ev.type === 'follow') {
-    return reply(ev.replyToken, user ? withMenu(`ยินดีต้อนรับกลับครับ ${user.name} 👋\n\n${WELCOME}`) : NOT_REGISTERED);
+    return reply(ev.replyToken, user ? withMenu(`ยินดีต้อนรับกลับครับ ${user.name} 👋\n\n${WELCOME}`) : notRegistered());
   }
 
   // กดปุ่มใต้ข้อความ (ลบ / เปลี่ยนหมวด / แก้ไข)
   if (ev.type === 'postback') {
-    if (!user) return reply(ev.replyToken, NOT_REGISTERED);
+    if (!user) return reply(ev.replyToken, notRegistered());
     return reply(ev.replyToken, withMenu(handlePostback(user, String(ev.postback?.data || ''))));
   }
 
   if (ev.type !== 'message') return;
 
   if (ev.message.type === 'image') {
-    if (!user) return reply(ev.replyToken, NOT_REGISTERED);
+    if (!user) return reply(ev.replyToken, notRegistered());
     return reply(ev.replyToken, withMenu(await handleSlipImage(user, ev.message.id)));
   }
 
   if (ev.message.type !== 'text') {
     return reply(
       ev.replyToken,
-      user ? withMenu('ตอนนี้รับข้อความกับรูปสลิปโอนเงินนะครับ ลองพิมพ์ เช่น "ข้าว 60"') : NOT_REGISTERED
+      user ? withMenu('ตอนนี้รับข้อความกับรูปสลิปโอนเงินนะครับ ลองพิมพ์ เช่น "ข้าว 60"') : notRegistered()
     );
   }
 

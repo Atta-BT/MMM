@@ -40,6 +40,7 @@
 | `public/index.html` + `app.js` + `styles.css` | หน้าเว็บหลัก (โครง HTML / vanilla JS / CSS) ไม่ฝัง `<script>` `<style>` ในหน้า (เตรียมทำ CSP) แจ้งผลใช้ `toast()` ถาม/ยืนยันใช้ `ask()` `confirmBox()` ห้ามใช้ alert/confirm/prompt วันที่ใช้ `thDate()`/`dayName()` ตั้งค่าช่องวันที่ด้วย `setDate()` ช่องกรอกใหม่ต้องมีป้ายชื่อ (aria-label หรือ `<label>`) |
 | `public/theme.js` | ตั้งธีมสว่าง/มืดจาก localStorage ก่อนโหลด CSS (ทุกหน้าต้องใส่ก่อน `<link rel="stylesheet">`) |
 | `public/login.html` + `login.js` + `login.css` | หน้าเข้าสู่ระบบ (session cookie `sid`, ตาราง `sessions` เก็บแค่ hash, `login_attempts` กันเดารหัส) |
+| `public/register.html` + `register.js` (ใช้ `login.css`) | สมัครใช้งานเอง `POST /api/register` (เปิด/ปิดที่ `settings.register_open`) แล้วเลือกเชื่อม LINE ด้วยรหัสเชื่อม (`lineLinks()` ใน bot.js ทำปุ่มจากไอดีบอท) ห้ามเชื่อม LINE ด้วยลิงก์/token ที่ส่งจาก LINE มาเว็บ (คนอื่นส่งลิงก์ให้แล้วผูกบัญชีได้) |
 | ไฟล์ static ใน `public/` | `server.js` ส่งให้โดยไม่ต้องล็อกอิน เฉพาะนามสกุล .js .css .svg .png .ico .webmanifest (ไม่ส่ง .html ทางนี้) ใช้ ETag + `no-cache` แก้ไฟล์แล้วเบราว์เซอร์ได้ของใหม่ทันที |
 | `public/sw.js` + `manifest.webmanifest` | ติดตั้งเป็นแอป: sw เก็บเฉพาะไฟล์หน้าเว็บ (ขอจาก server ก่อนเสมอ ใช้ที่เก็บเมื่อเน็ตหลุด) **ห้ามเก็บ `/api/*`** แก้วิธีเก็บแล้วเปลี่ยนชื่อ `CACHE` |
 | `src/richmenu.js` | ช่องของเมนู LINE (Rich menu) และข้อความที่แต่ละปุ่มส่ง เปลี่ยนแล้วต้องรัน `npm run richmenu` ใหม่ (และแก้รูป `assets/richmenu.png` ถ้าป้ายเปลี่ยน) |

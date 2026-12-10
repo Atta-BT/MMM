@@ -459,3 +459,7 @@ button.danger-fill { background: var(--expense); border-color: var(--expense); c
   .stat .value { font-size: 17px; }
   .grid2 { grid-template-columns: 1fr; gap: 0; }
 }
+/* ปุ่มเชื่อม LINE ในหน้าบัญชี */
+.line-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.btn-line { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 14px; border-radius: 10px; background: #06c755; color: #fff; font-weight: 600; text-decoration: none; }
+@media (pointer: coarse) { .btn-line { min-height: 44px; flex: 1 1 180px; } }

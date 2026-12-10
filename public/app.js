@@ -2374,10 +2374,37 @@ function renderAccount() {
   renderSessions();
   renderTheme();
   renderInstall();
-  $('#lineStatus').innerHTML = me.line_linked
-    ? `✅ เชื่อม LINE แล้ว <button class="ghost" data-unlinkme>ยกเลิกการเชื่อม</button>`
-    : `ยังไม่ได้เชื่อม LINE: เพิ่มเพื่อนบอทใน LINE แล้วพิมพ์ <code>เชื่อม ${esc(me.link_code)}</code>`;
+  $('#lineStatus').innerHTML = lineStatusHtml();
 }
+
+/** สถานะ LINE: ยังไม่เชื่อม → ปุ่มเพิ่มเพื่อน + ส่งรหัสเชื่อม (ถ้ารู้ไอดีบอท) และรหัสให้พิมพ์เอง */
+function lineStatusHtml() {
+  if (me.line_linked) return `✅ เชื่อม LINE แล้ว <button class="ghost" data-unlinkme>ยกเลิกการเชื่อม</button>`;
+  const typeIt = `เปิดแชตบอทใน LINE แล้วพิมพ์ <code>เชื่อม ${esc(me.link_code)}</code>`;
+  const btns = me.line?.add_url
+    ? `<div class="line-btns">
+        <a class="btn-line" href="${esc(me.line.add_url)}" target="_blank" rel="noopener">➕ เพิ่มเพื่อนบอท</a>
+        <a class="btn-line" href="${esc(me.line.link_url)}" target="_blank" rel="noopener">💬 ส่งรหัสเชื่อมใน LINE</a>
+      </div>`
+    : '';
+  return `<div>ยังไม่ได้เชื่อม LINE <span class="muted small">(ไม่บังคับ ใช้หน้าเว็บอย่างเดียวได้)</span></div>
+    <div class="small">เชื่อมแล้วจดผ่านแชตได้ เช่น พิมพ์ "ข้าว 60" และได้รับแจ้งเตือนบิล</div>
+    ${btns}
+    <div class="hint">${btns ? 'หรือ' : ''}${typeIt}</div>`;
+}
+
+// กลับมาจาก LINE (กดส่งรหัสเชื่อมแล้ว) → ดูว่าเชื่อมสำเร็จหรือยัง
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !me || me.line_linked || $('#view-account').hidden) return;
+  try {
+    const fresh = await api('/api/me');
+    if (fresh.line_linked) {
+      me = fresh;
+      renderAccount();
+      toast('✅ เชื่อม LINE แล้ว');
+    }
+  } catch {}
+});
 
 function renderSessions() {
   const n = me.sessions || 1;
@@ -2460,7 +2487,27 @@ $('#nameForm').onsubmit = async (ev) => {
   }
 };
 
+function renderRegOpen() {
+  $('#regOpen').checked = !!me.register_open;
+  $('#regHint').innerHTML = me.register_open
+    ? `ลิงก์สมัคร: <code>${esc(location.origin)}/register</code><br>คนที่ทักบอทใน LINE แต่ยังไม่มีบัญชีจะได้ลิงก์นี้ด้วย สมัครแล้วเห็นเฉพาะข้อมูลของตัวเอง`
+    : 'ปิดอยู่: เพิ่มผู้ใช้ได้จากฟอร์มด้านล่างเท่านั้น';
+}
+
+$('#regOpen').onchange = async (ev) => {
+  const open = ev.target.checked;
+  try {
+    const r = await api('/api/users/register', { method: 'PUT', body: JSON.stringify({ open }) });
+    me.register_open = r.open;
+    toast(r.open ? 'เปิดรับสมัครแล้ว' : 'ปิดรับสมัครแล้ว');
+  } catch (e) {
+    showError(e);
+  }
+  renderRegOpen();
+};
+
 async function loadUsers() {
+  renderRegOpen();
   const users = await api('/api/users');
   $('#users').innerHTML = users.map((u) => `
     <div class="user">
