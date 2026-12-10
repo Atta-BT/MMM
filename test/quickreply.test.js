@@ -48,10 +48,10 @@ describe('จดแล้วได้ปุ่ม แก้ไข / ลบ', () 
     tx = repo.lastTx(alice.id);
   });
 
-  test('ปุ่มแก้ไข/ลบ ชี้ไปที่รายการที่เพิ่งจด ตามด้วยปุ่มดูวันนี้/สรุป', () => {
+  test('มีแค่ 2 ปุ่ม ชี้ไปที่รายการที่เพิ่งจด (เจ้าของขอ: ปุ่มเยอะแล้วสับสน)', () => {
     assert.match(saved.text, /60/);
-    assert.deepEqual(saved.quick.map((q) => q.label), ['✏️ แก้ไข', '🗑️ ลบ', '📅 วันนี้', '📊 สรุป']);
-    assert.ok(saved.quick.slice(0, 2).every((q) => q.data.endsWith(`:${tx.id}`)));
+    assert.deepEqual(saved.quick.map((q) => q.label), ['✏️ แก้ไข', '🗑️ ลบ']);
+    assert.ok(saved.quick.every((q) => q.data.endsWith(`:${tx.id}`)));
     assertLineLimits(saved);
   });
 

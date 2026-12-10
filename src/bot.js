@@ -1732,7 +1732,7 @@ export function handleText(user, input) {
     : '';
   return {
     text: `${head} ${fmt(tx.amount)} บาท${when}\n${icon(tx.category)} ${tx.note || '-'} · ${tx.category}${accountNote(uid, tx)}\n${totalsLine(uid, tx.type, n)}${alertText(uid, [tx])}${tip}`,
-    quick: [...txButtons(tx), ...MENU.slice(0, 2)],
+    quick: txButtons(tx), // เจ้าของขอให้มีแค่ 2 ปุ่ม (ปุ่มเยอะแล้วสับสน) วันนี้/สรุป อยู่ในเมนูการ์ดแล้ว
   };
 }
 
