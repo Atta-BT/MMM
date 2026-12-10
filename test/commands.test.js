@@ -185,9 +185,112 @@ test('กำลังแก้ชื่อรายการอยู่ แล�
   }
 });
 
-test('วิธีใช้มีคำสั่งใหม่', () => {
-  const help = textOf(bot.handleText(newUser(), 'ช่วย'));
-  for (const s of ['เดือน 11', 'สัปดาห์นี้', 'ค้นหา กาแฟ']) assert.ok(help.includes(s), s);
+test('วิธีใช้มีคำสั่งใหม่ (หัวข้อดูข้อมูล และ ช่วย ทั้งหมด)', () => {
+  const u = newUser();
+  for (const cmd of ['ช่วย ดู', 'ช่วย ทั้งหมด']) {
+    const help = textOf(bot.handleText(u, cmd));
+    for (const s of ['เดือน 11', 'สัปดาห์นี้', 'ค้นหา กาแฟ']) assert.ok(help.includes(s), `${cmd}: ${s}`);
+  }
+});
+
+describe('วิธีใช้แยกหัวข้อ', () => {
+  test('"ช่วย" สั้น มีปุ่มทุกหัวข้อ และทุกปุ่มเปิดหัวข้อได้จริง', () => {
+    const u = newUser();
+    const home = bot.handleText(u, 'ช่วย');
+    assert.ok(home.text.split('\n').length <= 12, 'หน้าแรกต้องสั้น');
+    assert.ok(home.quick.length >= 9 && home.quick.length <= 13);
+    for (const q of home.quick) {
+      const r = bot.handleText(u, q.text);
+      assert.doesNotMatch(textOf(r), /ไม่มีหัวข้อ|ไม่เข้าใจ/, q.text);
+      // ข้อจำกัดของ LINE: ปุ่มไม่เกิน 13 ป้ายไม่เกิน 20 ตัวอักษร
+      const items = bot.toMessage(r).quickReply.items;
+      assert.ok(items.length <= 13, q.text);
+      for (const { action } of [...items, ...bot.toMessage(home).quickReply.items]) {
+        assert.ok(Array.from(action.label).length <= 20, `ป้ายยาวเกิน 20: ${action.label}`);
+      }
+    }
+  });
+
+  test('หัวข้อมีปุ่มลองใช้ และปุ่มกลับไปหัวข้ออื่น', () => {
+    const r = bot.handleText(newUser(), 'ช่วย งบ');
+    assert.match(r.text, /ตั้งงบ อาหาร 5000/);
+    const texts = r.quick.map((q) => q.text);
+    assert.ok(texts.includes('งบ'));
+    assert.ok(texts.includes('ช่วย'));
+  });
+
+  test('หัวข้อที่ไม่มี → บอกและให้เลือกใหม่ ไม่จดเป็นรายการ', () => {
+    const u = newUser();
+    assert.match(textOf(bot.handleText(u, 'ช่วย หุ้น')), /ไม่มีหัวข้อ "หุ้น"/);
+    assert.match(textOf(bot.handleText(u, 'ช่วย 500')), /ไม่มีหัวข้อ/);
+    assert.equal(repo.recentTx(u.id, 5).length, 0);
+  });
+
+  test('กำลังแก้รายการอยู่ แล้วพิมพ์ "ช่วย งบ" → เลิกแก้ ไม่เอาไปเป็นชื่อรายการ', () => {
+    const u = newUser();
+    bot.handleText(u, 'ข้าว 60');
+    const tx = repo.lastTx(u.id);
+    bot.handlePostback(u, `ask:${tx.id}:note`);
+    assert.match(bot.handleText(u, 'ช่วย งบ').text, /งบประมาณ/);
+    assert.equal(repo.getTx(u.id, tx.id).note, 'ข้าว');
+  });
+});
+
+describe('คำตอบหลังจด / อ่านไม่ออก / ปุ่มไปต่อ', () => {
+  test('รายจ่ายบอกยอดวันนี้และเดือนนี้ รายรับบอกรับเดือนนี้ (ไม่ใช่ "วันนี้ใช้ไป")', () => {
+    const u = newUser();
+    add(u, time.now().month + '-01', 1000, 'ของเก่า');
+    assert.match(bot.handleText(u, 'ข้าว 60').text, /วันนี้ใช้ไป [\d,]+ บาท · เดือนนี้ [\d,]+ บาท/);
+    const inc = bot.handleText(u, 'เงินเดือน 30000').text;
+    assert.match(inc, /เดือนนี้รับแล้ว 30,000 บาท/);
+    assert.doesNotMatch(inc, /วันนี้ใช้ไป/);
+  });
+
+  test('เดาหมวดไม่ได้ → บอกวิธีแก้หมวด, ใส่ # เอง → ไม่บอก', () => {
+    const u = newUser();
+    assert.match(bot.handleText(u, 'ของขวัญแม่ 500').text, /หมวดไม่ตรง/);
+    assert.doesNotMatch(bot.handleText(u, 'ข้าว 60').text, /หมวดไม่ตรง/);
+    assert.doesNotMatch(bot.handleText(u, 'ของขวัญแม่ 500 #อื่นๆ').text, /หมวดไม่ตรง/);
+  });
+
+  test('ลืมใส่จำนวน → ถามว่าลืมไหม, คำอื่น → บอกวิธีจด ทั้งคู่มีปุ่มไปต่อ', () => {
+    const u = newUser();
+    const forgot = bot.handleText(u, 'กาแฟ');
+    assert.match(forgot.text, /^ไม่เข้าใจ.*ลืมใส่จำนวนเงิน/);
+    assert.match(forgot.text, /"กาแฟ 60"/);
+    const other = bot.handleText(u, 'สวัสดี');
+    assert.match(other.text, /^ไม่เข้าใจ/);
+    assert.doesNotMatch(other.text, /ลืมใส่/);
+    for (const r of [forgot, other]) assert.ok(r.quick.some((q) => q.text === 'ช่วย จด'));
+  });
+
+  test('สรุปเดือนมีปุ่มเดือนก่อนหน้าที่กดแล้วดูได้จริง เดือนว่างไม่มีปุ่มย้อนต่อ', () => {
+    const u = newUser();
+    bot.handleText(u, 'ข้าว 60');
+    const r = bot.handleText(u, 'สรุป');
+    const back = r.quick.find((q) => q.label.startsWith('◀️'));
+    const prev = time.prevMonth(time.now().month);
+    const res = bot.handleText(u, back.text);
+    assert.match(textOf(res), new RegExp(time.monthLabel(prev)));
+    assert.ok(!res.quick.some((q) => q.label.startsWith('◀️')));
+    assert.ok(res.quick.some((q) => q.text === 'สรุป'), 'มีปุ่มกลับเดือนนี้');
+  });
+
+  test('วันนี้มีปุ่มไปเมื่อวาน/สัปดาห์/สรุป แต่ไม่มีปุ่มวันนี้ซ้ำ', () => {
+    const u = newUser();
+    bot.handleText(u, 'ข้าว 60');
+    const texts = bot.handleText(u, 'วันนี้').quick.map((q) => q.text);
+    assert.ok(texts.includes('เมื่อวาน') && texts.includes('สัปดาห์นี้') && texts.includes('สรุป'));
+    assert.ok(!texts.includes('วันนี้'));
+  });
+
+  test('หน้าว่าง (บิล งบ เป้า ประจำ) มีปุ่มวิธีใช้ของเรื่องนั้น', () => {
+    const u = newUser();
+    for (const [cmd, topic] of [['บิล', 'ช่วย บิล'], ['งบ', 'ช่วย งบ'], ['เป้า', 'ช่วย เป้า'], ['ประจำ', 'ช่วย ประจำ'], ['กระเป๋า', 'ช่วย กระเป๋า']]) {
+      const r = bot.handleText(u, cmd);
+      assert.ok(r.quick?.some((q) => q.text === topic), cmd);
+    }
+  });
 });
 
 describe('คำที่คนพิมพ์จริงตอนทดสอบ LINE', () => {
@@ -231,7 +334,7 @@ describe('คำที่คนพิมพ์จริงตอนทดสอ�
   });
 
   test('คำอื่นที่คนพิมพ์บ่อย', () => {
-    for (const cmd of ['เมนู', 'ช่วยเหลือ']) assert.match(textOf(bot.handleText(u, cmd)), /วิธีจด/, cmd);
+    for (const cmd of ['เมนู', 'ช่วยเหลือ']) assert.match(textOf(bot.handleText(u, cmd)), /วิธีใช้/, cmd);
     for (const cmd of ['ยอด', 'คงเหลือ', 'ยอดคงเหลือ', 'เงินเหลือ']) assert.match(textOf(bot.handleText(u, cmd)), /กระเป๋าเงิน/, cmd);
     for (const cmd of ['เก็บ', 'เก็บเงิน']) assert.match(textOf(bot.handleText(u, cmd)), /เป้าหมายการออม/, cmd);
   });

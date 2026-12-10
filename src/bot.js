@@ -220,69 +220,130 @@ const WELCOME = `พิมพ์แบบนี้ได้เลย:
 หรือกดเมนูการ์ดด้านล่างแชต
 พิมพ์ "ช่วย" เพื่อดูคำสั่งทั้งหมด`;
 
-const HELP = `📝 วิธีจด
+// วิธีใช้แยกหัวข้อ: "ช่วย" = หน้าแรกสั้นๆ + ปุ่มหัวข้อ, "ช่วย งบ" = หัวข้อนั้น + ปุ่มลองใช้, "ช่วย ทั้งหมด" = ทุกหัวข้อ
+const HELP_TOPICS = [
+  {
+    key: 'จด', words: ['จด', 'บันทึก', 'วิธีจด'], label: '📝 วิธีจด',
+    body: `📝 วิธีจด
 • ข้าว 60 → รายจ่าย (เดาหมวดให้)
 • กาแฟ 65 #อาหาร → กำหนดหมวดเอง
-• +เงินเดือน 30000 → รายรับ
+• +เงินเดือน 30000 → รายรับ (มี + หรือขึ้นต้นด้วย "เงินเข้า")
 • เมื่อวาน ข้าว 60 → ลงวันที่เมื่อวาน
 • ข้าว 60 @บัตร → จดเข้ากระเป๋า "บัตร"
   (พิมพ์ชื่อกระเป๋าเต็มๆ ไม่ต้องมี @ ก็ได้ เช่น ข้าว 60 scb)
 • จดหลายรายการ: พิมพ์บรรทัดละรายการในข้อความเดียว
-• ส่งรูปสลิปโอนเงิน → อ่านยอดให้ แล้วกดยืนยันก่อนบันทึก
-
-✏️ แก้ / ลบ
+• ส่งรูปสลิปโอนเงิน → อ่านยอดให้ แล้วกดยืนยันก่อนบันทึก`,
+    try: [['📅 วันนี้', 'วันนี้']],
+  },
+  {
+    key: 'แก้', words: ['แก้', 'แก้ไข', 'ลบ'], label: '✏️ แก้/ลบ',
+    body: `✏️ แก้ / ลบ
 • กดปุ่ม ✏️ แก้ไข ใต้รายการที่จด แล้วเลือกว่าจะแก้อะไร
 • แก้ → เลือกรายการที่จะแก้
 • แก้ข้าว 80 → แก้จำนวนเงินของ "ข้าว"
 • แก้ข้าว #อาหาร → แก้หมวดของ "ข้าว"
 • ลบ → ลบรายการล่าสุด
-• ลบข้าว → ลบ "ข้าว" (ถามก่อนลบ)
-
-📊 ดูข้อมูล
+• ลบข้าว → ลบ "ข้าว" (ถามก่อนลบ)`,
+    try: [['✏️ แก้รายการ', 'แก้']],
+  },
+  {
+    key: 'ดู', words: ['ดู', 'ดูข้อมูล', 'สรุป', 'ค้นหา'], label: '📊 ดูข้อมูล',
+    body: `📊 ดูข้อมูล
 • วันนี้ / เมื่อวาน → รายการของวันนั้น
 • สรุป → สรุปเดือนนี้
 • สรุปเดือนที่แล้ว
 • สรุป 11 หรือ เดือน 11 → สรุปเดือนที่ระบุ (11/2568, พ.ย. ก็ได้)
 • สัปดาห์นี้ / สัปดาห์ที่แล้ว → แยกรายวัน
-• ค้นหา กาแฟ → หารายการที่มีคำนี้
-
-🎯 งบประมาณ (ใช้ทุกเดือน)
+• ค้นหา กาแฟ → หารายการที่มีคำนี้`,
+    try: [['📅 วันนี้', 'วันนี้'], ['📆 สัปดาห์นี้', 'สัปดาห์นี้'], ['📊 สรุปเดือนนี้', 'สรุป'], ['📊 เดือนที่แล้ว', 'สรุปเดือนที่แล้ว']],
+  },
+  {
+    key: 'กระเป๋า', words: ['กระเป๋า', 'กระเป๋าเงิน', 'โอน'], label: '👛 กระเป๋า',
+    body: `👛 กระเป๋าเงิน (เงินสด ธนาคาร บัตร)
+• กระเป๋า → ยอดเงินแต่ละกระเป๋า
+• เพิ่มกระเป๋า กสิกร 5000 → เพิ่มกระเป๋า (ยอดตั้งต้น)
+• ข้าว 60 @กสิกร → จดเข้ากระเป๋านั้น
+• โอน 5000 กสิกร > เงินสด → ย้ายเงิน (ไม่นับเป็นรายจ่าย)`,
+    try: [['👛 ดูกระเป๋า', 'กระเป๋า']],
+  },
+  {
+    key: 'งบ', words: ['งบ', 'งบประมาณ'], label: '🎯 งบ',
+    body: `🎯 งบประมาณ (ใช้ทุกเดือน)
 • งบ → ดูงบเดือนนี้ใช้ไปเท่าไร
 • ตั้งงบ อาหาร 5000 → งบรายเดือนของหมวด
 • ตั้งงบ 20000 → งบรวมทุกหมวด
 • ลบงบ อาหาร / ลบงบรวม
-
-👛 กระเป๋าเงิน
-• กระเป๋า → ยอดเงินแต่ละกระเป๋า
-• เพิ่มกระเป๋า กสิกร 5000 → เพิ่มกระเป๋า (ยอดตั้งต้น)
-• โอน 5000 กสิกร > เงินสด → ย้ายเงิน (ไม่นับเป็นรายจ่าย)
-
-🐷 เป้าหมายการออม
+ใช้ถึง 80% หรือเกินงบ ระบบจะเตือนตอนจด`,
+    try: [['🎯 ดูงบ', 'งบ']],
+  },
+  {
+    key: 'เป้า', words: ['เป้า', 'เป้าหมาย', 'ออม', 'เก็บเงิน'], label: '🐷 เป้าออม',
+    body: `🐷 เป้าหมายการออม
 • เป้า → ดูความคืบหน้า
 • ตั้งเป้า เที่ยวญี่ปุ่น 50000 ภายใน มิ.ย. 70
 • เก็บ 2000 เที่ยวญี่ปุ่น → เก็บเงินเข้าเป้า
 • ถอนเป้า 1000 เที่ยวญี่ปุ่น
 • ผูกเป้า เที่ยวญี่ปุ่น @ออมทรัพย์ → เก็บเงินแล้วโอนเข้ากระเป๋านั้นให้
-• ลบเป้า เที่ยวญี่ปุ่น
-
-🔁 รายการประจำ (จดให้เองทุกเดือน)
-• ประจำ → ดูรายการประจำ
-• เพิ่มประจำ +เงินเดือน 30000 วันที่ 25
-• เพิ่มประจำ ค่าผ่อนรถ 8500 วันที่ 1 10 งวด
-• ลบประจำ ค่าผ่อนรถ
-
-🧾 บิลรายเดือน
+• ลบเป้า เที่ยวญี่ปุ่น`,
+    try: [['🐷 ดูเป้า', 'เป้า']],
+  },
+  {
+    key: 'บิล', words: ['บิล'], label: '🧾 บิล',
+    body: `🧾 บิลรายเดือน (เตือนก่อนครบกำหนด กดจ่ายเอง)
 • บิล → ดูบิลทั้งหมด
 • เพิ่มบิล ค่าเน็ต 599 วันที่ 5
 • จ่าย ค่าเน็ต → บันทึกว่าจ่ายแล้ว
 • จ่าย ค่าไฟ 1250 → จ่ายด้วยยอดจริง
-• ลบบิล ค่าเน็ต
-
-👤 อื่นๆ
+• ลบบิล ค่าเน็ต`,
+    try: [['🧾 ดูบิล', 'บิล']],
+  },
+  {
+    key: 'ประจำ', words: ['ประจำ', 'รายการประจำ'], label: '🔁 ประจำ',
+    body: `🔁 รายการประจำ (จดให้เองทุกเดือน ไม่ต้องกดจ่าย)
+• ประจำ → ดูรายการประจำ
+• เพิ่มประจำ +เงินเดือน 30000 วันที่ 25
+• เพิ่มประจำ ค่าผ่อนรถ 8500 วันที่ 1 10 งวด
+• ลบประจำ ค่าผ่อนรถ`,
+    try: [['🔁 ดูรายการประจำ', 'ประจำ']],
+  },
+  {
+    key: 'อื่นๆ', words: ['อื่นๆ', 'อื่น', 'ตั้งค่า', 'แจ้งเตือน'], label: '⚙️ อื่นๆ',
+    body: `👤 อื่นๆ
 • บัญชี → ดูชื่อบัญชีที่เชื่อมอยู่
 • เปลี่ยนชื่อ สมชาย → เปลี่ยนชื่อที่แสดง
 • แจ้งเตือน → ดู/ตั้งเวลาแจ้งเตือน
-• เว็บ → ลิงก์หน้าเว็บ`;
+• เว็บ → ลิงก์หน้าเว็บ`,
+    try: [['🔔 แจ้งเตือน', 'แจ้งเตือน'], ['🌐 หน้าเว็บ', 'เว็บ']],
+  },
+];
+
+const HELP_BACK = qText('❓ หัวข้ออื่น', 'ช่วย');
+/** ปุ่มหัวข้อวิธีใช้ทั้งหมด */
+const helpButtons = () => HELP_TOPICS.map((h) => qText(h.label, `ช่วย ${h.key}`));
+/** ปุ่ม "❓ วิธีใช้..." ของหัวข้อเดียว (ใส่ใต้หน้าที่เกี่ยวข้อง) */
+const helpButton = (key, label) => qText(label, `ช่วย ${key}`);
+
+const HELP_ALL = HELP_TOPICS.map((h) => h.body).join('\n\n');
+const HELP_CMD = /^(?:ช่วย|วิธีใช้|help)\s+(.+)$/i;
+
+const HELP_HOME = `❓ วิธีใช้
+
+จดเงิน = พิมพ์ชื่อ + จำนวน
+• ข้าว 60 → รายจ่าย
+• +เงินเดือน 30000 → รายรับ
+• ส่งรูปสลิป → อ่านยอดให้
+
+จดแล้วกด ✏️ แก้ไข ใต้ข้อความได้เสมอ
+เรื่องอื่นๆ เลือกหัวข้อด้านล่างครับ 👇`;
+
+function helpMessage(arg = '') {
+  const a = arg.trim().toLowerCase();
+  if (!a) return { text: HELP_HOME, quick: [...helpButtons(), qText('📜 ทั้งหมด', 'ช่วย ทั้งหมด')] };
+  if (a === 'ทั้งหมด' || a === 'all') return { text: HELP_ALL, quick: helpButtons() };
+  const h = HELP_TOPICS.find((x) => x.words.includes(a));
+  if (!h) return { text: `ไม่มีหัวข้อ "${cut(arg, 20)}" ครับ เลือกจากปุ่มด้านล่างได้เลย`, quick: helpButtons() };
+  return { text: h.body, quick: [...h.try.map(([l, t]) => qText(l, t)), HELP_BACK, ...MENU.slice(0, 2)] };
+}
 
 const DAY_WORDS = { 'วันนี้': 0, 'เมื่อวาน': -1, 'เมื่อวานซืน': -2 };
 const DAY_CMD = /^(?:รายการ)?(วันนี้|เมื่อวาน|เมื่อวานซืน)$/;
@@ -294,8 +355,8 @@ function todayMessage(uid, offset = 0) {
   const txs = repo.listTxByDate(uid, n.date);
   if (!txs.length) {
     return offset
-      ? `${name} (${shortDate(n.date)}) ไม่มีรายการครับ\nจดย้อนหลังได้ เช่น "${name} ข้าว 60"`
-      : 'วันนี้ยังไม่มีรายการครับ\nพิมพ์จดได้เลย เช่น "ข้าว 60"';
+      ? { text: `${name} (${shortDate(n.date)}) ไม่มีรายการครับ\nจดย้อนหลังได้ เช่น "${name} ข้าว 60"`, quick: dayNav(offset) }
+      : { text: 'วันนี้ยังไม่มีรายการครับ\nพิมพ์จดได้เลย เช่น "ข้าว 60"', quick: [helpButton('จด', '📝 วิธีจด'), ...dayNav(offset)] };
   }
   const total = (type) => txs.filter((t) => t.type === type).reduce((s, t) => s + t.amount, 0);
   const exp = total('expense');
@@ -305,19 +366,47 @@ function todayMessage(uid, offset = 0) {
   return {
     text: `📅 ${name}${offset ? ` (${shortDate(n.date)})` : ''}\n${lines.join('\n')}\n\nรวมจ่าย ${fmt(exp)} บาท`,
     flex: todayBubble({ dateLabel: shortDate(n.date), txs, icon, totalExpense: exp, totalIncome: total('income'), title: `📅 ${name}` }),
-    quick: MENU,
+    quick: [qText('✏️ แก้รายการ', 'แก้'), ...dayNav(offset)],
   };
+}
+
+/** ปุ่มไปดูวันอื่น/ช่วงอื่น (ไม่มีปุ่มของหน้าที่ดูอยู่) */
+function dayNav(offset) {
+  const all = [
+    [0, qText('📅 วันนี้', 'วันนี้')],
+    [-1, qText('📅 เมื่อวาน', 'เมื่อวาน')],
+    ['w', qText('📆 สัปดาห์นี้', 'สัปดาห์นี้')],
+    ['m', qText('📊 สรุปเดือนนี้', 'สรุป')],
+  ];
+  return [...all.filter(([k]) => k !== offset).map(([, q]) => q), qText('❓ วิธีใช้', 'ช่วย')];
+}
+
+/** "2026-11" → "พ.ย. 69" (parseMonthArg อ่านกลับได้) */
+const shortMonth = (month) => thaiDate(`${month}-01`, { month: 'short', year: '2-digit' });
+
+/** ปุ่มใต้สรุปเดือน: เดือนก่อนหน้า (ถ้าเดือนนี้มีรายการ) / เดือนนี้ / สัปดาห์นี้ / งบ */
+function monthNav(month, empty = false) {
+  const n = now();
+  const prev = prevMonth(month);
+  return [
+    ...(empty ? [] : [qText(`◀️ ${shortMonth(prev)}`, `สรุป ${shortMonth(prev)}`)]),
+    ...(month !== n.month ? [qText('📊 เดือนนี้', 'สรุป')] : []),
+    qText('📆 สัปดาห์นี้', 'สัปดาห์นี้'),
+    qText('🎯 งบ', 'งบ'),
+    qText('📅 วันนี้', 'วันนี้'),
+    qText('❓ วิธีใช้', 'ช่วย'),
+  ];
 }
 
 /** สรุปแบบการ์ดสำหรับตอบในแชต (summaryText เป็นข้อความในแจ้งเตือน/รายการแชต และใช้กับ LINE รุ่นที่แสดงการ์ดไม่ได้) */
 function summaryMessage(uid, month) {
   const s = repo.summary(uid, month);
   const text = summaryText(uid, month);
-  if (!s.income && !s.expense) return text;
+  if (!s.income && !s.expense) return { text, quick: monthNav(month, true) };
   return {
     text,
     flex: summaryBubble({ title: monthLabel(month), s, icon, webUrl: PUBLIC_URL, isCurrent: month === now().month }),
-    quick: MENU,
+    quick: monthNav(month),
   };
 }
 
@@ -352,13 +441,15 @@ function billLine(b) {
 function billsText(uid) {
   const n = now();
   const bills = repo.listBills(uid).map((b) => repo.billStatus(b, n));
-  if (!bills.length) return 'ยังไม่มีบิลครับ\nเพิ่มด้วย: เพิ่มบิล ค่าเน็ต 599 วันที่ 5';
+  if (!bills.length) {
+    return { text: 'ยังไม่มีบิลครับ\nเพิ่มด้วย: เพิ่มบิล ค่าเน็ต 599 วันที่ 5', quick: [helpButton('บิล', '❓ วิธีใช้บิล'), ...MENU.slice(0, 2)] };
+  }
   const unpaid = bills.filter((b) => !b.paid);
   const total = unpaid.reduce((s, b) => s + b.amount, 0);
   return {
     text: `🧾 บิลเดือนนี้\n${bills.map(billLine).join('\n')}\n\nยังไม่จ่ายรวม ${fmt(total)} บาท`,
     flex: billsBubble({ bills, unpaidTotal: total }),
-    quick: [...payButtons(unpaid), ...MENU].slice(0, 13),
+    quick: [...payButtons(unpaid), helpButton('บิล', '❓ วิธีใช้บิล'), ...MENU.slice(0, 2)].slice(0, 13),
   };
 }
 
@@ -496,12 +587,15 @@ function budgetText(uid) {
   const n = now();
   const s = repo.budgetStatus(uid, n.month);
   if (!s.total && !s.items.length) {
-    return 'ยังไม่ได้ตั้งงบครับ\nตั้งงบรายเดือนได้เลย เช่น\n• ตั้งงบ อาหาร 5000\n• ตั้งงบ 20000 (งบรวมทุกหมวด)\nหรือตั้งในหน้าเว็บ หน้างบประมาณ';
+    return {
+      text: 'ยังไม่ได้ตั้งงบครับ\nตั้งงบรายเดือนได้เลย เช่น\n• ตั้งงบ อาหาร 5000\n• ตั้งงบ 20000 (งบรวมทุกหมวด)\nหรือตั้งในหน้าเว็บ หน้างบประมาณ',
+      quick: [helpButton('งบ', '❓ วิธีใช้งบ'), ...MENU.slice(0, 2)],
+    };
   }
   const parts = [`🎯 งบ${monthLabel(n.month)}`];
   if (s.total) parts.push(budgetLine('รายจ่ายรวม', s.total));
   for (const b of s.items) parts.push(budgetLine(`${icon(b.category)} ${b.category}`, b));
-  return { text: parts.join('\n\n'), quick: MENU };
+  return { text: parts.join('\n\n'), quick: [qText('📊 สรุปเดือนนี้', 'สรุป'), helpButton('งบ', '❓ วิธีใช้งบ'), MENU[0]] };
 }
 
 /** งบ / ตั้งงบ อาหาร 5000 / ตั้งงบ 20000 / ตั้งงบรวม 20000 / ลบงบ อาหาร / ลบงบรวม */
@@ -565,7 +659,7 @@ function walletText(uid) {
     : `จดเข้ากระเป๋า: ข้าว 60 @${active[1].name.split(' ')[0]}\nย้ายเงิน: โอน 1000 ${active[1].name.split(' ')[0]} > ${active[0].name.split(' ')[0]}`;
   return {
     text: `👛 กระเป๋าเงิน\n${lines.join('\n')}\n\nรวม ${money(repo.accountsTotal(list))} บาท\n\n${tips}`,
-    quick: MENU,
+    quick: [helpButton('กระเป๋า', '❓ วิธีใช้กระเป๋า'), ...MENU.slice(0, 2)],
   };
 }
 
@@ -650,12 +744,15 @@ function recurLine(r, accounts, n = now()) {
 function recurringText(uid) {
   const list = repo.listRecurring(uid);
   if (!list.length) {
-    return `ยังไม่มีรายการประจำครับ\nระบบจะจดให้เองทุกเดือนเมื่อถึงวัน (ไม่ต้องกดจ่ายเหมือนบิล) เช่น\n• เพิ่มประจำ +เงินเดือน 30000 วันที่ 25\n• เพิ่มประจำ ค่าผ่อนรถ 8500 วันที่ 1 10 งวด`;
+    return {
+      text: `ยังไม่มีรายการประจำครับ\nระบบจะจดให้เองทุกเดือนเมื่อถึงวัน (ไม่ต้องกดจ่ายเหมือนบิล) เช่น\n• เพิ่มประจำ +เงินเดือน 30000 วันที่ 25\n• เพิ่มประจำ ค่าผ่อนรถ 8500 วันที่ 1 10 งวด`,
+      quick: [helpButton('ประจำ', '❓ วิธีใช้ประจำ'), ...MENU.slice(0, 2)],
+    };
   }
   const accounts = repo.listAccounts(uid);
   return {
     text: `🔁 รายการประจำ (จดให้เอง)\n${list.map((r) => recurLine(r, accounts)).join('\n')}\n\nลบ: ลบประจำ ${list[0].note || list[0].category}\nหยุดชั่วคราว/แก้ไขได้ในหน้าเว็บ`,
-    quick: MENU,
+    quick: [helpButton('ประจำ', '❓ วิธีใช้ประจำ'), ...MENU.slice(0, 2)],
   };
 }
 
@@ -777,7 +874,12 @@ function goalLines(v) {
 
 function goalsText(uid) {
   const list = goals(uid).filter((g) => !g.archived);
-  if (!list.length) return `ยังไม่มีเป้าหมายการออมครับ\nตั้งเป้าแล้วจดเงินที่เก็บได้ ระบบจะบอกว่าต้องเก็บเดือนละเท่าไร เช่น\n• ตั้งเป้า เที่ยวญี่ปุ่น 50000 ภายใน มิ.ย. 70\n• ตั้งเป้า เงินสำรอง 100000`;
+  if (!list.length) {
+    return {
+      text: `ยังไม่มีเป้าหมายการออมครับ\nตั้งเป้าแล้วจดเงินที่เก็บได้ ระบบจะบอกว่าต้องเก็บเดือนละเท่าไร เช่น\n• ตั้งเป้า เที่ยวญี่ปุ่น 50000 ภายใน มิ.ย. 70\n• ตั้งเป้า เงินสำรอง 100000`,
+      quick: [helpButton('เป้า', '❓ วิธีใช้เป้าออม'), ...MENU.slice(0, 2)],
+    };
+  }
   const total = list.reduce((sum, g) => sum + g.saved, 0);
   return {
     text: [`🐷 เป้าหมายการออม${list.length > 1 ? ` · เก็บรวม ${fmt(total)} บาท` : ''}`, ...list.map(goalLines), `เก็บเงิน: เก็บ 2000 ${list.find((g) => !g.done)?.name ?? list[0].name}`].join('\n\n'),
@@ -926,7 +1028,7 @@ const txLabel = (tx) =>
 
 const txName = (tx) => tx.note || tx.category;
 
-/** ปุ่มใต้รายการที่เพิ่งจด: มีแค่ แก้ไข กับ ลบ */
+/** ปุ่มแก้ไข / ลบ ของรายการเดียว */
 const txButtons = (tx) => [
   qPost('✏️ แก้ไข', `edit:${tx.id}`, 'แก้ไขรายการนี้'),
   qPost('🗑️ ลบ', `del:${tx.id}`, 'ลบรายการนี้'),
@@ -1488,7 +1590,7 @@ export function handleText(user, input) {
   const pending = pendingEdit.get(uid);
   if (pending) {
     pendingEdit.delete(uid);
-    const escape = MENU_WORDS.has(t) || EDIT_CMD.test(t) || DELETE_CMD.test(t) || lines.length !== 1 || isViewCommand(t);
+    const escape = MENU_WORDS.has(t) || HELP_CMD.test(t) || EDIT_CMD.test(t) || DELETE_CMD.test(t) || lines.length !== 1 || isViewCommand(t);
     if (/^(ยกเลิก|ไม่แก้|cancel)$/i.test(t)) return 'โอเค ไม่แก้ครับ';
     if (pending.exp > Date.now() && !escape) {
       const tx = repo.getTx(uid, pending.txId);
@@ -1512,7 +1614,9 @@ export function handleText(user, input) {
 
   if (/^(ยกเลิก|cancel)$/i.test(t)) return 'ไม่มีอะไรให้ยกเลิกครับ\nถ้าจะลบรายการล่าสุด พิมพ์ "ลบ"';
 
-  if (['ช่วย', 'ช่วยด้วย', 'ช่วยเหลือ', 'help', 'วิธีใช้', 'คำสั่ง', 'เมนู', 'menu', '?'].includes(lower)) return HELP;
+  if (['ช่วย', 'ช่วยด้วย', 'ช่วยเหลือ', 'help', 'วิธีใช้', 'คำสั่ง', 'เมนู', 'menu', '?'].includes(lower)) return helpMessage();
+  m = t.match(HELP_CMD);
+  if (m) return helpMessage(m[1]);
   if (['เว็บ', 'web', 'ลิงก์'].includes(lower)) {
     return PUBLIC_URL ? `${PUBLIC_URL}\nชื่อผู้ใช้: ${user.username}` : 'ยังไม่ได้ตั้ง PUBLIC_URL ครับ';
   }
@@ -1614,7 +1718,7 @@ export function handleText(user, input) {
   }
 
   const p = parseEntryAccount(t, repo.listAccounts(uid));
-  if (!p) return 'ไม่เข้าใจครับ 😅 ลองพิมพ์ เช่น "ข้าว 60" หรือพิมพ์ "ช่วย"';
+  if (!p) return notUnderstood(t);
   if (p.unknown) return unknownAccount(uid, p.unknown); // ไม่จดเข้ากระเป๋าผิดใบ
   const { entry: e, account: acc } = p;
 
@@ -1623,10 +1727,33 @@ export function handleText(user, input) {
 
   const head = tx.type === 'income' ? '💰 บันทึกรายรับ' : '✅ บันทึกรายจ่าย';
   const when = e.dateOffset ? ` (${shortDate(date)})` : '';
+  const tip = tx.type === 'expense' && tx.category === DEFAULT_CATEGORY && !t.includes('#')
+    ? '\n\n💡 หมวดไม่ตรง? กด ✏️ แก้ไข → 🏷️ หมวด'
+    : '';
   return {
-    text: `${head} ${fmt(tx.amount)} บาท${when}\n${icon(tx.category)} ${tx.note || '-'} · ${tx.category}${accountNote(uid, tx)}\nวันนี้ใช้ไป ${fmt(spentToday(uid, n.date))} บาท${alertText(uid, [tx])}`,
-    quick: txButtons(tx),
+    text: `${head} ${fmt(tx.amount)} บาท${when}\n${icon(tx.category)} ${tx.note || '-'} · ${tx.category}${accountNote(uid, tx)}\n${totalsLine(uid, tx.type, n)}${alertText(uid, [tx])}${tip}`,
+    quick: [...txButtons(tx), ...MENU.slice(0, 2)],
   };
+}
+
+/** ยอดสะสมใต้รายการที่เพิ่งจด: รายจ่าย = วันนี้ + เดือนนี้, รายรับ = รับเดือนนี้ */
+function totalsLine(uid, type, n = now()) {
+  const s = repo.summary(uid, n.month);
+  if (type === 'income') return `เดือนนี้รับแล้ว ${fmt(s.income)} บาท`;
+  return `วันนี้ใช้ไป ${fmt(spentToday(uid, n.date))} บาท · เดือนนี้ ${fmt(s.expense)} บาท`;
+}
+
+/**
+ * อ่านไม่ออก: ถ้าเป็นชื่อของที่เดาหมวดได้แต่ไม่มีตัวเลข = น่าจะลืมใส่จำนวน
+ * ขึ้นต้นด้วย "ไม่เข้าใจ" เสมอ (log เก็บคำที่พิมพ์ไว้ไล่ดูทีหลัง)
+ */
+function notUnderstood(t) {
+  const one = t.split('\n')[0].slice(0, 30);
+  const forgotAmount = !/\d/.test(t) && guessCategory(one) !== DEFAULT_CATEGORY;
+  const text = forgotAmount
+    ? `ไม่เข้าใจครับ 😅 ลืมใส่จำนวนเงินไหมครับ?\nพิมพ์ชื่อตามด้วยจำนวน เช่น "${one} 60"`
+    : `ไม่เข้าใจครับ 😅\nจดเงิน: พิมพ์ชื่อ + จำนวน เช่น "ข้าว 60"\nหรือดูวิธีใช้แต่ละเรื่องด้านล่างครับ 👇`;
+  return { text, quick: [...MENU.slice(0, 2), ...helpButtons()] };
 }
 
 // ---------------- ตั้งค่าส่วนตัว (ชื่อ / แจ้งเตือน) ----------------
