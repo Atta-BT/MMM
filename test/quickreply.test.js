@@ -55,10 +55,10 @@ describe('จดแล้วได้ปุ่ม แก้ไข / ลบ', () 
     assertLineLimits(saved);
   });
 
-  test('✏️ แก้ไข → เลือกได้ จำนวนเงิน / หมวด / ชื่อ / วันที่ / ยกเลิก', () => {
+  test('✏️ แก้ไข → เลือกได้ จำนวนเงิน / หมวด / ชื่อ / วันที่ / เป็นรายรับ / ยกเลิก', () => {
     const menu = press(alice, saved, 'แก้ไข');
     assert.match(menu.text, /ข้าวมันไก่/);
-    assert.deepEqual(menu.quick.map((q) => q.label), ['💰 จำนวนเงิน', '🏷️ หมวด', '📝 ชื่อรายการ', '📅 วันที่', 'ยกเลิก']);
+    assert.deepEqual(menu.quick.map((q) => q.label), ['💰 จำนวนเงิน', '🏷️ หมวด', '📝 ชื่อรายการ', '📅 วันที่', '↔️ เป็นรายรับ', 'ยกเลิก']);
     assertLineLimits(menu);
   });
 

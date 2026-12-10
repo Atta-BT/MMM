@@ -1036,6 +1036,9 @@ function editMenu(tx) {
       qPost('🏷️ หมวด', `cat:${tx.id}`, 'แก้หมวด'),
       qPost('📝 ชื่อรายการ', `ask:${tx.id}:note`, 'แก้ชื่อรายการ'),
       qPost('📅 วันที่', `day:${tx.id}`, 'แก้วันที่'),
+      tx.type === 'income'
+        ? qPost('↔️ เป็นรายจ่าย', `settype:${tx.id}:expense`, 'เปลี่ยนเป็นรายจ่าย')
+        : qPost('↔️ เป็นรายรับ', `settype:${tx.id}:income`, 'เปลี่ยนเป็นรายรับ'),
       ...(many ? [qPost('👛 กระเป๋า', `acc:${tx.id}`, 'แก้กระเป๋า')] : []),
       CANCEL,
     ],
@@ -1072,6 +1075,8 @@ function applyEdit(uid, tx, changes) {
     else if (tx.type === 'income' && EXPENSE_CATEGORIES.includes(changes.category)) next.type = 'expense';
   }
   if (changes.type === 'income' && !changes.category && tx.type !== 'income') next.category = INCOME_CATEGORY;
+  // รายรับ → รายจ่าย: ออกจากหมวดรายรับ เดาหมวดจากชื่อรายการ
+  if (changes.type === 'expense' && !changes.category && next.category === INCOME_CATEGORY) next.category = guessCategory(next.note || '');
 
   const diff = [];
   if (next.amount !== tx.amount) diff.push(`💰 ${fmt(tx.amount)} → ${fmt(next.amount)} บาท`);
@@ -1341,7 +1346,7 @@ function slipPostback(uid, action, id, arg) {
 
 /**
  * ปุ่มที่ผู้ใช้กด
- *   del:<id,id,...> · edit:<id> · ask:<id>:amount|note · cat:<id> · setcat:<id>:<หมวด>
+ *   del:<id,id,...> · edit:<id> · ask:<id>:amount|note · cat:<id> · setcat:<id>:<หมวด> · settype:<id>:income|expense
  *   day:<id> · setday:<id>:<0|-1|-2> · acc:<id> · setacc:<id>:<กระเป๋า> · xdel:<การโอน>
  *   rdelask:<รายการประจำ> · rdel:<รายการประจำ> · gsave:<เป้า>:<±ยอด> · gundo:<รายการเก็บ> · gdelask/gdel:<เป้า> · slip:<id>:expense|income · slipno:<id> · cancel
  */
@@ -1412,7 +1417,7 @@ export function handlePostback(user, data) {
     return { text: `↩️ ยกเลิกการโอน ${fmt(x.amount)} บาท (${x.from_name} → ${x.to_name}) แล้วครับ`, quick: [qText('👛 ดูกระเป๋า', 'กระเป๋า'), ...MENU] };
   }
 
-  if (!['edit', 'ask', 'cat', 'setcat', 'day', 'setday', 'acc', 'setacc'].includes(action)) return 'ปุ่มนี้ใช้ไม่ได้แล้วครับ';
+  if (!['edit', 'ask', 'cat', 'setcat', 'settype', 'day', 'setday', 'acc', 'setacc'].includes(action)) return 'ปุ่มนี้ใช้ไม่ได้แล้วครับ';
   const tx = repo.getTx(uid, Number(idPart));
   if (!tx) return 'ไม่พบรายการนี้แล้วครับ (อาจถูกลบไปแล้ว)';
   pendingEdit.delete(uid);
@@ -1435,6 +1440,9 @@ export function handlePostback(user, data) {
     case 'setcat':
       if (!ALL_CATEGORIES.includes(arg)) return 'หมวดนี้ใช้ไม่ได้ครับ';
       return applyEdit(uid, tx, { category: arg });
+    case 'settype':
+      if (arg !== 'income' && arg !== 'expense') return 'ปุ่มนี้ใช้ไม่ได้แล้วครับ';
+      return applyEdit(uid, tx, { type: arg });
     case 'day': {
       const days = [0, -1, -2].map((o) => ({ o, date: now(o).date })).filter((d) => d.date !== tx.date);
       const name = { 0: 'วันนี้', '-1': 'เมื่อวาน', '-2': 'เมื่อวานซืน' };

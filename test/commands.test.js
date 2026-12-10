@@ -244,3 +244,44 @@ describe('คำที่คนพิมพ์จริงตอนทดสอ�
     assert.equal(repo.getTx(u.id, tx.id).note, 'ข้าว');
   });
 });
+
+describe('จดเงินเข้าแล้วกลายเป็นรายจ่าย (เจอจริงใน LINE 2026-12-09)', () => {
+  test('"เข้าธนาคารกรุงไทย + 500" จดเป็นรายรับ', () => {
+    const u = newUser();
+    assert.match(textOf(bot.handleText(u, 'เข้าธนาคารกรุงไทย + 500')), /บันทึกรายรับ 500 บาท/);
+    const tx = repo.lastTx(u.id);
+    assert.equal(tx.type, 'income');
+    assert.equal(tx.category, 'รายรับ');
+  });
+
+  test('ปุ่ม ↔️ ในเมนูแก้ไข สลับรายจ่าย ⇄ รายรับ', () => {
+    const u = newUser();
+    bot.handleText(u, 'ค่าจ้างข้าวกล่อง 300'); // มีคำว่า "ค่าจ้าง" เลยเป็นรายรับ
+    const tx = repo.lastTx(u.id);
+    assert.equal(tx.type, 'income');
+
+    const toExpense = bot.handlePostback(u, `edit:${tx.id}`).quick.find((q) => q.data?.startsWith('settype:'));
+    assert.equal(toExpense.data, `settype:${tx.id}:expense`);
+    assert.match(textOf(bot.handlePostback(u, toExpense.data)), /รายรับ → รายจ่าย/);
+    let now = repo.getTx(u.id, tx.id);
+    assert.equal(now.type, 'expense');
+    assert.equal(now.category, 'อาหาร'); // ออกจากหมวดรายรับ เดาจากชื่อ
+
+    const toIncome = bot.handlePostback(u, `edit:${tx.id}`).quick.find((q) => q.data?.startsWith('settype:'));
+    assert.equal(toIncome.data, `settype:${tx.id}:income`);
+    bot.handlePostback(u, toIncome.data);
+    now = repo.getTx(u.id, tx.id);
+    assert.equal(now.type, 'income');
+    assert.equal(now.category, 'รายรับ');
+  });
+
+  test('ปุ่มของคนอื่น / ค่าแปลก ใช้ไม่ได้', () => {
+    const a = newUser();
+    const b = newUser();
+    bot.handleText(a, 'ข้าว 60');
+    const tx = repo.lastTx(a.id);
+    assert.match(textOf(bot.handlePostback(b, `settype:${tx.id}:income`)), /ไม่พบรายการ/);
+    assert.match(textOf(bot.handlePostback(a, `settype:${tx.id}:x`)), /ใช้ไม่ได้/);
+    assert.equal(repo.getTx(a.id, tx.id).type, 'expense');
+  });
+});

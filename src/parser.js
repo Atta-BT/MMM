@@ -29,12 +29,19 @@ const NUM_TOKEN = /^([\d,]*\.?\d+)(?:บาท|฿|บ\.?)?$/;
 const toNumber = (s) => Number(s.replace(/,/g, ''));
 
 /**
+ * ขึ้นต้นด้วย "เงินเข้า" หรือ "เข้า" ที่ตามด้วยเว้นวรรค/บัญชี/ธนาคาร = รายรับ
+ * ("เข้าห้องน้ำ", "เข้าฟิตเนส", "โอนเงินเข้าบัญชีแม่" ยังเป็นรายจ่าย)
+ */
+const MONEY_IN = /^(เงินเข้า|เข้า(?=$|\s|บัญชี|ธนาคาร|แบงก์|แบงค์|bank))/i;
+
+/**
  * รองรับรูปแบบ:
  *   ข้าว 60            → รายจ่าย 60 หมวดอาหาร
  *   60 ข้าวมันไก่      → ตัวเลขไว้หน้าก็ได้
  *   กาแฟ 65 บาท        → มีคำว่า บาท ได้
  *   ของขวัญ 500 #ครอบครัว → กำหนดหมวดเองด้วย #
- *   +เงินเดือน 30000   → รายรับ (ขึ้นต้นด้วย +)
+ *   +เงินเดือน 30000   → รายรับ (ขึ้นต้นด้วย + หรือมี + ที่อื่น เช่น "ขายของ 500+", "เข้ากรุงไทย + 500")
+ *   เงินเข้า 500       → รายรับ (ขึ้นต้นด้วย "เงินเข้า" / "เข้า" ดู MONEY_IN)
  *   เมื่อวาน ข้าว 60    → ลงวันที่เมื่อวาน
  *   ข้าว 60 @บัตร      → ระบุกระเป๋า (มีช่อง account = ชื่อที่พิมพ์ เฉพาะเมื่อระบุ)
  * คืน null ถ้าไม่ใช่ข้อความรายการ
@@ -68,8 +75,18 @@ export function parseEntry(input) {
   if (text.startsWith('+')) { sign = 1; text = text.slice(1).trim(); }
   else if (text.startsWith('-')) { sign = -1; text = text.slice(1).trim(); }
 
+  // "+" ที่อื่นในข้อความก็นับเป็นรายรับ: "เข้ากรุงไทย + 500", "ขายของ +500", "ขายของ 500+"
+  const tokens = text.split(' ').flatMap((tk) => {
+    if (sign === -1) return [tk];
+    if (tk === '+') { sign = 1; return []; }
+    const m = tk.match(/^\+([\d,]*\.?\d+.*)$/) || tk.match(/^([\d,]*\.?\d+)\+$/);
+    if (m) { sign = 1; return [m[1]]; }
+    return [tk];
+  });
+  if (sign === 1 && !tokens.length) return null;
+  text = tokens.join(' ');
+
   // หาจำนวนเงิน: ใช้ token ตัวเลขตัวสุดท้าย
-  const tokens = text.split(' ');
   let idx = -1;
   for (let i = tokens.length - 1; i >= 0; i--) {
     if (NUM_TOKEN.test(tokens[i])) { idx = i; break; }
@@ -95,7 +112,7 @@ export function parseEntry(input) {
   if (!note && !category) return null; // ตัวเลขอย่างเดียว ไม่บันทึก กันพิมพ์ผิด
 
   const isIncome =
-    sign === 1 || (sign === 0 && INCOME_KEYWORDS.some((k) => note.includes(k)));
+    sign === 1 || (sign === 0 && (INCOME_KEYWORDS.some((k) => note.includes(k)) || MONEY_IN.test(note)));
   const type = isIncome ? 'income' : 'expense';
 
   if (!category) category = isIncome ? INCOME_CATEGORY : guessCategory(note);

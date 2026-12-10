@@ -44,6 +44,34 @@ test('รายรับ: ขึ้นต้นด้วย + หรือมี
   assert.deepEqual(parseEntry('+ขายของ 500 #ฟรีแลนซ์'), income(500, 'ขายของ', 'ฟรีแลนซ์'));
 });
 
+test('รายรับ: มี + ที่อื่นในข้อความ (เจอจริงใน LINE)', () => {
+  assert.deepEqual(parseEntry('เข้าธนาคารกรุงไทย + 500'), income(500, 'เข้าธนาคารกรุงไทย'));
+  assert.deepEqual(parseEntry('เข้าธนาคารกรุงไทย 500 +'), income(500, 'เข้าธนาคารกรุงไทย'));
+  assert.deepEqual(parseEntry('ขายเสื้อ +500'), income(500, 'ขายเสื้อ'));
+  assert.deepEqual(parseEntry('ขายเสื้อ 500+'), income(500, 'ขายเสื้อ'));
+  assert.deepEqual(parseEntry('+500 ขายเสื้อ'), income(500, 'ขายเสื้อ'));
+  assert.deepEqual(parseEntry('ขายเสื้อ +1,500 บาท'), income(1500, 'ขายเสื้อ'));
+  assert.deepEqual(parseEntry('เมื่อวาน ขายเสื้อ + 500 #ฟรีแลนซ์'), income(500, 'ขายเสื้อ', 'ฟรีแลนซ์', -1));
+  // + ที่เป็นส่วนของคำ ไม่ใช่รายรับ
+  assert.deepEqual(parseEntry('โปร 1+1 120'), expense(120, 'โปร 1+1', DEFAULT_CATEGORY));
+  assert.equal(parseEntry('ข้าว +'), null); // ไม่มีจำนวนเงิน
+  assert.equal(parseEntry('+ 500'), null);  // ตัวเลขอย่างเดียว
+});
+
+test('รายรับ: ขึ้นต้นด้วย เงินเข้า / เข้า', () => {
+  assert.deepEqual(parseEntry('เงินเข้า 500'), income(500, 'เงินเข้า'));
+  assert.deepEqual(parseEntry('เงินเข้ากสิกร 500'), income(500, 'เงินเข้ากสิกร'));
+  assert.deepEqual(parseEntry('เข้า 500'), income(500, 'เข้า'));
+  assert.deepEqual(parseEntry('เข้าบัญชี 500'), income(500, 'เข้าบัญชี'));
+  assert.deepEqual(parseEntry('เข้าธนาคาร 500'), income(500, 'เข้าธนาคาร'));
+  // ไม่ใช่เงินเข้า
+  assert.equal(parseEntry('เข้าห้องน้ำ 5').type, 'expense');
+  assert.equal(parseEntry('เข้าฟิตเนส 100').type, 'expense');
+  assert.equal(parseEntry('ค่าเข้าชม 100').type, 'expense');
+  assert.equal(parseEntry('โอนเงินเข้าบัญชีแม่ 2000').type, 'expense');
+  assert.equal(parseEntry('-เงินเข้า 500').type, 'expense');
+});
+
 test('ขึ้นต้นด้วย - บังคับเป็นรายจ่าย แม้มีคำว่าเงินเดือน', () => {
   assert.deepEqual(parseEntry('-เงินเดือน 30000'), expense(30000, 'เงินเดือน', DEFAULT_CATEGORY));
 });
