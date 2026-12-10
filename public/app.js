@@ -227,7 +227,7 @@ const VIEWS = {
   recurring: { title: '🔁 รายการประจำ', load: loadRecurring, skel: '#recurList' },
   goals:   { title: '🐷 เป้าหมายการออม', load: loadGoals, skel: '#goalList' },
   import:  { title: '📥 นำเข้า CSV', load: async () => {} },
-  bills:   { title: '🧾 บิลรายเดือน', load: loadBills, skel: '#bills' },
+  bills:   { title: '🧾 บิล', load: loadBills, skel: '#bills' },
   account: { title: '👤 บัญชีของฉัน', load: async () => renderAccount() },
   users:   { title: '👥 จัดการผู้ใช้', load: loadUsers, admin: true, skel: '#users' },
 };
@@ -322,7 +322,7 @@ async function loadHome() {
   const top = s.byCategory[0];
   $('#tSummary').textContent = top ? `จ่ายมากสุด ${icon(top.category)} ${top.category}` : 'ยังไม่มีรายจ่ายเดือนนี้';
 
-  const unpaid = bills.filter((b) => !b.paid);
+  const unpaid = bills.filter((b) => b.this_month && !b.paid);
   const late = unpaid.filter((b) => b.daysLeft <= 0);
   const soon = unpaid.filter((b) => b.daysLeft > 0 && b.daysLeft <= 3);
   const tb = $('#tBills');
@@ -1039,28 +1039,204 @@ $('#weRemove').onclick = async () => {
 };
 
 // ================= บิล =================
+// บิลมีความถี่ (ทุกเดือน / ทุก N เดือน / ทุกปี) server คำนวณรอบให้: due_month, due_date, this_month, paid, daysLeft
+let billById = new Map();
+const freqText = (f) => (f > 1 ? (f % 12 === 0 ? (f === 12 ? 'ทุกปี' : `ทุก ${f / 12} ปี`) : `ทุก ${f} เดือน`) : '');
+const billAmt = (b) => `${b.variable ? '~' : ''}${fmt(b.amount)}`;
+
+/** ตัวเลือกเดือน 24 เดือนนับจากเดือนนี้ (เดือนที่ครบกำหนดครั้งถัดไป) */
+function monthOptions(sel, selected) {
+  const [y, m] = todayStr().slice(0, 7).split('-').map(Number);
+  const opts = [];
+  for (let i = 0; i < 24; i++) {
+    const mm = ((m - 1 + i) % 12) + 1;
+    const value = `${y + Math.floor((m - 1 + i) / 12)}-${String(mm).padStart(2, '0')}`;
+    opts.push(`<option value="${value}"${value === selected ? ' selected' : ''}>${thDate(value, { month: 'short', year: 'numeric' })}</option>`);
+  }
+  $(sel).innerHTML = opts.join('');
+}
+
+function billBadge(b) {
+  if (!b.this_month) {
+    return b.paid
+      ? `<span class="badge paid">จ่ายแล้ว รอบ ${thDate(b.due_date, { day: 'numeric', month: 'short' })}</span>`
+      : `<span class="badge">ครบ ${thDate(b.due_date, { day: 'numeric', month: 'short', year: '2-digit' })}</span>`;
+  }
+  if (b.paid) return '<span class="badge paid">จ่ายแล้ว</span>';
+  if (b.daysLeft < 0) return `<span class="badge late">เลยกำหนด ${-b.daysLeft} วัน</span>`;
+  if (b.daysLeft === 0) return '<span class="badge late">วันนี้</span>';
+  if (b.daysLeft <= 3) return `<span class="badge soon">อีก ${b.daysLeft} วัน</span>`;
+  return `<span class="badge">วันที่ ${b.dueDay}</span>`;
+}
+
 async function loadBills() {
   const bills = await api('/api/bills');
+  billById = new Map(bills.map((b) => [String(b.id), b]));
   const el = $('#bills');
   if (!bills.length) {
-    el.innerHTML = emptyState('ยังไม่มีบิล', 'เพิ่มบิลที่จ่ายทุกเดือนในช่องด้านล่าง เช่น ค่าเน็ต 599 บาท วันที่ 5 แล้วระบบจะเตือนใน LINE ก่อนครบกำหนด');
+    el.innerHTML = emptyState('ยังไม่มีบิล', 'เพิ่มบิลที่จ่ายเป็นประจำในช่องด้านล่าง เช่น ค่าเน็ต 599 บาท วันที่ 5 หรือภาษีรถทุกปี แล้วระบบจะเตือนใน LINE ก่อนครบกำหนด');
     return;
   }
-  el.innerHTML = bills.map((b) => {
-    let badge;
-    if (b.paid) badge = '<span class="badge paid">จ่ายแล้ว</span>';
-    else if (b.daysLeft < 0) badge = `<span class="badge late">เลยกำหนด ${-b.daysLeft} วัน</span>`;
-    else if (b.daysLeft === 0) badge = '<span class="badge late">วันนี้</span>';
-    else if (b.daysLeft <= 3) badge = `<span class="badge soon">อีก ${b.daysLeft} วัน</span>`;
-    else badge = `<span class="badge">วันที่ ${b.dueDay}</span>`;
+  // บิลของเดือนนี้ก่อน แล้วตามด้วยรอบถัดไป
+  const sorted = [...bills].sort((a, b) => (b.this_month - a.this_month) || a.due_date.localeCompare(b.due_date));
+  el.innerHTML = sorted.map((b) => {
+    const freq = freqText(b.freq_months);
+    const sub = [freq, b.variable ? 'ยอดไม่คงที่' : ''].filter(Boolean).join(' · ');
+    const action = b.paid
+      ? `<button class="ghost" data-unpay="${b.id}" aria-label="ยกเลิกจ่าย ${esc(b.name)}">↩️ ยกเลิก</button>`
+      : `<button data-pay="${b.id}" aria-label="จ่าย ${esc(b.name)}">💸 จ่าย</button>`;
     return `<div class="bill">
-      <div class="bill-name"><b>${esc(b.name)}</b>${badge}</div>
-      <div class="amt">${fmt(b.amount)}</div>
-      ${b.paid ? '<span></span>' : `<button data-pay="${b.id}" data-amount="${b.amount}" data-name="${esc(b.name)}" aria-label="จ่าย ${esc(b.name)}">💸 จ่าย</button>`}
-      <button class="ghost" data-delbill="${b.id}" data-name="${esc(b.name)}" title="ลบบิล" aria-label="ลบบิล ${esc(b.name)}">✕</button>
+      <div class="bill-name"><button type="button" class="link" data-billedit="${b.id}" aria-label="แก้ไขบิล ${esc(b.name)} และดูประวัติ">${esc(b.name)}</button>${billBadge(b)}${sub ? `<span class="muted small">${esc(sub)}</span>` : ''}</div>
+      <div class="amt">${billAmt(b)}</div>
+      ${action}
+      <button class="ghost" data-billedit="${b.id}" title="แก้ไข / ประวัติ" aria-label="แก้ไขบิล ${esc(b.name)}">✏️</button>
     </div>`;
   }).join('');
 }
+
+/** จ่ายบิล: ถามยอดจริง (บิลยอดไม่คงที่ไม่ใส่ยอดตั้งต้นให้) */
+async function payBill(b) {
+  const amt = await ask({
+    title: `💸 จ่าย ${b.name}`,
+    message: b.variable ? `ยอดไม่คงที่ ประมาณ ${fmt(b.amount)} บาท` : '',
+    input: { label: 'ยอดที่จ่ายจริง (บาท)', type: 'number', value: b.variable ? '' : String(b.amount), inputmode: 'decimal', min: '0.01', step: '0.01' },
+    ok: 'บันทึกว่าจ่ายแล้ว',
+    validate: (v) => (Number(v) > 0 ? '' : 'ใส่ยอดเงินมากกว่า 0'),
+  });
+  if (amt === null) return;
+  const paid = await api(`/api/bills/${b.id}/pay`, { method: 'POST', body: JSON.stringify({ amount: Number(amt) }) });
+  toast(`จ่าย ${b.name} ${fmt(amt)} บาทแล้ว (บันทึกเป็นรายจ่ายให้ด้วย)`);
+  showBudgetAlerts(paid);
+  refresh();
+}
+
+/** ยกเลิก "จ่ายแล้ว": ลบรายจ่ายที่สร้างตอนจ่ายด้วย */
+async function unpayBill(b) {
+  if (!await confirmBox(`ยกเลิกจ่าย "${b.name}"?`, 'บิลรอบนี้จะกลับเป็นยังไม่จ่าย และรายจ่ายที่บันทึกตอนกดจ่ายจะถูกลบด้วย', { ok: 'ยกเลิกจ่าย', danger: true })) return;
+  const r = await api(`/api/bills/${b.id}/unpay`, { method: 'POST', body: '{}' });
+  toast(r.deleted_tx ? `ยกเลิกจ่าย ${b.name} แล้ว (ลบรายจ่าย ${fmt(r.deleted_tx.amount)} บาท)` : `ยกเลิกจ่าย ${b.name} แล้ว`);
+  refresh();
+}
+
+function billFormBody(prefix) {
+  const freq = Number($(`#${prefix}Freq`).value);
+  return {
+    freq_months: freq,
+    start_month: freq > 1 ? $(`#${prefix}Start`).value : null,
+  };
+}
+
+// ---------- ฟอร์มเพิ่มบิล ----------
+function syncAddFreq() {
+  const yearly = Number($('#billFreq').value) > 1;
+  $('#billStart').hidden = !yearly;
+  if (yearly && !$('#billStart').options.length) monthOptions('#billStart', todayStr().slice(0, 7));
+}
+$('#billFreq').onchange = syncAddFreq;
+
+$('#billForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  try {
+    const bill = await api('/api/bills', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: $('#billName').value,
+        amount: Number($('#billAmount').value),
+        due_day: Number($('#billDay').value),
+        variable: $('#billVariable').checked,
+        ...billFormBody('bill'),
+      }),
+    });
+    ev.target.reset();
+    syncAddFreq();
+    toast(`เพิ่มบิล "${bill.name || 'ใหม่'}" แล้ว`);
+    refresh();
+  } catch (e) { showError(e); }
+};
+
+// ---------- แก้ไขบิล + ประวัติ ----------
+let billEditing = null;
+
+function syncEditFreq() {
+  $('#beStartRow').hidden = Number($('#beFreq').value) <= 1;
+}
+$('#beFreq').onchange = syncEditFreq;
+
+async function openBill(b) {
+  if (!b) return;
+  billEditing = b;
+  $('#beName').value = b.name;
+  $('#beAmount').value = String(b.amount);
+  $('#beVariable').checked = b.variable;
+  $('#beDay').value = String(b.due_day);
+  const freq = $('#beFreq');
+  if (![...freq.options].some((o) => Number(o.value) === b.freq_months)) {
+    freq.insertAdjacentHTML('beforeend', `<option value="${b.freq_months}">ทุก ${b.freq_months} เดือน</option>`);
+  }
+  freq.value = String(b.freq_months);
+  monthOptions('#beStart', b.due_month);
+  syncEditFreq();
+  const cats = CATS.filter((c) => c.type === 'expense').map((c) => c.name);
+  if (!cats.includes(b.category)) cats.unshift(b.category);
+  $('#beCategory').innerHTML = cats.map((c) => `<option${c === b.category ? ' selected' : ''}>${esc(c)}</option>`).join('');
+  $('#beMsg').textContent = '';
+  $('#beInfo').textContent = `${b.paid ? 'จ่ายรอบนี้แล้ว · ' : ''}รอบนี้ครบกำหนด ${thDate(b.due_date, { day: 'numeric', month: 'long', year: 'numeric' })}`;
+  $('#beHist').textContent = 'กำลังโหลดประวัติ…';
+  $('#billDlg').showModal();
+  $('#beName').focus();
+  try {
+    const h = await api(`/api/bills/${b.id}/history`);
+    if (billEditing !== b) return;
+    $('#beHist').innerHTML = h.payments.length
+      ? `<h3>ประวัติการจ่าย (${h.payments.length} ครั้งล่าสุด${h.average ? ` · เฉลี่ย ${fmt(h.average)} บาท` : ''})</h3>
+         <ul>${h.payments.map((t) => `<li><span>รอบ ${thDate(t.bill_month, { month: 'short', year: 'numeric' })} <span class="muted">· จ่าย ${thDate(t.date, { day: 'numeric', month: 'short' })}</span></span><b>${fmt(t.amount)}</b></li>`).join('')}</ul>`
+      : '<p class="muted">ยังไม่มีประวัติการจ่ายในระบบ</p>';
+  } catch {
+    $('#beHist').textContent = 'โหลดประวัติไม่ได้';
+  }
+}
+
+$('#beCancel').onclick = () => $('#billDlg').close();
+
+$('#billEditForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const b = billEditing;
+  const amount = Number(cleanMoney($('#beAmount').value));
+  if (!(amount > 0)) { $('#beMsg').textContent = 'ใส่จำนวนเงินมากกว่า 0'; return; }
+  const day = Number($('#beDay').value);
+  if (!Number.isInteger(day) || day < 1 || day > 31) { $('#beMsg').textContent = 'วันที่ต้องเป็น 1–31'; return; }
+  try {
+    await api(`/api/bills/${b.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        name: $('#beName').value,
+        amount,
+        due_day: day,
+        variable: $('#beVariable').checked,
+        category: $('#beCategory').value,
+        ...billFormBody('be'),
+      }),
+    });
+    $('#billDlg').close();
+    toast('บันทึกบิลแล้ว');
+    refresh();
+  } catch (e) {
+    $('#beMsg').textContent = e.message;
+  }
+};
+
+$('#beRemove').onclick = async () => {
+  const b = billEditing;
+  if (!await confirmBox(`ลบบิล "${b.name}"?`, 'รายจ่ายที่จ่ายไปแล้วจะยังอยู่', { ok: 'ลบบิล', danger: true })) return;
+  try {
+    await api(`/api/bills/${b.id}`, { method: 'DELETE' });
+    $('#billDlg').close();
+    toast('ลบบิลแล้ว');
+    refresh();
+  } catch (e) {
+    $('#beMsg').textContent = e.message;
+  }
+};
 
 // ================= ฟอร์มจดรายการ =================
 setDate('#quickDate', todayStr());
@@ -1308,18 +1484,6 @@ $('#quickForm').onsubmit = async (ev) => {
   }
 };
 
-$('#billForm').onsubmit = async (ev) => {
-  ev.preventDefault();
-  try {
-    const bill = await api('/api/bills', {
-      method: 'POST',
-      body: JSON.stringify({ name: $('#billName').value, amount: Number($('#billAmount').value), due_day: Number($('#billDay').value) }),
-    });
-    ev.target.reset();
-    toast(`เพิ่มบิล "${bill.name || 'ใหม่'}" แล้ว`);
-    refresh();
-  } catch (e) { showError(e); }
-};
 
 // ================= เป้าหมายการออม =================
 let goalById = new Map();
@@ -1867,22 +2031,11 @@ document.addEventListener('click', async (ev) => {
     if (t.dataset.edit) {
       openEdit(txById.get(t.dataset.edit));
     } else if (t.dataset.pay) {
-      const amt = await ask({
-        title: `💸 จ่าย ${t.dataset.name}`,
-        input: { label: 'ยอดที่จ่ายจริง (บาท)', type: 'number', value: t.dataset.amount, inputmode: 'decimal', min: '0.01', step: '0.01' },
-        ok: 'บันทึกว่าจ่ายแล้ว',
-        validate: (v) => (Number(v) > 0 ? '' : 'ใส่ยอดเงินมากกว่า 0'),
-      });
-      if (amt === null) return;
-      const paid = await api(`/api/bills/${t.dataset.pay}/pay`, { method: 'POST', body: JSON.stringify({ amount: Number(amt) }) });
-      toast(`จ่าย ${t.dataset.name} ${fmt(amt)} บาทแล้ว (บันทึกเป็นรายจ่ายให้ด้วย)`);
-      showBudgetAlerts(paid);
-      refresh();
-    } else if (t.dataset.delbill) {
-      if (!await confirmBox(`ลบบิล "${t.dataset.name}"?`, 'รายการที่จ่ายไปแล้วจะยังอยู่', { ok: 'ลบบิล', danger: true })) return;
-      await api(`/api/bills/${t.dataset.delbill}`, { method: 'DELETE' });
-      toast('ลบบิลแล้ว');
-      refresh();
+      await payBill(billById.get(t.dataset.pay));
+    } else if (t.dataset.unpay) {
+      await unpayBill(billById.get(t.dataset.unpay));
+    } else if (t.dataset.billedit) {
+      await openBill(billById.get(t.dataset.billedit));
     } else if ('unlinkme' in t.dataset) {
       if (!await confirmBox('ยกเลิกการเชื่อม LINE?', 'จดผ่าน LINE ไม่ได้จนกว่าจะเชื่อมใหม่', { ok: 'ยกเลิกการเชื่อม', danger: true })) return;
       me = await api('/api/me/line', { method: 'DELETE' });

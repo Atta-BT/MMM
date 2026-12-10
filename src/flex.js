@@ -127,6 +127,8 @@ export function summaryBubble({ title, s, icon, webUrl, isCurrent }) {
  */
 export function billsBubble({ bills, unpaidTotal }) {
   const status = (b) => {
+    // บิลที่ไม่ใช่ของเดือนนี้ (รายปี / ทุก N เดือน): บอกวันครบกำหนดรอบถัดไป
+    if (b.this_month === false) return [b.paid ? '✅ จ่ายล่วงหน้าแล้ว' : `ครบ ${b.due_label}`, C.muted];
     if (b.paid) return ['✅ จ่ายแล้ว', C.income];
     if (b.daysLeft < 0) return [`เลยกำหนด ${-b.daysLeft} วัน`, C.expense];
     if (b.daysLeft === 0) return ['ครบกำหนดวันนี้', C.expense];
@@ -136,13 +138,13 @@ export function billsBubble({ bills, unpaidTotal }) {
   const rows = bills.slice(0, MAX_ROWS).map((b) => {
     const [label, color] = status(b);
     return hbox([
-      vbox([txt(b.name, { weight: 'bold', wrap: false }), txt(`${fmt(b.amount)} บาท`, { size: 'xxs', color: C.muted })], { flex: 6 }),
+      vbox([txt(b.name, { weight: 'bold', wrap: false }), txt(`${b.variable ? '~' : ''}${fmt(b.amount)} บาท`, { size: 'xxs', color: C.muted })], { flex: 6 }),
       txt(label, { flex: 4, align: 'end', size: 'xs', color, gravity: 'center', weight: b.paid ? 'regular' : 'bold' }),
     ], { margin: 'md' });
   });
   return bubble({
     title: '🧾 บิลเดือนนี้',
-    subtitle: bills.some((b) => !b.paid) ? `${bills.length} บิล · จ่ายแล้วกดปุ่ม 💸 ด้านล่าง` : `${bills.length} บิล`,
+    subtitle: bills.some((b) => !b.paid && b.this_month !== false) ? `${bills.length} บิล · จ่ายแล้วกดปุ่ม 💸 ด้านล่าง` : `${bills.length} บิล`,
     color: C.red,
     body: [
       ...rows,

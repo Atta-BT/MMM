@@ -131,8 +131,23 @@ a { color: var(--accent); }
 .badge.paid { color: var(--income); border-color: var(--income); }
 .badge.soon { color: var(--warn); border-color: var(--warn); }
 .badge.late { color: var(--expense); border-color: var(--expense); }
-.bill-form { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 8px; }
-.bill-form input { min-width: 0; }
+.bill-form { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 8px; align-items: center; }
+.bill-form input, .bill-form select { min-width: 0; }
+.bill-form .bill-variable { grid-column: 1 / -2; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.bill-form button[type=submit] { grid-column: -2 / -1; }
+.bill-name button.link { background: none; border: none; padding: 0; font: inherit; font-weight: 700; color: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.bill-name button.link:hover { text-decoration: underline; }
+.bill button[data-unpay] { width: 100%; padding-left: 6px; padding-right: 6px; font-size: 13px; }
+.bill-hist { font-size: 13px; }
+.edit-form label.check { display: flex; align-items: center; gap: 8px; color: var(--text); }
+.bill-hist h3 { font-size: 13px; margin: 4px 0; color: var(--muted); font-weight: 600; }
+.bill-hist ul { list-style: none; margin: 0; padding: 0; }
+.bill-hist li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+@media (max-width: 560px) {
+  .bill-form { grid-template-columns: 1fr 1fr; }
+  .bill-form input#billName { grid-column: 1 / -1; }
+  .bill-form .bill-variable, .bill-form button[type=submit] { grid-column: 1 / -1; }
+}
 .empty { color: var(--muted); text-align: center; padding: 16px 0; }
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .row-between h2 { margin-bottom: 8px; }

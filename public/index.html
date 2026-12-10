@@ -66,7 +66,7 @@
         <span class="ic">🔁</span><b>รายการประจำ</b><small id="tRecurring">เงินเดือน ค่าผ่อน จดให้เอง</small>
       </a>
       <a class="tile" href="#bills" style="--c:#d0453f">
-        <span class="ic">🧾</span><b>บิลรายเดือน</b><small id="tBills">ค่าเน็ต ค่าไฟ ฯลฯ</small><span class="dot" id="tBillsDot" hidden></span>
+        <span class="ic">🧾</span><b>บิล</b><small id="tBills">ค่าเน็ต ค่าไฟ ภาษีรถ ฯลฯ</small><span class="dot" id="tBillsDot" hidden></span>
       </a>
       <a class="tile" href="#account" style="--c:#c98a00">
         <span class="ic">👤</span><b>บัญชีของฉัน</b><small id="tAccount">LINE · รหัสผ่าน</small>
@@ -416,9 +416,20 @@
         <input id="billName" placeholder="ชื่อบิล เช่น ค่าเน็ต" maxlength="50" required aria-label="ชื่อบิล">
         <input id="billAmount" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="จำนวนเงิน" required aria-label="จำนวนเงิน (บาท)">
         <input id="billDay" type="number" min="1" max="31" inputmode="numeric" placeholder="ครบกำหนดวันที่" required aria-label="ครบกำหนดทุกวันที่ (1-31)">
+        <select id="billFreq" aria-label="ความถี่">
+          <option value="1">ทุกเดือน</option>
+          <option value="2">ทุก 2 เดือน</option>
+          <option value="3">ทุก 3 เดือน</option>
+          <option value="4">ทุก 4 เดือน</option>
+          <option value="6">ทุก 6 เดือน</option>
+          <option value="12">ทุกปี</option>
+          <option value="24">ทุก 2 ปี</option>
+        </select>
+        <select id="billStart" aria-label="ครบกำหนดครั้งถัดไปเดือน" hidden></select>
+        <label class="check bill-variable"><input type="checkbox" id="billVariable"> ยอดไม่คงที่ (เช่น ค่าไฟ)</label>
         <button class="primary" type="submit">เพิ่มบิล</button>
       </form>
-      <div class="hint">ระบบจะเตือนใน LINE ก่อนครบกำหนด (ตั้งจำนวนวันได้ที่หน้า "บัญชี") · ยอดเท่าเดิมทุกเดือนและอยากให้จดเองโดยไม่ต้องกดจ่าย ใช้ <a href="#recurring" data-nav>รายการประจำ</a></div>
+      <div class="hint">ระบบจะเตือนใน LINE ก่อนครบกำหนด (ตั้งจำนวนวันได้ที่หน้า "บัญชี") · กดชื่อบิลเพื่อแก้ไขหรือดูประวัติการจ่าย · ยอดเท่าเดิมทุกเดือนและอยากให้จดเองโดยไม่ต้องกดจ่าย ใช้ <a href="#recurring" data-nav>รายการประจำ</a></div>
     </section>
   </section>
 
@@ -555,6 +566,46 @@
     <div class="buttons">
       <button type="button" class="danger" id="editDelete">🗑️ ลบ</button>
       <button type="button" id="editCancel">ยกเลิก</button>
+      <button class="primary" type="submit">บันทึก</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="billDlg">
+  <form class="edit-form" id="billEditForm" novalidate>
+    <h2 style="margin:0">🧾 แก้ไขบิล</h2>
+    <p class="info" id="beInfo"></p>
+    <label>ชื่อบิล
+      <input id="beName" type="text" maxlength="50" autocomplete="off" required>
+    </label>
+    <label>จำนวนเงิน (บาท)
+      <input id="beAmount" type="text" inputmode="decimal" autocomplete="off" required>
+    </label>
+    <label class="check"><input type="checkbox" id="beVariable"> ยอดไม่คงที่ (เช่น ค่าไฟ) ตอนจ่ายจะถามยอดจริง ยอดด้านบนใช้ประมาณการ</label>
+    <label>ครบกำหนดวันที่
+      <input id="beDay" type="number" min="1" max="31" inputmode="numeric" required>
+    </label>
+    <label>ความถี่
+      <select id="beFreq">
+          <option value="1">ทุกเดือน</option>
+          <option value="2">ทุก 2 เดือน</option>
+          <option value="3">ทุก 3 เดือน</option>
+          <option value="4">ทุก 4 เดือน</option>
+          <option value="6">ทุก 6 เดือน</option>
+          <option value="12">ทุกปี</option>
+          <option value="24">ทุก 2 ปี</option>
+      </select>
+    </label>
+    <label id="beStartRow" hidden>ครบกำหนดครั้งถัดไป
+      <select id="beStart"></select>
+    </label>
+    <label>หมวด
+      <select id="beCategory"></select>
+    </label>
+    <div class="bill-hist" id="beHist" aria-live="polite"></div>
+    <div class="msg err" id="beMsg" role="alert"></div>
+    <div class="buttons">
+      <button type="button" class="danger" id="beRemove">🗑️ ลบบิล</button>
+      <button type="button" id="beCancel">ยกเลิก</button>
       <button class="primary" type="submit">บันทึก</button>
     </div>
   </form>

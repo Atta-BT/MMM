@@ -391,7 +391,10 @@ export function updateTx(userId, id, { type, amount, category, note, date, accou
 }
 
 export function deleteTx(userId, id) {
-  return db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
+  const row = db.prepare('SELECT bill_id FROM transactions WHERE id = ? AND user_id = ?').get(id, userId);
+  const ok = db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(id, userId).changes > 0;
+  if (ok && row.bill_id) syncBillPaid(userId, row.bill_id); // ลบรายการจ่ายบิล → บิลรอบนั้นกลับเป็นยังไม่จ่าย
+  return ok;
 }
 
 // ---------- นำเข้า CSV ----------
@@ -438,6 +441,7 @@ export function restoreTx(userId, row) {
   const sql = `INSERT OR IGNORE INTO transactions (${cols.map((c) => `"${c}"`).join(', ')})
      VALUES (${cols.map(() => '?').join(', ')})`;
   const changed = db.prepare(sql).run(...cols.map((c) => row[c])).changes;
+  if (changed && row.bill_id) syncBillPaid(userId, row.bill_id); // กู้รายการจ่ายบิล → กลับเป็นจ่ายแล้ว
   return changed ? getTx(userId, row.id) : null;
 }
 
@@ -955,16 +959,39 @@ export function categoriesUsed(userId) {
 }
 
 // ---------- bills ----------
+// ทุกบิลมีความถี่ freq_months (1 = ทุกเดือน, 12 = ทุกปี) นับรอบจาก start_month
+// "รอบ" ของบิล = เดือนที่ครบกำหนดครั้งถัดไป (นับเดือนนี้ด้วย) จ่ายแล้ว = last_paid_month ถึงรอบนั้นแล้ว
+// รายจ่ายที่เกิดจากการจ่ายบิลผูกด้วย transactions.bill_id + bill_month (ลบรายการ = บิลรอบนั้นกลับเป็นยังไม่จ่าย)
+export const BILL_FIELDS = ['name', 'amount', 'due_day', 'category', 'freq_months', 'start_month', 'variable'];
+export const MAX_BILL_FREQ = 24;
+
 export const listBills = (userId) =>
   db.prepare('SELECT * FROM bills WHERE user_id = ? ORDER BY due_day, name').all(userId);
 export const getBill = (userId, id) =>
   db.prepare('SELECT * FROM bills WHERE id = ? AND user_id = ?').get(id, userId);
 
-export function addBill(userId, { name, amount, due_day, category = 'บิลและที่พัก' }) {
+export function addBill(userId, { name, amount, due_day, category = 'บิลและที่พัก', freq_months = 1, start_month = null, variable = false }) {
+  const freq = freq_months > 1 ? freq_months : 1;
   const info = db
-    .prepare('INSERT INTO bills (user_id, name, amount, due_day, category) VALUES (?, ?, ?, ?, ?)')
-    .run(userId, name, amount, due_day, category);
+    .prepare('INSERT INTO bills (user_id, name, amount, due_day, category, freq_months, start_month, variable) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(userId, name, amount, due_day, category, freq, freq > 1 ? start_month || now().month : null, variable ? 1 : 0);
   return getBill(userId, Number(info.lastInsertRowid));
+}
+
+/** แก้บิล เฉพาะช่องใน BILL_FIELDS ที่ส่งมา (ผู้เรียกตรวจค่ามาแล้ว) คืนบิลหลังแก้ */
+export function updateBill(userId, id, changes) {
+  const cur = getBill(userId, id);
+  if (!cur) return null;
+  const next = { ...cur };
+  for (const k of BILL_FIELDS) if (changes[k] !== undefined) next[k] = changes[k];
+  next.freq_months = next.freq_months > 1 ? next.freq_months : 1;
+  next.start_month = next.freq_months > 1 ? next.start_month || now().month : null;
+  next.variable = next.variable ? 1 : 0;
+  db.prepare(
+    `UPDATE bills SET name = ?, amount = ?, due_day = ?, category = ?, freq_months = ?, start_month = ?, variable = ?
+     WHERE id = ? AND user_id = ?`
+  ).run(next.name, next.amount, next.due_day, next.category, next.freq_months, next.start_month, next.variable, id, userId);
+  return getBill(userId, id);
 }
 
 export function deleteBill(userId, id) {
@@ -981,28 +1008,100 @@ export function findBillByName(userId, name) {
   );
 }
 
-/** จ่ายบิล: บันทึกเป็นรายจ่ายและทำเครื่องหมายว่าจ่ายแล้วในเดือนนี้ */
-export function payBill(userId, bill, amount) {
-  const n = now();
-  const tx = addTx(userId, {
-    type: 'expense',
-    amount: amount || bill.amount,
-    category: bill.category,
-    note: bill.name,
-    date: n.date,
-    source: 'bill',
-  });
-  db.prepare('UPDATE bills SET last_paid_month = ? WHERE id = ? AND user_id = ?').run(n.month, bill.id, userId);
-  return tx;
+const monthIndex = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1;
+const monthOf = (i) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+const dayNumber = (d) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))) / 86400000;
+
+/** เดือนที่บิลครบกำหนดรอบถัดไป นับจาก month (ถ้าเดือนนี้ครบกำหนดก็คือเดือนนี้) */
+export function billDueMonth(bill, month) {
+  const freq = bill.freq_months > 1 ? bill.freq_months : 1;
+  if (freq === 1 || !bill.start_month) return month;
+  const diff = monthIndex(month) - monthIndex(bill.start_month);
+  const k = diff <= 0 ? 0 : Math.ceil(diff / freq);
+  return monthOf(monthIndex(bill.start_month) + k * freq);
 }
 
-/** สถานะบิลของเดือนปัจจุบัน */
+/**
+ * สถานะบิล ณ วันที่ n
+ * due_month/due_date = รอบที่ต้องจ่าย, this_month = รอบนั้นอยู่ในเดือนนี้ (นับในยอดค้างจ่ายเดือนนี้)
+ * daysLeft = จำนวนวันถึงวันครบกำหนด (ติดลบ = เลยกำหนด) paid = จ่ายรอบนี้แล้ว (จ่ายล่วงหน้าก็นับ)
+ */
 export function billStatus(bill, n = now()) {
-  const paid = bill.last_paid_month === n.month;
-  const dueDay = Math.min(bill.due_day, daysInMonth(n.month));
-  const daysLeft = dueDay - n.day;
-  return { ...bill, paid, dueDay, daysLeft };
+  const due_month = billDueMonth(bill, n.month);
+  const dueDay = Math.min(bill.due_day, daysInMonth(due_month));
+  const due_date = `${due_month}-${String(dueDay).padStart(2, '0')}`;
+  return {
+    ...bill,
+    freq_months: bill.freq_months > 1 ? bill.freq_months : 1,
+    variable: !!bill.variable,
+    paid: !!bill.last_paid_month && bill.last_paid_month >= due_month,
+    dueDay,
+    due_month,
+    due_date,
+    this_month: due_month === n.month,
+    daysLeft: dayNumber(due_date) - dayNumber(n.date),
+  };
 }
+
+/** จ่ายบิล: บันทึกเป็นรายจ่าย (ผูกกับบิลและรอบ) และทำเครื่องหมายว่าจ่ายรอบนี้แล้ว */
+export function payBill(userId, bill, amount, { account_id = null } = {}) {
+  const n = now();
+  const period = billStatus(bill, n).due_month;
+  db.exec('BEGIN');
+  try {
+    const tx = addTx(userId, {
+      type: 'expense',
+      amount: amount || bill.amount,
+      category: bill.category,
+      note: bill.name,
+      date: n.date,
+      source: 'bill',
+      account_id,
+    });
+    db.prepare('UPDATE transactions SET bill_id = ?, bill_month = ? WHERE id = ? AND user_id = ?').run(bill.id, period, tx.id, userId);
+    db.prepare('UPDATE bills SET last_paid_month = ? WHERE id = ? AND user_id = ?').run(period, bill.id, userId);
+    db.exec('COMMIT');
+    return getTx(userId, tx.id);
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+/** last_paid_month = รอบล่าสุดที่ยังมีรายการจ่ายอยู่ (เรียกหลังลบ/กู้คืนรายการที่ผูกกับบิล) */
+function syncBillPaid(userId, billId) {
+  db.prepare(
+    `UPDATE bills SET last_paid_month = (SELECT MAX(bill_month) FROM transactions WHERE user_id = ? AND bill_id = ?)
+     WHERE id = ? AND user_id = ?`
+  ).run(userId, billId, billId, userId);
+}
+
+/**
+ * ยกเลิก "จ่ายแล้ว" ของรอบล่าสุด: ลบรายจ่ายที่สร้างตอนจ่าย แล้วบิลรอบนั้นกลับเป็นยังไม่จ่าย
+ * คืน { tx: รายการที่ลบ (null = ไม่มีรายการผูกไว้ เช่น จ่ายก่อนมีระบบนี้), bill } หรือ null ถ้าบิลยังไม่ได้จ่าย
+ */
+export function unpayBill(userId, bill) {
+  if (!billStatus(bill).paid) return null;
+  const tx = db
+    .prepare('SELECT * FROM transactions WHERE user_id = ? AND bill_id = ? ORDER BY bill_month DESC, id DESC LIMIT 1')
+    .get(userId, bill.id);
+  if (tx && tx.bill_month >= bill.last_paid_month) {
+    deleteTx(userId, tx.id); // ลบแล้วคำนวณ last_paid_month ใหม่ให้เอง
+    return { tx, bill: getBill(userId, bill.id) };
+  }
+  // จ่ายก่อนมีการผูกรายการ: ไม่มีรายการให้ลบ แค่ถอยกลับไปรอบล่าสุดที่มีรายการผูกไว้ (ไม่มีเลย = ยังไม่เคยจ่าย)
+  db.prepare('UPDATE bills SET last_paid_month = ? WHERE id = ? AND user_id = ?').run(tx?.bill_month ?? null, bill.id, userId);
+  return { tx: null, bill: getBill(userId, bill.id) };
+}
+
+/** ประวัติการจ่ายของบิล (รอบล่าสุดก่อน) */
+export const billHistory = (userId, billId, limit = 12) =>
+  db
+    .prepare(
+      `SELECT id, date, amount, bill_month, account_id FROM transactions
+       WHERE user_id = ? AND bill_id = ? ORDER BY bill_month DESC, date DESC, id DESC LIMIT ?`
+    )
+    .all(userId, billId, limit);
 
 // ---------- สลิปโอนเงิน (ทุกฟังก์ชันจำกัดเฉพาะข้อมูลของผู้ใช้คนนั้น) ----------
 export function addSlip(userId, { image_hash = null, trans_ref = null, amount, slip_date = null, receiver = null, sender = null }) {

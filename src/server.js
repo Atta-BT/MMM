@@ -38,6 +38,52 @@ const MONTH_RE = /^\d{4}-\d{2}$/;
 const NOT_FOUND = { error: 'ไม่พบสิ่งที่ขอ' };
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+// ---------- ตรวจข้อมูลบิล ----------
+/**
+ * ตรวจข้อมูลบิลจากหน้าเว็บ partial = แก้บิล (ส่งมาเฉพาะช่องที่เปลี่ยน)
+ * freq_months: 1 = ทุกเดือน ... 12 = ทุกปี (ไม่เกิน MAX_BILL_FREQ) start_month: เดือนที่ครบกำหนดรอบหนึ่ง (YYYY-MM)
+ */
+function parseBill(b, { partial = false } = {}) {
+  const out = {};
+  const has = (k) => b[k] !== undefined && !(partial && b[k] === null);
+  if (has('name') || !partial) {
+    const name = String(b.name ?? '').trim();
+    if (!name || Array.from(name).length > 50) return { error: 'ต้องใส่ชื่อบิล (ไม่เกิน 50 ตัวอักษร)' };
+    out.name = name;
+  }
+  if (has('amount') || !partial) {
+    const amount = Number(b.amount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount >= 1e9) return { error: 'จำนวนเงินไม่ถูกต้อง' };
+    out.amount = Math.round(amount * 100) / 100;
+  }
+  if (has('due_day') || !partial) {
+    const day = Number(b.due_day);
+    if (!Number.isInteger(day) || day < 1 || day > 31) return { error: 'วันที่ต้องเป็น 1–31' };
+    out.due_day = day;
+  }
+  if (has('category') || !partial) {
+    const cat = String(b.category || BILL_CATEGORY).trim();
+    if (Array.from(cat).length > 30) return { error: 'ชื่อหมวดยาวเกินไป' };
+    out.category = cat;
+  }
+  if (has('freq_months')) {
+    const f = Number(b.freq_months);
+    if (!Number.isInteger(f) || f < 1 || f > repo.MAX_BILL_FREQ) return { error: `ความถี่ต้องเป็น 1–${repo.MAX_BILL_FREQ} เดือน` };
+    out.freq_months = f;
+  }
+  if (has('start_month')) {
+    if (b.start_month !== null && (!MONTH_RE.test(b.start_month) || Number(b.start_month.slice(5)) < 1 || Number(b.start_month.slice(5)) > 12)) {
+      return { error: 'เดือนที่ครบกำหนดต้องเป็น YYYY-MM' };
+    }
+    out.start_month = b.start_month;
+  }
+  if (has('variable')) {
+    if (typeof b.variable !== 'boolean') return { error: 'variable ต้องเป็น true หรือ false' };
+    out.variable = b.variable;
+  }
+  return { bill: out };
+}
+
 // ---------- security headers (ใส่ให้ทุกคำตอบ ที่ createServer) ----------
 // หน้าเว็บโหลดสคริปต์จากไฟล์ของเราเท่านั้น (ไม่มี inline script) ส่วน style ยังต้อง 'unsafe-inline'
 // เพราะมี style="..." ในหน้า (สีของไทล์ ความกว้างแถบกราฟ) ซึ่งเสี่ยงน้อยกว่าสคริปต์มาก
@@ -284,7 +330,7 @@ function buildReport(uid, month) {
   const rate = daysPassed ? (expense - fixed) / daysPassed : null;
   const isCurrent = month === n.month;
   const unpaidBills = isCurrent
-    ? repo.listBills(uid).map((b) => repo.billStatus(b, n)).filter((b) => !b.paid).reduce((s, b) => s + b.amount, 0)
+    ? repo.listBills(uid).map((b) => repo.billStatus(b, n)).filter((b) => b.this_month && !b.paid).reduce((s, b) => s + b.amount, 0)
     : 0;
   const recurringDue = isCurrent ? pendingRecurringExpense(uid, n) : 0;
   const forecast = isCurrent && daysPassed ? round2(expense + rate * (days - daysPassed) + unpaidBills + recurringDue) : null;
@@ -1201,33 +1247,46 @@ async function route(req, res) {
   }
 
   if (p === '/api/bills' && method === 'POST') {
-    const b = await readJson(req);
-    const amount = Number(b.amount);
-    const day = Number(b.due_day);
-    if (!b.name || String(b.name).length > 50) return send(res, 400, { error: 'ต้องใส่ชื่อบิล' });
-    if (!Number.isFinite(amount) || amount <= 0) return send(res, 400, { error: 'จำนวนเงินไม่ถูกต้อง' });
-    if (!Number.isInteger(day) || day < 1 || day > 31) return send(res, 400, { error: 'วันที่ต้องเป็น 1–31' });
-    const bill = repo.addBill(uid, {
-      name: String(b.name).trim(),
-      amount,
-      due_day: day,
-      category: String(b.category || BILL_CATEGORY).trim(),
-    });
-    return send(res, 201, bill);
+    const r = parseBill(await readJson(req));
+    if (r.error) return send(res, 400, { error: r.error });
+    return send(res, 201, repo.billStatus(repo.addBill(uid, r.bill)));
   }
 
-  m = p.match(/^\/api\/bills\/(\d+)(\/pay)?$/);
+  m = p.match(/^\/api\/bills\/(\d+)(?:\/(pay|unpay|history))?$/);
   if (m) {
     const bill = repo.getBill(uid, Number(m[1]));
     if (!bill) return send(res, 404, { error: 'ไม่พบบิล' });
-    if (m[2] && method === 'POST') {
+    const action = m[2];
+    if (action === 'pay' && method === 'POST') {
       const b = await readJson(req);
       const amount = b.amount ? Number(b.amount) : undefined;
-      if (amount !== undefined && (!Number.isFinite(amount) || amount <= 0)) return send(res, 400, { error: 'จำนวนเงินไม่ถูกต้อง' });
-      const tx = repo.payBill(uid, bill, amount);
-      return send(res, 201, { ...tx, budget_alerts: budgetAlerts(uid, [tx]) });
+      if (amount !== undefined && (!Number.isFinite(amount) || amount <= 0 || amount >= 1e9)) return send(res, 400, { error: 'จำนวนเงินไม่ถูกต้อง' });
+      if (b.account_id !== undefined && b.account_id !== null && !repo.getAccount(uid, Number(b.account_id))) {
+        return send(res, 400, { error: 'ไม่พบกระเป๋านี้' });
+      }
+      const tx = repo.payBill(uid, bill, amount, { account_id: b.account_id ? Number(b.account_id) : null });
+      return send(res, 201, { ...tx, bill: repo.billStatus(repo.getBill(uid, bill.id)), budget_alerts: budgetAlerts(uid, [tx]) });
     }
-    if (!m[2] && method === 'DELETE') {
+    if (action === 'unpay' && method === 'POST') {
+      const r = repo.unpayBill(uid, bill);
+      if (!r) return send(res, 400, { error: 'บิลนี้ยังไม่ได้จ่ายรอบนี้' });
+      return send(res, 200, { deleted_tx: r.tx, bill: repo.billStatus(r.bill) });
+    }
+    if (action === 'history' && method === 'GET') {
+      const rows = repo.billHistory(uid, bill.id, 12);
+      const total = rows.reduce((s, t) => s + t.amount, 0);
+      return send(res, 200, {
+        bill: repo.billStatus(bill),
+        payments: rows,
+        average: rows.length ? Math.round((total / rows.length) * 100) / 100 : null,
+      });
+    }
+    if (!action && (method === 'PATCH' || method === 'PUT')) {
+      const r = parseBill(await readJson(req), { partial: true });
+      if (r.error) return send(res, 400, { error: r.error });
+      return send(res, 200, repo.billStatus(repo.updateBill(uid, bill.id, r.bill)));
+    }
+    if (!action && method === 'DELETE') {
       repo.deleteBill(uid, bill.id);
       return send(res, 200, { ok: true });
     }

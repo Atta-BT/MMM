@@ -304,6 +304,30 @@ export const MIGRATIONS = [
       db.exec('CREATE INDEX IF NOT EXISTS idx_goal_entries_transfer ON goal_entries(user_id, transfer_id)');
     },
   },
+  {
+    version: 13,
+    name: 'บิลครบวงจร: ความถี่ (bills.freq_months, start_month), ยอดไม่คงที่ (bills.variable), ผูกรายการกับบิล (transactions.bill_id, bill_month)',
+    up(db) {
+      // freq_months: 1 = ทุกเดือน (ค่าเดิม), 12 = ทุกปี, N = ทุก N เดือน
+      // start_month: เดือน (YYYY-MM) ที่ครบกำหนดรอบหนึ่ง ใช้นับรอบเมื่อ freq_months > 1 (NULL = ทุกเดือน)
+      // variable: 1 = ยอดไม่คงที่ (ค่าไฟ) amount เป็นแค่ยอดประมาณ จ่ายใน LINE โดยไม่ใส่ยอดจะถามกลับ
+      ensureColumn(db, 'bills', 'freq_months', 'INTEGER NOT NULL DEFAULT 1');
+      ensureColumn(db, 'bills', 'start_month', 'TEXT');
+      ensureColumn(db, 'bills', 'variable', 'INTEGER NOT NULL DEFAULT 0');
+      // bill_id: รายจ่ายที่เกิดจากการกดจ่ายบิลนั้น (ยกเลิกจ่าย = ลบรายการนี้) bill_month: รอบ (YYYY-MM) ที่จ่าย
+      ensureColumn(db, 'transactions', 'bill_id', 'INTEGER');
+      ensureColumn(db, 'transactions', 'bill_month', 'TEXT');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_tx_bill ON transactions(user_id, bill_id)');
+      // รายการจ่ายบิลเดิม (source = bill, note = ชื่อบิล) ผูกกับบิลที่ชื่อตรงกันพอดีหนึ่งใบของผู้ใช้คนเดียวกัน
+      db.exec(`
+        UPDATE transactions
+           SET bill_id = (SELECT b.id FROM bills b WHERE b.user_id = transactions.user_id AND b.name = transactions.note),
+               bill_month = substr(date, 1, 7)
+         WHERE source = 'bill' AND bill_id IS NULL
+           AND (SELECT COUNT(*) FROM bills b WHERE b.user_id = transactions.user_id AND b.name = transactions.note) = 1
+      `);
+    },
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1).version;
