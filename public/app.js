@@ -231,8 +231,8 @@ const VIEWS = {
   users:   { title: 'จัดการผู้ใช้', load: loadUsers, admin: true, skel: '#users' },
 };
 let current = 'home';
-// หน้าที่อยู่ในแถบเมนูล่าง (ไม่ต้องมีปุ่ม ‹ กลับ) หน้าอื่นไฮไลต์ "หน้าแรก" เพราะเข้าจากการ์ดเมนูหน้าแรก
-const TABS = ['home', 'tx', 'summary', 'wallets'];
+// หน้าที่อยู่ในแถบเมนูล่าง (ไม่ต้องมีปุ่ม ‹ กลับ) หน้าอื่นอยู่ในแท็บ "เมนู"
+const TABS = ['home', 'tx', 'summary'];
 const NO_TABBAR = ['add', 'import']; // หน้าที่ซ่อนแถบเมนูล่าง (ให้พื้นที่กับฟอร์ม)
 
 function route() {
@@ -247,8 +247,9 @@ function route() {
   $('#tabbar').hidden = NO_TABBAR.includes(v);
   $('#who').hidden = v !== 'home' || !me;
   $('#greet').hidden = v !== 'home' || !me;
-  const tab = TABS.includes(v) ? v : 'home';
-  for (const a of document.querySelectorAll('.tabbar a[data-tab]')) toggleCurrent(a, a.dataset.tab === tab);
+  for (const a of document.querySelectorAll('.tabbar a[data-tab]')) toggleCurrent(a, a.dataset.tab === v);
+  $('#tabMore').classList.toggle('on', !TABS.includes(v));
+  if ($('#menuDlg').open) $('#menuDlg').close();
   for (const a of document.querySelectorAll('.sidebar a[data-tab]')) toggleCurrent(a, a.dataset.tab === v);
   $('#monthNav').hidden = !VIEWS[v].month;
   $('#loadMsg').hidden = true;
@@ -289,12 +290,17 @@ function goHome() {
 
 window.addEventListener('hashchange', route);
 $('#back').onclick = goBack;
+$('#tabMore').onclick = () => $('#menuDlg').showModal();
+$('#menuClose').onclick = () => $('#menuDlg').close();
+// แตะพื้นหลังนอกแผ่นเมนู = ปิด
+$('#menuDlg').addEventListener('click', (ev) => { if (ev.target === ev.currentTarget) ev.currentTarget.close(); });
 // การ์ดเมนู ปุ่ม + และลิงก์ในหน้า (data-nav) = เปิดหน้าใหม่ซ้อน กดกลับแล้วมาหน้าเดิม
 // แถบเมนู (data-tab) = สลับหน้า ไม่ซ้อนประวัติ (เหมือนแอปทั่วไป) ยกเว้นเปิดจากหน้าแรก
 document.addEventListener('click', (ev) => {
   const a = ev.target.closest('a.tile, a[data-nav], a[data-tab]');
   if (!a || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
   ev.preventDefault();
+  a.closest('dialog')?.close();
   const href = a.getAttribute('href');
   const target = href.slice(1) || 'home';
   if (target === current) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
@@ -326,26 +332,50 @@ async function loadHome() {
     api('/api/recurring'),
     api('/api/goals'),
   ]);
-  $('#tGoals').textContent = goalTileText(goalsRes.goals);
-  $('#tBudget').textContent = budgetTileText(budget);
-  const nAcc = acc.accounts.filter((a) => !a.archived).length;
-  $('#tWallets').textContent = nAcc > 1 ? `รวม ${money(acc.total)} บาท · ${nAcc} กระเป๋า` : `มี ${money(acc.total)} บาท`;
-
   $('#hMonth').textContent = monthName(cur);
   $('#hBalance').textContent = (s.balance < 0 ? '-' : '') + fmt(Math.abs(s.balance)) + ' ฿';
   $('#hIncome').textContent = fmt(s.income);
   $('#hExpense').textContent = fmt(s.expense);
-  const todayTx = txs.filter((t) => t.date === today);
-  $('#hToday').textContent = fmt(sumExpense(todayTx));
+  $('#hToday').textContent = fmt(sumExpense(txs.filter((t) => t.date === today)));
 
-  $('#tTx').textContent = todayTx.length ? `วันนี้ ${todayTx.length} รายการ` : 'วันนี้ยังไม่มีรายการ';
-
-  const top = s.byCategory[0];
-  $('#tSummary').textContent = top ? `จ่ายมากสุด ${icon(top.category)} ${top.category}` : 'ยังไม่มีรายจ่ายเดือนนี้';
-
-  const unpaid = bills.filter((b) => b.this_month && !b.paid && !b.done);
+  // บิลที่ยังไม่จ่ายเดือนนี้ ใกล้ครบกำหนดก่อน (กดจ่ายได้จากหน้าแรกเลย)
+  const unpaid = bills.filter((b) => b.this_month && !b.paid && !b.done).sort((x, y) => x.daysLeft - y.daysLeft);
   const late = unpaid.filter((b) => b.daysLeft <= 0);
   const soon = unpaid.filter((b) => b.daysLeft > 0 && b.daysLeft <= 3);
+  billById = new Map(bills.map((b) => [String(b.id), b]));
+  $('#dueCard').hidden = !unpaid.length;
+  $('#dueList').innerHTML = unpaid.slice(0, 4).map(billRow).join('') +
+    (unpaid.length > 4 ? `<div class="muted small more-note">และอีก ${unpaid.length - 4} บิล</div>` : '');
+
+  $('#recentList').innerHTML = txs.length
+    ? txs.slice(0, 6).map(txRow).join('')
+    : emptyState('เดือนนี้ยังไม่มีรายการ', 'จดได้ทั้งที่หน้าเว็บและพิมพ์ในแชต LINE เช่น <b>ข้าว 60</b>', ADD_BUTTON);
+
+  const wallets = acc.accounts.filter((a) => !a.archived);
+  $('#homeWallets').innerHTML = wallets.slice(0, 5).map((a) => `<a class="mini-row" href="#wallets" data-nav>
+      <span class="mini-ic" aria-hidden="true">${esc(a.icon)}</span><span class="mini-name">${esc(a.name)}</span>
+      <b class="amt${a.balance < 0 ? ' neg' : ''}">${money(a.balance)}</b></a>`).join('') +
+    (wallets.length > 1 ? `<div class="mini-total"><span>รวม${wallets.length > 5 ? ` ${wallets.length} กระเป๋า` : ''}</span><b>${money(acc.total)} ฿</b></div>` : '');
+
+  const hasBudget = budget.total || budget.items.length;
+  $('#homeBudgetLink').textContent = hasBudget ? 'ดูงบ' : 'ตั้งงบ';
+  $('#homeBudget').innerHTML = hasBudget
+    ? budgetBars({ total: budget.total, items: [...budget.items].sort((x, y) => y.pct - x.pct).slice(0, budget.total ? 2 : 3) })
+    : emptyState('ยังไม่ได้ตั้งงบ', 'ตั้งงบแล้วจะเตือนเมื่อใช้ถึง 80% หรือเกินงบ');
+
+  const goals = goalsRes.goals.filter((g) => !g.archived).sort((x, y) => x.done - y.done).slice(0, 3);
+  $('#homeGoals').innerHTML = goals.length
+    ? goals.map((g) => `<a class="mini-goal${g.done ? ' done' : ''}" href="#goals" data-nav>
+        <span class="goal-head"><b>${esc(g.name)}</b><span class="pct">${g.percent}%</span></span>
+        <span class="bud-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${g.percent}"
+          aria-label="${esc(g.name)} เก็บได้ ${g.percent}% ของเป้า"><span class="bud-fill" style="width:${g.percent}%"></span></span>
+        <span class="goal-nums muted">${fmt(g.saved)} / ${fmt(g.target)} บาท</span></a>`).join('')
+    : emptyState('ยังไม่มีเป้าหมาย', 'เช่น เที่ยวญี่ปุ่น เงินสำรองฉุกเฉิน');
+
+  // ข้อความในเมนู (แท็บ "เมนู" บนมือถือ) และจุดแจ้งบิลที่ใกล้ครบกำหนด
+  $('#tGoals').textContent = goalTileText(goalsRes.goals);
+  $('#tBudget').textContent = budgetTileText(budget);
+  $('#tWallets').textContent = wallets.length > 1 ? `รวม ${money(acc.total)} บาท · ${wallets.length} กระเป๋า` : `มี ${money(acc.total)} บาท`;
   const tb = $('#tBills');
   tb.className = late.length ? 'late' : soon.length ? 'warn' : '';
   const autoOn = recur.filter((r) => r.active).length;
@@ -356,13 +386,10 @@ async function loadHome() {
   else if (unpaid.length) tb.textContent = [`ยังไม่จ่าย ${unpaid.length} บิล`, autoText].filter(Boolean).join(' · ');
   else tb.textContent = ['บิลจ่ายครบแล้ว ✓', autoText].filter(Boolean).join(' · ');
   const due = late.length + soon.length;
-  $('#tBillsDot').hidden = !due;
-  $('#tBillsDot').textContent = due;
-
-  $('#recentList').innerHTML = txs.length
-    ? txs.slice(0, 5).map(txRow).join('')
-    : emptyState('เดือนนี้ยังไม่มีรายการ', 'จดได้ทั้งที่หน้าเว็บและพิมพ์ในแชต LINE เช่น <b>ข้าว 60</b>', ADD_BUTTON);
-
+  for (const id of ['#tBillsDot', '#tabDot', '#sideDot']) {
+    $(id).hidden = !due;
+    $(id).textContent = due;
+  }
   if (me) $('#tAccount').textContent = me.line_linked ? '✅ เชื่อม LINE แล้ว' : 'ยังไม่ได้เชื่อม LINE';
   if (users) $('#tUsers').textContent = `ผู้ใช้ ${users.length} คน`;
 }
